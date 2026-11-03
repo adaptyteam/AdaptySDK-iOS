@@ -77,6 +77,12 @@ package final class AdaptyUIState: ObservableObject {
         return T.fromJSValue(jsValue)
     }
 
+    func getJSONValue(variable: VC.Variable, screenInstance: VS.ScreenInstance) throws(VS.Error) -> Any? {
+        let jsValue = try jsState.getValue(variable: variable, screenInstance: screenInstance)
+        if jsValue.isUndefined || jsValue.isNull { return nil }
+        return jsValue.toObject()
+    }
+
     func getTagValue(variable: VC.Variable, screenInstance: VS.ScreenInstance, converter: AdaptyUITagValueConverter?) throws(VS.Error) -> String? {
         let jsValue = try jsState.getValue(variable: variable, screenInstance: screenInstance)
         guard let converter, !jsValue.isString else { return String.fromJSValue(jsValue) }

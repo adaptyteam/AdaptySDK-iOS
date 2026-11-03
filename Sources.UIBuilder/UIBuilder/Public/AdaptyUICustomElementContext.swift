@@ -188,6 +188,29 @@ public struct AdaptyUICustomElementContext {
         }
     }
 
+    /// Current value of the binding declared under `id`, untyped: a Foundation
+    /// value (`String`, `NSNumber`, array, dictionary) as JavaScript holds it.
+    public func variableJSONValue(byKey id: String) -> Any? {
+        guard let variable = element.bindings?[id] else { return nil }
+        do {
+            return try stateViewModel.stateHolder.current.getJSONValue(
+                variable: variable,
+                screenInstance: screen
+            )
+        } catch {
+            Log.ui.error("custom element \(element.type):\(element.id) binding \(id) read error: \(error)")
+            return nil
+        }
+    }
+
+    // MARK: - Declared keys
+
+    /// Keys the configuration declared in `assets`, `strings` and `bindings`,
+    /// so a host can forward every channel without knowing them upfront.
+    public var assetKeys: [String] { element.assets.map { Array($0.keys).sorted() } ?? [] }
+    public var stringKeys: [String] { element.strings.map { Array($0.keys).sorted() } ?? [] }
+    public var bindingKeys: [String] { element.bindings.map { Array($0.keys).sorted() } ?? [] }
+
     public var payloadJsonString: String? { element.payload }
     public var payloadJsonData: Data? { element.payload?.data(using: .utf8) }
     public var payloadDictionary: [String: Any]? {

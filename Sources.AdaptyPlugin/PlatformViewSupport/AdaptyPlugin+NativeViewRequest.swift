@@ -9,6 +9,7 @@
 
 import Adapty
 import AdaptyUI
+import AdaptyUIBuilder
 import Foundation
 
 private let log = Log.plugin
@@ -18,7 +19,8 @@ private let log = Log.plugin
 public extension AdaptyPlugin {
     @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
     static func getFlowViewConfiguration(
-        withJson jsonString: AdaptyJsonString
+        withJson jsonString: AdaptyJsonString,
+        customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil
     ) async throws -> AdaptyUI.FlowConfiguration {
         let request = try AdaptyPlugin.decoder.decode(
             Request.AdaptyUICreateFlowView.self,
@@ -45,6 +47,7 @@ public extension AdaptyPlugin {
             tagResolver: request.customTags,
             timerResolver: request.customTimers,
             assetsResolver: request.customAssets?.assetsResolver(),
+            customElementsResolver: customElementsResolver,
             systemRequestsHandler: systemRequestsHandler,
             startPayload: request.startPayload
         )
