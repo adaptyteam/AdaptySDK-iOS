@@ -107,6 +107,18 @@ extension KingfisherWrapper where Base == Data {
         return .unknown
     }
     
+    /// Adapty: `RIFF....WEBPVP8X` with the animation flag set in the extended header.
+    var isAnimatedWebP: Bool {
+        guard base.count >= 21 else { return false }
+        return base.withUnsafeBytes { raw -> Bool in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            return bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 // RIFF
+                && bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50 // WEBP
+                && bytes[12] == 0x56 && bytes[13] == 0x50 && bytes[14] == 0x38 && bytes[15] == 0x58 // VP8X
+                && bytes[20] & 0x02 != 0 // animation flag
+        }
+    }
+
     func contains(jpeg marker: ImageFormat.JPEGMarker) -> Bool {
         guard imageFormat == .JPEG else {
             return false

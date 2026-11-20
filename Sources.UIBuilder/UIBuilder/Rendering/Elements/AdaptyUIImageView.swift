@@ -66,21 +66,12 @@ struct AdaptyUIImageView: View {
         _ uiImage: UIImage?,
         aspect: VC.AspectRatio,
         tint: AdaptyUIResolvedColorAsset?,
-        limitWidth: Bool
+        limitWidth: Bool,
+        playback: VC.Image.Playback? = nil
     ) -> some View {
         if let uiImage {
-            if let tint = tint {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .renderingMode(.template)
-                    .foregroundColor(tint)
-                    .aspectRatio(aspect, limitWidth: limitWidth)
-
-            } else {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .aspectRatio(aspect, limitWidth: limitWidth)
-            }
+            AdaptyUIResizableImage(uiImage: uiImage, tint: tint, playback: playback)
+                .aspectRatio(aspect, limitWidth: limitWidth)
         } else {
             EmptyView()
         }
@@ -90,7 +81,8 @@ struct AdaptyUIImageView: View {
     private func resolvedImageAssetBody(
         asset: AdaptyUIResolvedImageAsset,
         aspect: VC.AspectRatio,
-        tint: AdaptyUIResolvedColorAsset?
+        tint: AdaptyUIResolvedColorAsset?,
+        playback: VC.Image.Playback? = nil
     ) -> some View {
         switch asset {
         case .image(let image):
@@ -98,9 +90,11 @@ struct AdaptyUIImageView: View {
                 image,
                 aspect: aspect,
                 tint: tint,
-                limitWidth: true
+                limitWidth: true,
+                playback: playback
             )
         case .remote(let url, let preview):
+            // The preview is always static: it gets no playback.
             RemoteImage(
                 url: url,
                 placeholder: {
@@ -123,6 +117,7 @@ struct AdaptyUIImageView: View {
                 }
             )
             .resizable()
+            .playback(playback, tint: tint)
             .aspectRatio(aspect, limitWidth: true)
         }
     }
@@ -131,13 +126,15 @@ struct AdaptyUIImageView: View {
     private func resolvedAssetBody(
         imageAsset: AdaptyUIResolvedImageAsset?,
         aspect: VC.AspectRatio,
-        tintAsset: AdaptyUIResolvedColorAsset?
+        tintAsset: AdaptyUIResolvedColorAsset?,
+        playback: VC.Image.Playback? = nil
     ) -> some View {
         if let imageAsset {
             resolvedImageAssetBody(
                 asset: imageAsset,
                 aspect: aspect,
-                tint: tintAsset
+                tint: tintAsset,
+                playback: playback
             )
         } else {
             Rectangle()
@@ -167,7 +164,8 @@ struct AdaptyUIImageView: View {
             resolvedAssetBody(
                 imageAsset: imageAsset,
                 aspect: image.aspect,
-                tintAsset: tintAsset
+                tintAsset: tintAsset,
+                playback: image.playback
             )
         case .resolvedAsset(let imageAsset):
             resolvedAssetBody(

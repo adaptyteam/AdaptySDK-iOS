@@ -43,9 +43,41 @@ import ImageIO
 import UniformTypeIdentifiers
 #endif
 
+#if !os(macOS)
+nonisolated(unsafe) private let animatedImageDataKey = malloc(1)!
+nonisolated(unsafe) private let imageFrameCountKey = malloc(1)!
+nonisolated(unsafe) private let imageSourceKey = malloc(1)!
+nonisolated(unsafe) private let imageCreatingOptionsKey = malloc(1)!
+#endif
 
 // MARK: - Image Properties
 extension KingfisherWrapper where Base: KFCrossPlatformImage {
+    #if !os(macOS)
+    private(set) var animatedImageData: Data? {
+        get { return getAssociatedObject(base, animatedImageDataKey) }
+        set { setRetainedAssociatedObject(base, animatedImageDataKey, newValue) }
+    }
+
+    private(set) var imageCreatingOptions: ImageCreatingOptions? {
+        get { return getAssociatedObject(base, imageCreatingOptionsKey) }
+        set { setRetainedAssociatedObject(base, imageCreatingOptionsKey, newValue) }
+    }
+
+    var imageFrameCount: Int? {
+        get { return getAssociatedObject(base, imageFrameCountKey) }
+        set { setRetainedAssociatedObject(base, imageFrameCountKey, newValue) }
+    }
+
+    var imageSource: CGImageSource? {
+        guard let frameSource = frameSource as? CGImageFrameSource else { return nil }
+        return frameSource.imageSource
+    }
+
+    private(set) var frameSource: (any ImageFrameSource)? {
+        get { return getAssociatedObject(base, imageSourceKey) }
+        set { setRetainedAssociatedObject(base, imageSourceKey, newValue) }
+    }
+    #endif
     #if os(macOS)
     var cgImage: CGImage? {
         return base.cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -95,9 +127,14 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
         if let images {
             let uniqueFrameCount = Set(images.map { ObjectIdentifier($0) }).count
             return bytesPerFrame * uniqueFrameCount
-        } else {
-            return bytesPerFrame
         }
+        #if !os(macOS)
+        // Adapty: a lazy animated image retains its encoded data next to the first frame.
+        if let animatedImageData {
+            return bytesPerFrame + animatedImageData.count
+        }
+        #endif
+        return bytesPerFrame
     }
 }
 
@@ -233,7 +270,13 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
             switch format {
             case .PNG: data = pngRepresentation()
             case .JPEG: data = jpegRepresentation(compressionQuality: compressionQuality)
+            #if os(macOS)
             case .GIF, .unknown: data = normalized.kf.pngRepresentation()
+            #else
+            // Adapty: GIF and animated WebP (`.unknown`) keep their encoded bytes, otherwise the disk cache
+            // would store only the first frame.
+            case .GIF, .unknown: data = animatedImageData ?? normalized.kf.pngRepresentation()
+            #endif
             }
             
             return data
@@ -253,7 +296,85 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
     /// - Returns: An `Image` object representing the image if successfully created. If the `data` is invalid or 
     /// unsupported, `nil` will be returned.
     static func image(data: Data, scale: CGFloat) -> KFCrossPlatformImage? {
+        #if os(macOS)
         return KFCrossPlatformImage(data: data, scale: scale)
+        #else
+        return image(data: data, options: ImageCreatingOptions(scale: scale))
+        #endif
     }
+
+    #if !os(macOS)
+    static func animatedImage(data: Data, options: ImageCreatingOptions) -> KFCrossPlatformImage? {
+        // Adapty: no GIF type hint, so ImageIO detects WebP as well.
+        let info: [String: Any] = [
+            kCGImageSourceShouldCache as String: true,
+        ]
+
+        guard let imageSource = CGImageSourceCreateWithData(data as CFData, info as CFDictionary) else {
+            return nil
+        }
+        let frameSource = CGImageFrameSource(data: data, imageSource: imageSource, options: info)
+        // Adapty: no `UIImage(data:)` base image. Its `cgImage` is frame 0, but UIKit and SwiftUI render
+        // an animated WebP image created that way as its last frame. Frame 0 is decoded explicitly instead.
+        return animatedImage(source: frameSource, options: options, baseImage: nil)
+    }
+
+    static func animatedImage(
+        source: any ImageFrameSource,
+        options: ImageCreatingOptions,
+        baseImage: KFCrossPlatformImage? = nil
+    ) -> KFCrossPlatformImage? {
+        var image: KFCrossPlatformImage?
+        if options.preloadAll || options.onlyFirstFrame {
+            // Use `images` image if you want to preload all animated data
+            guard let animatedImage = GIFAnimatedImage(from: source, options: options) else {
+                return nil
+            }
+            if options.onlyFirstFrame {
+                image = animatedImage.images.first
+            } else {
+                let duration = options.duration <= 0.0 ? animatedImage.duration : options.duration
+                image = .animatedImage(with: animatedImage.images, duration: duration)
+            }
+            image?.kf.animatedImageData = source.data
+        } else {
+            if let baseImage = baseImage {
+                image = baseImage
+            } else {
+                guard let firstFrame = source.frame(at: 0) else {
+                    return nil
+                }
+                image = KFCrossPlatformImage(cgImage: firstFrame, scale: options.scale, orientation: .up)
+            }
+            var kf = image?.kf
+            kf?.frameSource = source
+            kf?.animatedImageData = source.data
+        }
+
+        image?.kf.imageFrameCount = source.frameCount
+        image?.kf.imageCreatingOptions = options
+        return image
+    }
+
+    static func image(data: Data, options: ImageCreatingOptions) -> KFCrossPlatformImage? {
+        var image: KFCrossPlatformImage?
+        switch data.kf.imageFormat {
+        case .JPEG:
+            image = KFCrossPlatformImage(data: data, scale: options.scale)
+        case .PNG:
+            image = KFCrossPlatformImage(data: data, scale: options.scale)
+        case .GIF:
+            image = KingfisherWrapper.animatedImage(data: data, options: options)
+        case .unknown:
+            // Adapty: multi-frame WebP goes the same way as GIF.
+            if data.kf.isAnimatedWebP {
+                image = KingfisherWrapper.animatedImage(data: data, options: options)
+            } else {
+                image = KFCrossPlatformImage(data: data, scale: options.scale)
+            }
+        }
+        return image
+    }
+    #endif
 
 }
