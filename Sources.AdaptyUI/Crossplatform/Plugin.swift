@@ -25,6 +25,22 @@ extension UIViewController {
         }
         return presentedViewController is AdaptyFlowController
     }
+
+    /// Dismisses this controller together with everything presented over it.
+    ///
+    /// `dismiss` called on a controller that presents something (an in-app browser,
+    /// an alert) closes only what it presents and leaves the controller on screen,
+    /// so the dismissal goes through the controller that presented this one.
+    /// `presentingViewController` also names the presenter of an ancestor when this
+    /// controller is not presented itself; such a presenter is not used, so a
+    /// controller other than this one is never dismissed.
+    func dismissIncludingPresented(animated: Bool, completion: (() -> Void)? = nil) {
+        if let presenter = presentingViewController, presenter.presentedViewController === self {
+            presenter.dismiss(animated: animated, completion: completion)
+        } else {
+            dismiss(animated: animated, completion: completion)
+        }
+    }
 }
 
 fileprivate extension UIWindow {
@@ -146,6 +162,10 @@ package extension AdaptyUI {
             guard let vc = cachedPaywallController(viewId) else {
                 throw AdaptyError(AdaptyUI.PluginError.viewNotFound(viewId))
             }
+
+            guard vc.presentingViewController == nil else {
+                throw AdaptyError(AdaptyUI.PluginError.viewAlreadyPresented(viewId))
+            }
             
             guard let rootVC = UIApplication.shared.firstKeyWindow?.topViewController else {
                 throw AdaptyError(AdaptyUI.PluginError.viewPresentationError(viewId))
@@ -182,7 +202,7 @@ package extension AdaptyUI {
             }
 
             await withCheckedContinuation { continuation in
-                vc.dismiss(animated: true) {
+                vc.dismissIncludingPresented(animated: true) {
                     if destroy {
                         deleteCachedPaywallController(viewId)
                     }
@@ -210,7 +230,7 @@ package extension AdaptyUI {
 
             if vc.presentingViewController != nil {
                 Log.ui.warn("destroyFlowView: view \(viewId) is still presented, use dismissFlowView(destroy: true) instead")
-                vc.dismiss(animated: false)
+                vc.dismissIncludingPresented(animated: false)
             }
 #else
             throw AdaptyUIError.platformNotSupported
@@ -345,6 +365,10 @@ package extension AdaptyUI.Plugin {
         guard let vc = cachedOnboardingController(viewId) else {
             throw AdaptyError(AdaptyUI.PluginError.viewNotFound(viewId))
         }
+
+        guard vc.presentingViewController == nil else {
+            throw AdaptyError(AdaptyUI.PluginError.viewAlreadyPresented(viewId))
+        }
         
         guard let rootVC = UIApplication.shared.firstKeyWindow?.topViewController else {
             throw AdaptyError(AdaptyUI.PluginError.viewPresentationError(viewId))
@@ -377,7 +401,7 @@ package extension AdaptyUI.Plugin {
         }
 
         await withCheckedContinuation { continuation in
-            vc.dismiss(animated: true) {
+            vc.dismissIncludingPresented(animated: true) {
                 if destroy {
                     deleteCachedOnboardingController(viewId)
                 }
