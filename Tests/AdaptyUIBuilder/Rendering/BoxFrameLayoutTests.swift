@@ -145,7 +145,9 @@ struct BoxFrameLayoutTests {
     }
 
     static func render(_ view: some View) {
-        let root = view.frame(width: 600, height: 600, alignment: .topLeading)
+        // Without the safe area the root sits at the origin of the window on every
+        // device: unequal top and bottom insets would move it by half their difference.
+        let root = view.frame(width: 600, height: 600, alignment: .topLeading).ignoresSafeArea()
         #if canImport(UIKit)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
         window.rootViewController = UIHostingController(rootView: root)
