@@ -22,6 +22,10 @@ public struct AdaptyPluginError: Error, Encodable {
 
 extension AdaptyPluginError {
     static func callFailed(_ error: Error) -> AdaptyPluginError {
+        if let pluginError = error as? AdaptyPluginError {
+            return pluginError
+        }
+
         if let adaptyError = error as? AdaptyError {
             return adaptyError.asAdaptyPluginError
         }
