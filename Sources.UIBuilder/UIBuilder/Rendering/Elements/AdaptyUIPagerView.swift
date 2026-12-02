@@ -34,23 +34,107 @@ extension VC.Transition {
     }
 }
 
+/// What the pager reads from a drag, whichever recognizer produced it.
+struct AdaptyUIPagerDragValue {
+    var translation: CGSize
+    var predictedEndTranslation: CGSize
+}
+
 extension View {
     @ViewBuilder
     func dragGesture(condition: Bool,
-                     onChanged: @escaping (DragGesture.Value) -> Void,
-                     onEnded: @escaping (DragGesture.Value) -> Void) -> some View
+                     onChanged: @escaping (AdaptyUIPagerDragValue) -> Void,
+                     onEnded: @escaping (AdaptyUIPagerDragValue) -> Void) -> some View
     {
-        if condition {
-            simultaneousGesture(
-                DragGesture()
-                    .onChanged { onChanged($0) }
-                    .onEnded { onEnded($0) }
-            )
-        } else {
+        if !condition {
             self
+        } else {
+            #if os(visionOS)
+            // UIGestureRecognizerRepresentable is unavailable in visionOS.
+            swiftUIDragGesture(onChanged: onChanged, onEnded: onEnded)
+            #else
+            if #available(iOS 18.0, *) {
+                gesture(AdaptyUIPagerPanGesture(onChanged: onChanged, onEnded: onEnded))
+            } else {
+                swiftUIDragGesture(onChanged: onChanged, onEnded: onEnded)
+            }
+            #endif
+        }
+    }
+
+    /// A SwiftUI drag cannot hand a vertical swipe back to an enclosing
+    /// scroll view: a scroll that starts on the pager does not move.
+    private func swiftUIDragGesture(onChanged: @escaping (AdaptyUIPagerDragValue) -> Void,
+                                    onEnded: @escaping (AdaptyUIPagerDragValue) -> Void) -> some View
+    {
+        simultaneousGesture(
+            DragGesture()
+                .onChanged { onChanged(.init($0)) }
+                .onEnded { onEnded(.init($0)) }
+        )
+    }
+}
+
+private extension AdaptyUIPagerDragValue {
+    init(_ value: DragGesture.Value) {
+        self.init(translation: value.translation, predictedEndTranslation: value.predictedEndTranslation)
+    }
+}
+
+/// The pager's swipe as a UIKit pan, so that it takes part in UIKit gesture
+/// arbitration. It begins only on a horizontal movement; on a vertical one it
+/// fails at once and an enclosing scroll view, which waits for it, scrolls.
+/// This is how UIKit settles a horizontal scroll view inside a vertical one.
+#if !os(visionOS)
+@available(iOS 18.0, *)
+struct AdaptyUIPagerPanGesture: UIGestureRecognizerRepresentable {
+    let onChanged: (AdaptyUIPagerDragValue) -> Void
+    let onEnded: (AdaptyUIPagerDragValue) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        // The axis is settled when the pan begins, so only the horizontal part counts.
+        let translation = pan.translation(in: pan.view).x
+        switch pan.state {
+        case .began, .changed:
+            onChanged(.init(translation: CGSize(width: translation, height: 0), predictedEndTranslation: .zero))
+        case .ended:
+            // Where a UIScrollView with the normal deceleration rate would stop.
+            let rate = UIScrollView.DecelerationRate.normal.rawValue
+            let projected = translation + pan.velocity(in: pan.view).x / 1000 * rate / (1 - rate)
+            onEnded(.init(translation: CGSize(width: translation, height: 0), predictedEndTranslation: CGSize(width: projected, height: 0)))
+        case .cancelled, .failed:
+            onEnded(.init(translation: CGSize(width: translation, height: 0), predictedEndTranslation: CGSize(width: translation, height: 0)))
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+
+        func gestureRecognizer(
+            _: UIGestureRecognizer,
+            shouldBeRequiredToFailBy other: UIGestureRecognizer
+        ) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
         }
     }
 }
+#endif
 
 /// Set while a drag is in progress on a pager, so that a full-size button on its
 /// page does not fire its action when the drag is released over it. The flag
@@ -165,6 +249,48 @@ struct AdaptyUIPagerView<ScreenHolderContent: View>: View {
         viewportWithPageControl {
             handlePageControlTap(index: $0)
         }
+        // A swipe starts anywhere in the pager, the page control included.
+        // SwiftUI hit-tests only drawn content, so without the shape a drag
+        // that started on a transparent part of a page did nothing.
+        .contentShape(Rectangle())
+        .dragGesture(
+            condition: pager.interactionBehavior != .none,
+            onChanged: { value in
+                dragGuard.didDrag = true
+
+                let isHorizontal = isHorizontalDrag
+                    ?? (abs(value.translation.width) >= abs(value.translation.height))
+                isHorizontalDrag = isHorizontal
+                guard isHorizontal else { return }
+
+                offset = value.translation.width * (layoutDirection == .leftToRight ? 1.0 : -1.0)
+                isInteracting = true
+                stopAutoScroll() // Stop the autoscroll while interacting
+            },
+            onEnded: { value in
+                // Reset after the release has reached the button under the finger.
+                Task { @MainActor in dragGuard.didDrag = false }
+
+                let wasHorizontal = isHorizontalDrag ?? false
+                isHorizontalDrag = nil
+                guard wasHorizontal else { return }
+
+                let width = pageWidth(viewportWidth: viewportWidth)
+                withAnimation(pager.animation?.pageTransition.swiftUIAnimation ?? .easeInOut) {
+                    offset = value.predictedEndTranslation.width * (layoutDirection == .leftToRight ? 1.0 : -1.0)
+                    if width > 0 {
+                        currentPage -= Int((offset / width).rounded())
+                    }
+                    currentPage = max(0, min(currentPage, pager.content.count - 1))
+                    offset = 0
+                    isInteracting = false
+
+                    if pager.interactionBehavior == .pauseAnimation {
+                        resumeAutoScrollAfterInteraction()
+                    }
+                }
+            }
+        )
         .onAppear {
             currentPage = clampedPageIndexFromBinding
             startAutoScroll()
@@ -247,44 +373,6 @@ struct AdaptyUIPagerView<ScreenHolderContent: View>: View {
         }
         .environment(\.adaptyPagerDragGuard, dragGuard)
         .onGeometrySizeChange { viewportWidth = $0.width }
-        .dragGesture(
-            condition: pager.interactionBehavior != .none,
-            onChanged: { value in
-                dragGuard.didDrag = true
-
-                let isHorizontal = isHorizontalDrag
-                    ?? (abs(value.translation.width) >= abs(value.translation.height))
-                isHorizontalDrag = isHorizontal
-                guard isHorizontal else { return }
-
-                offset = value.translation.width * (layoutDirection == .leftToRight ? 1.0 : -1.0)
-                isInteracting = true
-                stopAutoScroll() // Stop the autoscroll while interacting
-            },
-            onEnded: { value in
-                // Reset after the release has reached the button under the finger.
-                Task { @MainActor in dragGuard.didDrag = false }
-
-                let wasHorizontal = isHorizontalDrag ?? false
-                isHorizontalDrag = nil
-                guard wasHorizontal else { return }
-
-                let width = pageWidth(viewportWidth: viewportWidth)
-                withAnimation(pager.animation?.pageTransition.swiftUIAnimation ?? .easeInOut) {
-                    offset = value.predictedEndTranslation.width * (layoutDirection == .leftToRight ? 1.0 : -1.0)
-                    if width > 0 {
-                        currentPage -= Int((offset / width).rounded())
-                    }
-                    currentPage = max(0, min(currentPage, pager.content.count - 1))
-                    offset = 0
-                    isInteracting = false
-
-                    if pager.interactionBehavior == .pauseAnimation {
-                        resumeAutoScrollAfterInteraction()
-                    }
-                }
-            }
-        )
     }
 
     /// The page width in a viewport of this width, as `AdaptyUIPagerLayout` computes it.

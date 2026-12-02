@@ -64,7 +64,10 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
                 ),
                 true
             )
-        case .fillMax: (min: nil, max: .infinity, false)
+        // `fill_max` is the parent's length, whatever the content's: a zero `min`
+        // makes the box take the proposal even when the content is longer, so the
+        // overflow follows the box's alignment instead of growing the box.
+        case .fillMax: (min: 0, max: .infinity, false)
         default: (min: nil, max: nil, false)
         }
     }
