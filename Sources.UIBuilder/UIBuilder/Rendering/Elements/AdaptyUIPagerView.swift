@@ -48,17 +48,30 @@ extension View {
     {
         if !condition {
             self
-        } else if #available(iOS 18.0, visionOS 2.0, *) {
-            gesture(AdaptyUIPagerPanGesture(onChanged: onChanged, onEnded: onEnded))
         } else {
-            // A SwiftUI drag cannot hand a vertical swipe back to an enclosing
-            // scroll view: a scroll that starts on the pager does not move.
-            simultaneousGesture(
-                DragGesture()
-                    .onChanged { onChanged(.init($0)) }
-                    .onEnded { onEnded(.init($0)) }
-            )
+            #if os(visionOS)
+            // UIGestureRecognizerRepresentable is unavailable in visionOS.
+            swiftUIDragGesture(onChanged: onChanged, onEnded: onEnded)
+            #else
+            if #available(iOS 18.0, *) {
+                gesture(AdaptyUIPagerPanGesture(onChanged: onChanged, onEnded: onEnded))
+            } else {
+                swiftUIDragGesture(onChanged: onChanged, onEnded: onEnded)
+            }
+            #endif
         }
+    }
+
+    /// A SwiftUI drag cannot hand a vertical swipe back to an enclosing
+    /// scroll view: a scroll that starts on the pager does not move.
+    private func swiftUIDragGesture(onChanged: @escaping (AdaptyUIPagerDragValue) -> Void,
+                                    onEnded: @escaping (AdaptyUIPagerDragValue) -> Void) -> some View
+    {
+        simultaneousGesture(
+            DragGesture()
+                .onChanged { onChanged(.init($0)) }
+                .onEnded { onEnded(.init($0)) }
+        )
     }
 }
 
@@ -72,7 +85,8 @@ private extension AdaptyUIPagerDragValue {
 /// arbitration. It begins only on a horizontal movement; on a vertical one it
 /// fails at once and an enclosing scroll view, which waits for it, scrolls.
 /// This is how UIKit settles a horizontal scroll view inside a vertical one.
-@available(iOS 18.0, visionOS 2.0, *)
+#if !os(visionOS)
+@available(iOS 18.0, *)
 struct AdaptyUIPagerPanGesture: UIGestureRecognizerRepresentable {
     let onChanged: (AdaptyUIPagerDragValue) -> Void
     let onEnded: (AdaptyUIPagerDragValue) -> Void
@@ -120,6 +134,7 @@ struct AdaptyUIPagerPanGesture: UIGestureRecognizerRepresentable {
         }
     }
 }
+#endif
 
 /// Set while a drag is in progress on a pager, so that a full-size button on its
 /// page does not fire its action when the drag is released over it. The flag
