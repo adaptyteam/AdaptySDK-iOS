@@ -405,6 +405,62 @@ enum PriceFixtures {
         .init(.init("VN", "VND", "149.000\u{111}", "149000", "en"), []),
     ]
 
+    /// The same products with the system language switched to the storefront's (Russian in AZ and
+    /// KZ), signed in again after the switch: RU and SA write the price differently than in English.
+    static let deviceInSystemLanguage: [DevicePriceFixture] = [
+        .init(.init("AZ", "USD", "USD\u{A0}69.99", "69.99", "ru"), []),
+        .init(.init("AZ", "USD", "USD\u{A0}69.99", "69.99", "ru"), []),
+        .init(.init("AZ", "USD", "USD\u{A0}69.99", "69.99", "ru"), [("USD\u{A0}0.00", "0")]),
+        .init(.init("AZ", "USD", "USD\u{A0}49.99", "49.99", "ru"), [("USD\u{A0}5.99", "5.99")]),
+        .init(.init("AZ", "USD", "USD\u{A0}349.99", "349.99", "ru"), []),
+        .init(.init("AZ", "USD", "USD\u{A0}999.99", "999.99", "ru"), []),
+        .init(.init("AZ", "USD", "USD\u{A0}5.99", "5.99", "ru"), []),
+        .init(.init("FR", "EUR", "69,99\u{A0}€", "69.99", "fr"), [("5,99\u{A0}€", "5.99"), ("71,88\u{A0}€", "71.88"), ("0,00\u{A0}€", "0"), ("2,99\u{A0}€", "2.99")]),
+        .init(.init("FR", "EUR", "69,99\u{A0}€", "69.99", "fr"), [("5,99\u{A0}€", "5.99"), ("71,88\u{A0}€", "71.88")]),
+        .init(.init("FR", "EUR", "69,99\u{A0}€", "69.99", "fr"), [("0,00\u{A0}€", "0"), ("5,99\u{A0}€", "5.99"), ("71,88\u{A0}€", "71.88")]),
+        .init(.init("FR", "EUR", "44,99\u{A0}€", "44.99", "fr"), [("5,99\u{A0}€", "5.99")]),
+        .init(.init("FR", "EUR", "349,99\u{A0}€", "349.99", "fr"), []),
+        .init(.init("FR", "EUR", "999,99\u{A0}€", "999.99", "fr"), []),
+        .init(.init("FR", "EUR", "5,99\u{A0}€", "5.99", "fr"), []),
+        .init(.init("JP", "JPY", "¥10,000", "10000", "ja"), []),
+        .init(.init("JP", "JPY", "¥10,000", "10000", "ja"), []),
+        .init(.init("JP", "JPY", "¥10,000", "10000", "ja"), [("¥0", "0")]),
+        .init(.init("JP", "JPY", "¥6,000", "6000", "ja"), [("¥800", "800")]),
+        .init(.init("JP", "JPY", "¥50,000", "50000", "ja"), []),
+        .init(.init("JP", "JPY", "¥150,000", "150000", "ja"), []),
+        .init(.init("JP", "JPY", "¥800", "800", "ja"), []),
+        .init(.init("KZ", "KZT", "34,990.00₸", "34990", "ru"), []),
+        .init(.init("KZ", "KZT", "34,990.00₸", "34990", "ru"), []),
+        .init(.init("KZ", "KZT", "34,990.00₸", "34990", "ru"), [("0.00₸", "0")]),
+        .init(.init("KZ", "KZT", "22,990.00₸", "22990", "ru"), [("2,990.00₸", "2990")]),
+        .init(.init("KZ", "KZT", "179,990.00₸", "179990", "ru"), []),
+        .init(.init("KZ", "KZT", "599,990.00₸", "599990", "ru"), []),
+        .init(.init("KZ", "KZT", "2,990.00₸", "2990", "ru"), []),
+        .init(.init("PL", "PLN", "299,99\u{A0}zł", "299.99", "pl"), []),
+        .init(.init("PL", "PLN", "299,99\u{A0}zł", "299.99", "pl"), []),
+        .init(.init("PL", "PLN", "299,99\u{A0}zł", "299.99", "pl"), [("0,00\u{A0}zł", "0")]),
+        .init(.init("PL", "PLN", "199,99\u{A0}zł", "199.99", "pl"), [("24,99\u{A0}zł", "24.99")]),
+        .init(.init("PL", "PLN", "1 299,99\u{A0}zł", "1299.99", "pl"), []),
+        .init(.init("PL", "PLN", "4 999,99\u{A0}zł", "4999.99", "pl"), []),
+        .init(.init("PL", "PLN", "24,99\u{A0}zł", "24.99", "pl"), []),
+        .init(.init("RU", "RUB", "4\u{A0}990,00\u{A0}₽", "4990", "ru"), []),
+        .init(.init("RU", "RUB", "4\u{A0}990,00\u{A0}₽", "4990", "ru"), []),
+        .init(.init("RU", "RUB", "4\u{A0}990,00\u{A0}₽", "4990", "ru"), [("0,00\u{A0}₽", "0")]),
+        .init(.init("RU", "RUB", "3\u{A0}490,00\u{A0}₽", "3490", "ru"), [("449,00\u{A0}₽", "449")]),
+        .init(.init("RU", "RUB", "24\u{A0}990,00\u{A0}₽", "24990", "ru"), []),
+        .init(.init("RU", "RUB", "89\u{A0}990,00\u{A0}₽", "89990", "ru"), []),
+        .init(.init("RU", "RUB", "449,00\u{A0}₽", "449", "ru"), []),
+        .init(.init("SA", "SAR", "٢٤٩٫٩٩\u{A0}ر.س.\u{200F}", "249.99", "ar"), []),
+        .init(.init("SA", "SAR", "٢٤٩٫٩٩\u{A0}ر.س.\u{200F}", "249.99", "ar"), []),
+        .init(.init("SA", "SAR", "٢٤٩٫٩٩\u{A0}ر.س.\u{200F}", "249.99", "ar"), [("٠٫٠٠\u{A0}ر.س.\u{200F}", "0")]),
+        .init(.init("SA", "SAR", "١٧٩٫٩٩\u{A0}ر.س.\u{200F}", "179.99", "ar"), [("١٩٫٩٩\u{A0}ر.س.\u{200F}", "19.99")]),
+        .init(.init("SA", "SAR", "١٬٢٩٩٫٩٩\u{A0}ر.س.\u{200F}", "1299.99", "ar"), []),
+        .init(.init("SA", "SAR", "٣٬٩٩٩٫٩٩\u{A0}ر.س.\u{200F}", "3999.99", "ar"), []),
+        .init(.init("SA", "SAR", "١٩٫٩٩\u{A0}ر.س.\u{200F}", "19.99", "ar"), []),
+    ]
+
+    static let allDevice: [DevicePriceFixture] = device + deviceInSystemLanguage
+
     static let all: [PriceFixture] =
-        iTunesLookup.map { $0.with(language: "en") } + iTunesLookup + nativeDigits + device.map(\.product)
+        iTunesLookup.map { $0.with(language: "en") } + iTunesLookup + nativeDigits + allDevice.map(\.product)
 }

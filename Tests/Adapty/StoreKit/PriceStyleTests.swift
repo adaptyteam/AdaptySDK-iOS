@@ -38,7 +38,7 @@ struct PriceStyleTests {
     /// exactly as StoreKit does.
     @Test(
         "Offers, billing plans and commitments are written the way StoreKit writes them",
-        arguments: PriceFixtures.device.filter { !$0.derived.isEmpty && !fallbackStorefronts.contains($0.product.storefront) }
+        arguments: PriceFixtures.allDevice.filter { !$0.derived.isEmpty && !fallbackStorefronts.contains($0.product.storefront) }
     )
     func derivedPrices(fixture: DevicePriceFixture) throws {
         let product = fixture.product
