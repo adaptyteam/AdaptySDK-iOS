@@ -1747,6 +1747,10 @@ UI:
                     - cancel_animation
                     - pause_animation
                 default: pause_animation
+            loop:
+                type: boolean
+                default: false
+                description: "Endless paging in both directions; edge_page_overrides and animation.repeat_transition are ignored. With a single page loop has no effect"
 
         Length:
             oneOf:

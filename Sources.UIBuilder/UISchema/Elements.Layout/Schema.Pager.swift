@@ -19,6 +19,7 @@ extension Schema {
         let animation: Animation?
         let interactionBehavior: InteractionBehavior
         let pageIndex: Schema.Variable?
+        let loop: Bool
     }
 }
 
@@ -33,7 +34,8 @@ extension Schema.Pager {
         pageControl: nil,
         animation: nil,
         interactionBehavior: .default,
-        pageIndex: nil
+        pageIndex: nil,
+        loop: false
     )
 }
 
@@ -62,7 +64,8 @@ extension Schema.Pager: SchemaCompositeElement {
                 pageControl: pageControl,
                 animation: animation,
                 interactionBehavior: interactionBehavior,
-                pageIndex: pageIndex
+                pageIndex: pageIndex,
+                loop: loop
             ),
             properties
         )
@@ -81,6 +84,7 @@ extension Schema.Pager: DecodableWithConfiguration {
         case animation
         case interactionBehavior = "interaction"
         case pageIndex = "page_index"
+        case loop
     }
 
     init(from decoder: Decoder, configuration: Schema.InternalDecodingConfiguration) throws {
@@ -104,7 +108,8 @@ extension Schema.Pager: DecodableWithConfiguration {
 
             interactionBehavior: container.decodeIfPresent(InteractionBehavior.self, forKey: .interactionBehavior)
                 ?? Self.default.interactionBehavior,
-            pageIndex: container.decodeIfPresent(Schema.Variable.self, forKey: .pageIndex)
+            pageIndex: container.decodeIfPresent(Schema.Variable.self, forKey: .pageIndex),
+            loop: container.decodeIfPresent(Bool.self, forKey: .loop) ?? Self.default.loop
         )
     }
 }
