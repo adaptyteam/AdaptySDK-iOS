@@ -30,7 +30,10 @@ package final class AdaptyUIStateViewModel: ObservableObject {
     /// Carrying this counter in the context is what makes an update visible.
     private(set) var stateRevision: UInt = 0
 
-    @Published var focusedId: String?
+    @Published private(set) var focusedId: String?
+
+    /// Set by the state action handler to run `on_focus_change` for a focus move.
+    var onFocusChange: ((_ oldFocusId: String?, _ newFocusId: String?) -> Void)?
     var isAutoScrollingToFocus = false
     @Published var scrollCommand: ScrollCommand?
     @Published var alertDialog: AlertDialogState?
@@ -85,6 +88,15 @@ package final class AdaptyUIStateViewModel: ObservableObject {
         } catch {
             Log.ui.error("#\(logId)# execute actions error: \(error)")
         }
+    }
+
+    /// The only way to move the focus: every move, whoever starts it, reports
+    /// the id it leaves and the id it lands on.
+    func changeFocus(to id: String?) {
+        guard id != focusedId else { return }
+        let oldFocusId = focusedId
+        focusedId = id
+        onFocusChange?(oldFocusId, id)
     }
 
     func fireFocusChangeActions(

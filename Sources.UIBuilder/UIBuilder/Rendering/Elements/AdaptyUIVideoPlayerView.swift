@@ -28,13 +28,41 @@ extension VC.AspectRatio {
 }
 
 extension View {
+    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
     @ViewBuilder
     func applyAspectLayout(ratio: Double?, aspect: VC.AspectRatio) -> some View {
-        if let ratio {
-            aspectRatio(ratio, contentMode: aspect.swiftUIContentMode)
-        } else {
+        switch (ratio, aspect) {
+        case (nil, _):
             frame(maxWidth: .infinity, maxHeight: .infinity)
+        case let (ratio?, .fit):
+            aspectRatio(ratio, contentMode: .fit)
+        case let (ratio?, .fill), let (ratio?, .stretch):
+            AdaptyUIAspectFillLayout {
+                aspectRatio(ratio, contentMode: .fill)
+            }
         }
+    }
+}
+
+/// The frame of a video that fills: the proposal itself where both lengths are
+/// proposed, so the video crops instead of growing past its slot. On an axis
+/// without a proposal the video keeps the length its aspect ratio gives it, which
+/// is what a hugging parent sizes itself by.
+@available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
+struct AdaptyUIAspectFillLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        if let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite {
+            return CGSize(width: width, height: height)
+        }
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(bounds.size)
+        )
     }
 }
 
@@ -113,6 +141,7 @@ struct AdaptyUIVideoPlayerView: UIViewControllerRepresentable {
     }
 }
 
+@available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUIVideoView: View {
     @EnvironmentObject
     private var stateViewModel: AdaptyUIStateViewModel

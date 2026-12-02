@@ -38,7 +38,7 @@ public extension [AdaptyCustomAsset.Identifiable] {
                 throw AdaptyPluginInternalError.unregister("Unregister assetIdToFileURL in AdaptyPlugin")
             }
             guard let url = assetIdToFileURL(assetId) else {
-                throw AdaptyPluginInternalError.notExist("Asset \(assetId) not found")
+                throw AdaptyPluginError.wrongParam("Asset \(assetId) not found")
             }
 
             return url
@@ -137,7 +137,7 @@ extension Request {
                     throw AdaptyPluginInternalError.unregister("Unregister assetIdToFileURL in AdaptyPlugin")
                 }
                 guard let url = assetIdToFileURL(assetId) else {
-                    throw AdaptyPluginInternalError.notExist("Asset \(assetId) not found")
+                    throw AdaptyPluginError.wrongParam("Asset \(assetId) not found")
                 }
 
                 return url

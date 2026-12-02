@@ -49,7 +49,10 @@ extension Request {
             }
 
             guard let url = assetIdToFileURL(assetId) else {
-                throw AdaptyPluginInternalError.notExist("Asset \(assetId) not found")
+                throw AdaptyPluginError.decodingFailed(
+                    message: "Asset \(assetId) not found",
+                    CocoaError(.fileReadNoSuchFile)
+                )
             }
 
             try await Adapty.setFallback(fileURL: url)

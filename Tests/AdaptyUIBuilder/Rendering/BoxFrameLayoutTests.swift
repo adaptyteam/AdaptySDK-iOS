@@ -145,7 +145,9 @@ struct BoxFrameLayoutTests {
     }
 
     static func render(_ view: some View) {
-        let root = view.frame(width: 600, height: 600, alignment: .topLeading)
+        // Without the safe area the root sits at the origin of the window on every
+        // device: unequal top and bottom insets would move it by half their difference.
+        let root = view.frame(width: 600, height: 600, alignment: .topLeading).ignoresSafeArea()
         #if canImport(UIKit)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 600, height: 600))
         window.rootViewController = UIHostingController(rootView: root)
@@ -255,4 +257,80 @@ struct BoxFrameLayoutTests {
         #expect(placed == ProposedViewSize(width: 342, height: 138))
         #expect(log.measured.allSatisfy { $0 == placed })
     }
+
+    #if canImport(UIKit)
+    /// A `fill_max` box is as long as its parent proposes, even when the content is
+    /// longer, and the overflow follows the box's alignment: top keeps the top of
+    /// the content at the top of the box, bottom its bottom, center splits it.
+    @Test(
+        "fill_max box keeps the proposal and aligns overflowing content",
+        arguments: [
+            (VC.VerticalAlignment.top, CGFloat(0)),
+            (.center, -10),
+            (.bottom, -20),
+        ]
+    )
+    func fillMaxAlignsOverflow(alignment: VC.VerticalAlignment, childY: CGFloat) throws {
+        let frames = Frames()
+        let box = VC.Box(
+            width: .fillMax,
+            height: .fillMax,
+            horizontalAlignment: .left,
+            verticalAlignment: alignment,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 180), frames: frames) {
+                ChildProbe(frames: frames) { Color.clear.frame(width: 300, height: 200) }
+                    .rangedFrame(box: box)
+            }
+        )
+
+        let boxFrame = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(boxFrame.height == 180)
+        #expect(child.minY == childY)
+        #expect(child.height == 200)
+    }
+    /// The same across: a `fill_max` box is as wide as its parent proposes, and a
+    /// wider content follows `h_align`. Left-to-right only: under right-to-left the
+    /// probe records frames in mirrored coordinates, not where they are drawn.
+    @Test(
+        "fill_max box keeps the proposal and aligns overflowing content across",
+        arguments: [
+            (VC.HorizontalAlignment.leading, LayoutDirection.leftToRight, CGFloat(0)),
+            (.center, .leftToRight, -150),
+            (.trailing, .leftToRight, -300),
+            (.left, .leftToRight, 0),
+            (.right, .leftToRight, -300),
+        ]
+    )
+    func fillMaxAlignsOverflowAcross(
+        alignment: VC.HorizontalAlignment,
+        layoutDirection: LayoutDirection,
+        childX: CGFloat
+    ) throws {
+        let frames = Frames()
+        let box = VC.Box(
+            width: .fillMax,
+            height: .fillMax,
+            horizontalAlignment: alignment,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 180), frames: frames) {
+                ChildProbe(frames: frames) { Color.clear.frame(width: 600, height: 180) }
+                    .rangedFrame(box: box)
+            }
+            .environment(\.layoutDirection, layoutDirection)
+        )
+
+        let boxFrame = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(boxFrame.width == 300)
+        #expect(child.minX == childX)
+        #expect(child.width == 600)
+    }
+    #endif
 }
