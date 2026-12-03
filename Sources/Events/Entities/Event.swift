@@ -16,6 +16,8 @@ enum Event: Sendable {
     case onboardingScreenShowed(AdaptyUIOnboardingScreenShowedParameters)
     case сonsentToCollectingRefundData(AdaptyConsentToCollectingDataParameters)
     case refundPreference(AdaptyRefundPreferenceParameters)
+    case setIntegrationIdentifiers(AdaptySetIntegrationIdentifiersParameters)
+    case setExternalAttributionData(AdaptySetExternalAttributionDataParameters)
     case system(AdaptySystemEventParameters)
 }
 
@@ -47,6 +49,10 @@ extension Event: Encodable {
         case let .сonsentToCollectingRefundData(value):
             try value.encode(to: encoder)
         case let .refundPreference(value):
+            try value.encode(to: encoder)
+        case let .setIntegrationIdentifiers(value):
+            try value.encode(to: encoder)
+        case let .setExternalAttributionData(value):
             try value.encode(to: encoder)
         case let .system(value):
             let data = try Event.encoder.encode(value)
