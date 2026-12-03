@@ -26,9 +26,12 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
     private var layoutDirection: LayoutDirection
 
     var box: VC.Box
+    /// The axes along which the box is an item of a stack.
+    var stackItemAxes: AdaptyUIStackItemAxes = []
 
     private func constraints(
         for lenght: VC.Box.Length?,
+        stackItem: Bool,
         screenSize: CGFloat,
         safeAreaStart: Double,
         safeAreaEnd: Double
@@ -67,7 +70,10 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
         // `fill_max` is the parent's length, whatever the content's: a zero `min`
         // makes the box take the proposal even when the content is longer, so the
         // overflow follows the box's alignment instead of growing the box.
-        case .fillMax: (min: 0, max: .infinity, false)
+        // Along a native stack the box grows with its content instead: the stack
+        // takes what an item answers for what the item used, and gives the rest
+        // to the others. See `AdaptyUIStackItemAxes`.
+        case .fillMax: (min: stackItem ? nil : 0, max: .infinity, false)
         default: (min: nil, max: nil, false)
         }
     }
@@ -75,12 +81,14 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
     func body(content: Content) -> some View {
         let wConstraints = self.constraints(
             for: self.box.width,
+            stackItem: self.stackItemAxes.contains(.horizontal),
             screenSize: self.screenSize.width,
             safeAreaStart: self.safeArea.leading,
             safeAreaEnd: self.safeArea.trailing
         )
         let hConstraints = self.constraints(
             for: self.box.height,
+            stackItem: self.stackItemAxes.contains(.vertical),
             screenSize: self.screenSize.height,
             safeAreaStart: self.safeArea.top,
             safeAreaEnd: self.safeArea.bottom
@@ -144,7 +152,8 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
                 alignment: UnitPoint(
                     x: self.box.horizontalAlignment.anchorFraction(with: self.layoutDirection),
                     y: self.box.verticalAlignment.anchorFraction
-                )
+                ),
+                contentAtZero: self.stackItemAxes.flexAxes
             ) {
                 content
             }
@@ -158,8 +167,8 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
 
 extension View {
     @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
-    func rangedFrame(box: VC.Box) -> some View {
-        modifier(AdaptyUIRangedFrameModifier(box: box))
+    func rangedFrame(box: VC.Box, stackItemAxes: AdaptyUIStackItemAxes = []) -> some View {
+        modifier(AdaptyUIRangedFrameModifier(box: box, stackItemAxes: stackItemAxes))
     }
 }
 
