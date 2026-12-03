@@ -418,6 +418,24 @@ $requests:
         properties:
           success: { $ref: "#/$defs/AdaptyProfile" }
 
+  ### getServerRefundSaverSettings ###
+  GetServerRefundSaverSettings.Request: #request
+    type: object
+    description: "iOS Only"
+    required: [method]
+    properties:
+      method: { const: "get_server_refund_saver_settings" }
+
+  GetServerRefundSaverSettings.Response: #response
+    type: object
+    oneOf:
+      - required: [error]
+        properties:
+          error: { $ref: "#/$defs/AdaptyError" }
+      - required: [success]
+        properties:
+          success: { $ref: "#/$defs/AdaptyRefundSaverSettings" }
+
   ### identify ###
   Identify.Request: #request
     type: object
@@ -2176,11 +2194,22 @@ $defs:
           - with_time_proration
 
   AdaptyRefundPreference:
-    type: string
-    enum:
-      - no_preference
-      - grant
-      - decline
+    anyOf:
+      - type: string
+      - type: string
+        enum:
+          - no_preference
+          - grant
+          - decline
+
+  AdaptyRefundSaverSettings:
+    type: object
+    required: [collecting_refund_data_consent, refund_preference]
+    properties:
+      collecting_refund_data_consent:
+        type: string
+        enum: [granted, denied, not_determined]
+      refund_preference: { $ref: "#/$defs/AdaptyRefundPreference" }
 
   AdaptyUI.OnboardingMeta: #event
     type: object

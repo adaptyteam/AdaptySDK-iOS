@@ -26,6 +26,7 @@ enum Request {
             PreloadOnboardingsForDefaultAudience.self,
             GetPaywallProducts.self,
             GetProfile.self,
+            GetServerRefundSaverSettings.self,
             Identify.self,
             Logout.self,
             LogShowFlow.self,
