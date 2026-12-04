@@ -84,7 +84,7 @@ public struct AdaptyUICustomElementContext {
             return AdaptyUIImageView?.none
         }
         return AdaptyUIImageView(
-            .unresolvedAsset(.init(asset: ref, aspect: .stretch, tint: nil))
+            .unresolvedAsset(.init(asset: ref, aspect: .stretch, tint: nil, playback: nil))
         )
     }
 

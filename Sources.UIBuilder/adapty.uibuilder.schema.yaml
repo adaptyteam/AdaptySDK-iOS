@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://adapty.io/uibuilder/5.2.0/schema"
+$id: "https://adapty.io/uibuilder/5.3.0/schema"
 title: "AdaptyUI Configuration"
 type: object
 required: [format, screens, scripts]
 properties:
     format:
         type: string
-        const: "5.2.0"
+        const: "5.3.0"
     assets:
         title: "Default assets"
         $ref: "#/Assets"
@@ -347,6 +347,26 @@ Entities:
                       from: { type: number }
                       string_id: { $ref: "#/Localization/StringId" }
                   unevaluatedProperties: false
+
+    Playback:
+        type: object
+        properties:
+            start_delay:
+                type: integer
+                default: 0
+                description: milliseconds
+            loop:
+                type: boolean
+                default: true
+                description: "false = play once and ignore loop_count; true = loop_count decides"
+            loop_delay:
+                type: integer
+                default: 0
+                description: milliseconds
+            loop_count:
+                type: integer
+                default: 0
+                description: "total number of plays, 0 or negative = infinite. Ignored when loop is false. Formats older than 5.3 ignore it."
 
 ###### Animations ######
 
@@ -1146,6 +1166,8 @@ UI:
                 $ref: "#/Entities/AspectRatio"
                 default: fit
             tint: { $ref: "#/AssetIdOrColor/Binding" }
+        allOf:
+            - $ref: "#/Entities/Playback"
 
     Video:
         type: object
@@ -1156,8 +1178,9 @@ UI:
             aspect:
                 $ref: "#/Entities/AspectRatio"
                 default: fit
-            loop: { type: boolean, default: true }
             action: { $ref: "#/Script/ActionOrArray" }
+        allOf:
+            - $ref: "#/Entities/Playback"
 
     Text:
         type: object

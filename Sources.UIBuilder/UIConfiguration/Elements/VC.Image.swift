@@ -12,5 +12,6 @@ extension VC {
         let asset: AssetReference
         let aspect: AspectRatio
         let tint: AssetReference?
+        let playback: Playback?
     }
 }

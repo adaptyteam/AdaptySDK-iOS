@@ -41,7 +41,10 @@ extension Schema.Image: Decodable {
         try self.init(
             asset: asset,
             aspect: container.decodeIfPresent(Schema.AspectRatio.self, forKey: .aspect) ?? .default,
-            tint: container.decodeIfPresent(Schema.AssetReference.self, forKey: .tintAssetId)
+            tint: container.decodeIfPresent(Schema.AssetReference.self, forKey: .tintAssetId),
+            playback: decoder.container(keyedBy: Schema.Playback.CodingKeys.self).allKeys.isEmpty
+                ? nil
+                : Schema.Playback(from: decoder)
         )
     }
 }

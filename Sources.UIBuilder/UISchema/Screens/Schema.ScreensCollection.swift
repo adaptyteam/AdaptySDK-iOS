@@ -91,10 +91,10 @@ private extension Decoder {
                     duration: 0.3,
                     interpolator: .linear,
                     startDelay: 0,
-                    loop: nil,
+                    loopMode: nil,
                     loopDelay: 0,
                     pingPongDelay: 0,
-                    loopCount: nil
+                    loopCount: 0
                 ),
                 range: .init(
                     start: clearBackground,
@@ -106,10 +106,10 @@ private extension Decoder {
                     duration: 0.35,
                     interpolator: .easeIn,
                     startDelay: 0,
-                    loop: nil,
+                    loopMode: nil,
                     loopDelay: 0,
                     pingPongDelay: 0,
-                    loopCount: nil
+                    loopCount: 0
                 ),
                 kind: .offset(.init(
                     start: .init(x: .zero, y: .screen(1)),
@@ -123,10 +123,10 @@ private extension Decoder {
                     duration: 0.3,
                     interpolator: .linear,
                     startDelay: 0,
-                    loop: nil,
+                    loopMode: nil,
                     loopDelay: 0,
                     pingPongDelay: 0,
-                    loopCount: nil
+                    loopCount: 0
                 ),
                 range: .init(
                     start: navigatorBackground,
@@ -138,10 +138,10 @@ private extension Decoder {
                     duration: 0.35,
                     interpolator: .linear,
                     startDelay: 0,
-                    loop: nil,
+                    loopMode: nil,
                     loopDelay: 0,
                     pingPongDelay: 0,
-                    loopCount: nil
+                    loopCount: 0
                 ),
                 kind: .offset(.init(
                     start: .zero,

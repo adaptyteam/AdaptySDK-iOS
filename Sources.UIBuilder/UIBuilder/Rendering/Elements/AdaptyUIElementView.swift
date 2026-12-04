@@ -346,9 +346,9 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
     }
 
     private func scheduleAnimationsFinish(_ handler: VC.EventHandler) {
-        // Infinite loops (loop != nil && loopCount == nil) never finish
+        // Infinite loops never finish
         let hasInfiniteLoop = handler.animations.contains {
-            $0.timeline.loop != nil && $0.timeline.loopCount == nil
+            $0.timeline.playIndefinitely
         }
         guard !hasInfiniteLoop else { return }
 
@@ -356,17 +356,17 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
             .map { animation -> TimeInterval in
                 let tl = animation.timeline
                 let baseDuration = tl.duration + tl.startDelay
-                guard let loop = tl.loop, let loopCount = tl.loopCount else {
+                guard let loopMode = tl.loopMode else {
                     return baseDuration
                 }
                 let loopDuration: TimeInterval =
-                    switch loop {
+                    switch loopMode {
                     case .normal:
                         tl.duration + tl.loopDelay
                     case .pingPong:
                         tl.duration * 2 + tl.pingPongDelay
                     }
-                return baseDuration + loopDuration * Double(loopCount)
+                return baseDuration + loopDuration * Double(tl.loopCount)
             }
             .max() ?? 0
 

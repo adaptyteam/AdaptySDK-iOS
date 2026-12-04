@@ -11,7 +11,7 @@ extension VC {
     struct VideoPlayer: Sendable {
         let asset: AssetReference
         let aspect: AspectRatio
-        let loop: Bool
+        let playback: Playback
         let actions: [Action]
     }
 }

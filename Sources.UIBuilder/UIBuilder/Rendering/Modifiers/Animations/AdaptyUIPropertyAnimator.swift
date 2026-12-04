@@ -17,8 +17,8 @@ extension VC.Animation.Timeline {
     // snap is never observed.
     fileprivate var canUseNativeRepeat: Bool {
         guard loopDelay == 0, !interpolator.usesCustomCurve else { return false }
-        switch loop {
-        case .pingPong: return loopCount == nil && pingPongDelay == 0
+        switch loopMode {
+        case .pingPong: return loopCountLegacy == nil && pingPongDelay == 0
         case .normal: return true
         case .none: return false
         }
@@ -26,7 +26,7 @@ extension VC.Animation.Timeline {
 
     /// Time between the starts of two consecutive iterations of a loop.
     fileprivate var loopPeriod: TimeInterval {
-        switch loop {
+        switch loopMode {
         case .pingPong: duration * 2 + pingPongDelay + loopDelay
         default: duration + loopDelay
         }
@@ -41,15 +41,15 @@ extension VC.Animation.Timeline {
         completion: (() -> Void)? = nil,
         updateBlock: @escaping (Value) -> Void
     ) -> AdaptyUIAnimationToken {
-        if loop != nil { completion?() }
+        if loopMode != nil { completion?() }
 
-        return switch loop {
+        return switch loopMode {
         case .normal:
             if canUseNativeRepeat {
                 AdaptyUIPropertyAnimator.animateWithNativeRepeat(
                     timeline: self,
                     startDelay: startDelay,
-                    loopCount: loopCount,
+                    loopCount: loopCountLegacy,
                     autoreverses: false,
                     from: start,
                     to: end,
@@ -61,7 +61,7 @@ extension VC.Animation.Timeline {
                     timeline: self,
                     startDelay: startDelay,
                     origin: .now() + startDelay,
-                    loopCount: loopCount,
+                    loopCount: loopCountLegacy,
                     from: start,
                     to: end,
                     updateBlock: updateBlock
@@ -84,7 +84,7 @@ extension VC.Animation.Timeline {
                     timeline: self,
                     startDelay: startDelay,
                     origin: .now() + startDelay,
-                    loopCount: loopCount,
+                    loopCount: loopCountLegacy,
                     from: start,
                     to: end,
                     updateBlock: updateBlock

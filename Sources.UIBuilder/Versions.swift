@@ -7,6 +7,6 @@
 
 package extension AdaptyUISchema {
     static let platform = "ios"
-    static let formatVersion: Version = "5.2.0"
-    static let builderVersion = "5_2"
+    static let formatVersion: Version = "5.3.0"
+    static let builderVersion = "5_3"
 }

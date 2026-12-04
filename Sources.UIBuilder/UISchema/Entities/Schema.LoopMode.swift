@@ -1,5 +1,5 @@
 //
-//  Schema.Animation.Timeline.Loop.swift
+//  Schema.LoopMode.swift
 //  AdaptyUIBuilder
 //
 //  Created by Aleksei Valiano on 25.11.2025.
@@ -7,7 +7,11 @@
 
 import Foundation
 
-extension Schema.Animation.Timeline.Loop: RawRepresentable {
+extension Schema {
+    typealias LoopMode = VC.LoopMode
+}
+
+extension Schema.LoopMode: RawRepresentable {
     private enum Key {
         static let normal = "normal"
         static let pingPong = "ping_pong"
@@ -29,4 +33,4 @@ extension Schema.Animation.Timeline.Loop: RawRepresentable {
     }
 }
 
-extension Schema.Animation.Timeline.Loop: Codable {}
+extension Schema.LoopMode: Codable {}

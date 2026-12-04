@@ -25,7 +25,6 @@ extension Schema.VideoPlayer: Decodable {
     enum CodingKeys: String, CodingKey {
         case assetId = "asset_id"
         case aspect
-        case loop
         case actions = "action"
     }
 
@@ -43,8 +42,7 @@ extension Schema.VideoPlayer: Decodable {
             asset: asset,
             aspect: container.decodeIfPresent(Schema.AspectRatio.self, forKey: .aspect)
                 ?? .default,
-            loop: container.decodeIfPresent(Bool.self, forKey: .loop)
-                ?? true,
+            playback: Schema.Playback(from: decoder),
             actions: container.decodeIfPresentActions(forKey: .actions) ?? []
         )
     }
