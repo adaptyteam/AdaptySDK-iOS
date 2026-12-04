@@ -47,8 +47,8 @@ struct RefundSaverSettingsDecodingTests {
         ("grant", AdaptyRefundPreference.grant),
         ("decline", .decline),
         ("no_preference", .noPreference),
-        ("grant_prorated", .unknown("grant_prorated")),
-        ("maybe", .unknown("maybe")),
+        ("grant_prorated", .grantProrated),
+        ("maybe", AdaptyRefundPreference(rawValue: "maybe")),
     ])
     func preference(value: String, expected: AdaptyRefundPreference) throws {
         let preference = try decode(preference: value).refundPreference

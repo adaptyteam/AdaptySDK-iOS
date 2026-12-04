@@ -22,6 +22,9 @@ import SwiftUI
 /// - with bounds the box takes the proposal clamped between `min ?? child` and
 ///   `max ?? child`, and without a proposal the child's size clamped the same way.
 ///
+/// One answer is not the native frame's: on the axes of `contentAtZero` a box
+/// that takes any length answers a zero proposal with the child's size.
+///
 /// Several subviews — a custom element that renders more than one view — each get
 /// this frame and overlay each other; the box is the largest of them.
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
@@ -32,6 +35,12 @@ struct AdaptyUIBoxFrameLayout: Layout {
     var maxHeight: CGFloat?
     /// Where the child sits in the box: `0` leading/top, `1` trailing/bottom.
     var alignment: UnitPoint
+    /// The axes on which a box that takes any length, a zero `min` under an
+    /// infinite `max`, which is how `fill_max` arrives, answers a zero proposal
+    /// with the child's size. Zero is how a stack asks an item for its minimum,
+    /// and the box cannot show its content in less. Set where the box is an item
+    /// of a `flex_stack`, see `AdaptyUIStackItemAxes`.
+    var contentAtZero: Axis.Set = []
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -42,8 +51,8 @@ struct AdaptyUIBoxFrameLayout: Layout {
         return subviews.reduce(CGSize.zero) { size, subview in
             let child = subview.sizeThatFits(childProposal)
             return CGSize(
-                width: max(size.width, Self.length(proposal.width, child.width, minWidth, maxWidth)),
-                height: max(size.height, Self.length(proposal.height, child.height, minHeight, maxHeight))
+                width: max(size.width, Self.length(proposal.width, child.width, minWidth, maxWidth, contentAtZero.contains(.horizontal))),
+                height: max(size.height, Self.length(proposal.height, child.height, minHeight, maxHeight, contentAtZero.contains(.vertical)))
             )
         }
     }
@@ -135,7 +144,14 @@ struct AdaptyUIBoxFrameLayout: Layout {
     /// The box along one axis. `min` lifts the child up to it, unless the
     /// proposal is smaller still; `max` cuts the child down to it, and with a
     /// proposal takes up to the proposal. A missing proposal counts as the child.
-    private static func length(_ proposed: CGFloat?, _ child: CGFloat, _ lower: CGFloat?, _ upper: CGFloat?) -> CGFloat {
+    private static func length(
+        _ proposed: CGFloat?,
+        _ child: CGFloat,
+        _ lower: CGFloat?,
+        _ upper: CGFloat?,
+        _ contentAtZero: Bool
+    ) -> CGFloat {
+        if contentAtZero, proposed == 0, lower == 0, upper == .infinity { return child }
         var result = child
         if let lower { result = max(lower, min(result, proposed ?? result)) }
         if let upper { result = min(upper, max(result, proposed ?? result)) }
