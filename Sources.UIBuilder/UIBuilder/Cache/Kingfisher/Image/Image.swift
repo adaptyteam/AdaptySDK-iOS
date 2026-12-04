@@ -244,8 +244,8 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
 // MARK: - Creating Images
 extension KingfisherWrapper where Base: KFCrossPlatformImage {
     
-    /// Creates an image from provided data. The system's image initializer is used; animated formats (such as GIF)
-    /// decode to their first frame.
+    /// Creates an image from provided data. The system's image initializer is used, except for an animated WebP;
+    /// animated formats (such as GIF and WebP) decode to their first frame.
     ///
     /// - Parameters:
     ///   - data: The data representing the image.
@@ -253,7 +253,42 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
     /// - Returns: An `Image` object representing the image if successfully created. If the `data` is invalid or 
     /// unsupported, `nil` will be returned.
     static func image(data: Data, scale: CGFloat) -> KFCrossPlatformImage? {
+        #if !os(macOS)
+        if let firstFrame = firstFrameOfAnimatedWebP(data: data, scale: scale) {
+            return firstFrame
+        }
+        #endif
         return KFCrossPlatformImage(data: data, scale: scale)
     }
+
+    #if !os(macOS)
+    /// Adapty: the first frame of an animated WebP, drawn into a plain bitmap.
+    ///
+    /// `UIImage(data:)` decodes an animated WebP to a first frame that draws correctly in Core Graphics,
+    /// but on screen it may come out with red and blue swapped. A frame redrawn into an ordinary bitmap
+    /// context shows the same on screen as in Core Graphics.
+    ///
+    /// - Returns: `nil` if `data` is not an animated WebP.
+    private static func firstFrameOfAnimatedWebP(data: Data, scale: CGFloat) -> KFCrossPlatformImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == "org.webmproject.webp",
+              CGImageSourceGetCount(source) > 1,
+              let frame = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let context = CGContext(
+                  data: nil,
+                  width: frame.width,
+                  height: frame.height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: frame.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+              )
+        else { return nil }
+
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+        guard let bitmap = context.makeImage() else { return nil }
+        return KFCrossPlatformImage(cgImage: bitmap, scale: scale, orientation: .up)
+    }
+    #endif
 
 }
