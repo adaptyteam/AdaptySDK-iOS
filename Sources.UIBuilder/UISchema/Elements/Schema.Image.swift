@@ -42,6 +42,8 @@ extension Schema.Image: Decodable {
             asset: asset,
             aspect: container.decodeIfPresent(Schema.AspectRatio.self, forKey: .aspect) ?? .default,
             tint: container.decodeIfPresent(Schema.AssetReference.self, forKey: .tintAssetId),
+            // TODO: review — no playback keys → nil, so an animated file shows only its first frame (video gets the default
+            // playback instead). Planned: decide by an `animated` flag on the image asset rather than by key presence.
             playback: decoder.container(keyedBy: Schema.Playback.CodingKeys.self).allKeys.isEmpty
                 ? nil
                 : Schema.Playback(from: decoder)

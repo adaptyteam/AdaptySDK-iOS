@@ -60,11 +60,11 @@ extension VC.ImageData {
     var resolvedImage: AdaptyUIResolvedImageAsset {
         switch self {
         case .raster(_, let data):
-            return .image(image: UIImage(data: data))
+            return .image(image: UIImage.adaptyImage(data: data))
         case .url(_, let url, previewRaster: let previewRaster):
             return .remote(
                 url: url,
-                preview: previewRaster.flatMap(UIImage.init)
+                preview: previewRaster.flatMap { UIImage.adaptyImage(data: $0) }
             )
         }
     }

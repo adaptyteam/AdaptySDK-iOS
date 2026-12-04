@@ -18,7 +18,7 @@ extension VC.Animation.Timeline {
     fileprivate var canUseNativeRepeat: Bool {
         guard loopDelay == 0, !interpolator.usesCustomCurve else { return false }
         switch loopMode {
-        case .pingPong: return loopCountLegacy == nil && pingPongDelay == 0
+        case .pingPong: return playIndefinitely && pingPongDelay == 0
         case .normal: return true
         case .none: return false
         }
@@ -49,7 +49,7 @@ extension VC.Animation.Timeline {
                 AdaptyUIPropertyAnimator.animateWithNativeRepeat(
                     timeline: self,
                     startDelay: startDelay,
-                    loopCount: loopCountLegacy,
+                    loopCount: finiteLoopCountAsInt,
                     autoreverses: false,
                     from: start,
                     to: end,
@@ -61,7 +61,7 @@ extension VC.Animation.Timeline {
                     timeline: self,
                     startDelay: startDelay,
                     origin: .now() + startDelay,
-                    loopCount: loopCountLegacy,
+                    loopCount: finiteLoopCountOrSafeMax,
                     from: start,
                     to: end,
                     updateBlock: updateBlock
@@ -84,7 +84,7 @@ extension VC.Animation.Timeline {
                     timeline: self,
                     startDelay: startDelay,
                     origin: .now() + startDelay,
-                    loopCount: loopCountLegacy,
+                    loopCount: finiteLoopCountOrSafeMax,
                     from: start,
                     to: end,
                     updateBlock: updateBlock
@@ -196,7 +196,7 @@ enum AdaptyUIPropertyAnimator {
         timeline: VC.Animation.Timeline,
         startDelay: TimeInterval,
         origin: DispatchTime,
-        loopCount: Int?,
+        loopCount: UInt,
         from start: Value,
         to end: Value,
         updateBlock: @escaping (Value) -> Void
@@ -217,7 +217,7 @@ enum AdaptyUIPropertyAnimator {
                     onBeforeAnimation: nil,
                     body: { updateBlock(start) },
                     completion: { token in
-                        let loopLeftCount = (loopCount ?? .max) - 1
+                        let loopLeftCount = loopCount - 1
 
                         if loopLeftCount > 0 {
                             let next = nextIterationStart(after: origin, period: timeline.loopPeriod)
@@ -250,7 +250,7 @@ enum AdaptyUIPropertyAnimator {
         timeline: VC.Animation.Timeline,
         startDelay: TimeInterval,
         origin: DispatchTime,
-        loopCount: Int?,
+        loopCount: UInt,
         from start: Value,
         to end: Value,
         updateBlock: @escaping (Value) -> Void
@@ -263,7 +263,7 @@ enum AdaptyUIPropertyAnimator {
             completion: { token in
                 guard token.isActive else { return }
 
-                let loopLeftCount = (loopCount ?? .max) - 1
+                let loopLeftCount = loopCount - 1
 
                 if loopLeftCount > 0 {
                     let next = nextIterationStart(after: origin, period: timeline.loopPeriod)

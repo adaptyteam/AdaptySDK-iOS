@@ -46,7 +46,7 @@ extension AdaptyUICustomImageAsset {
     var resolvedImage: AdaptyUIResolvedImageAsset? {
         switch self {
         case .file(let url):
-            guard let data = try? Data(contentsOf: url), let value = UIImage(data: data) else { return nil }
+            guard let data = try? Data(contentsOf: url), let value = UIImage.adaptyImage(data: data) else { return nil }
             return .image(image: value)
         case .remote(let url, let preview):
             return .remote(url: url, preview: preview)

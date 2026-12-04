@@ -15,7 +15,7 @@ extension Schema.EventHandler.EventId: RawRepresentable {
         static let onDidDisappear = "on_did_disappear"
     }
 
-    init?(rawValue value: String) {
+    init(rawValue value: String) {
         switch value {
         case Key.onWillAppear: self = .onWillAppear
         case Key.onWillDisappear: self = .onWillDisappear

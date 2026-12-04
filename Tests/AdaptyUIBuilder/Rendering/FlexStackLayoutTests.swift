@@ -108,6 +108,7 @@ enum FlexStackLayoutTests {
         }
 
         /// Passes everything through and records where it was placed.
+        @available(iOS 16.0, *)
         struct Probe: Layout {
             let name: String
             let frames: Frames
@@ -142,6 +143,7 @@ enum FlexStackLayoutTests {
             }
         }
 
+        @available(iOS 16.0, *)
         struct Content: View {
             let kinds: [Kind]
             let custom: Bool
@@ -249,6 +251,7 @@ enum FlexStackLayoutTests {
             #endif
         }
 
+        @available(iOS 16.0, *)
         static func frames(_ testCase: Case, custom: Bool) -> [String: CGRect] {
             let frames = Frames()
             let content = Content(kinds: testCase.kinds, custom: custom, frames: frames)
@@ -292,6 +295,7 @@ enum FlexStackLayoutTests {
         /// ratio or are a `Spacer`; positive, zero and negative spacing; every
         /// cross alignment, both directions, both layout directions, and every
         /// combination of `fixedSize`.
+        @available(iOS 16.0, *)
         @Test("Flex stack places like the native stacks")
         func placesLikeTheNativeStacks() {
             var mismatches: [String] = []

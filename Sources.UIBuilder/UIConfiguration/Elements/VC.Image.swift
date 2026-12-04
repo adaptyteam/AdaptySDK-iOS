@@ -15,3 +15,7 @@ extension VC {
         let playback: Playback?
     }
 }
+
+extension VC.Image {
+    @inline(__always) var animated: Bool { playback != nil }
+}

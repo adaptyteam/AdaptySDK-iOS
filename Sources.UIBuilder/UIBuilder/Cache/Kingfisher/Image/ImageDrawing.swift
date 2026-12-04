@@ -79,6 +79,9 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
     func decoded(scale: CGFloat) -> KFCrossPlatformImage {
         // Prevent animated image (multi-frame) losing its frames.
         if images != nil { return base }
+        #if !os(macOS)
+        if frameSource != nil { return base }
+        #endif
         
         // For older system versions, revert to the drawing for decoding.
         guard let imageRef = cgImage else {
@@ -157,5 +160,27 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
             return image
         }
         #endif
+    }
+}
+
+// From Kingfisher 8.16.0, used by AnimatedImageView.
+extension CGImage {
+    static func create(ref: CGImage) -> CGImage? {
+        guard let space = ref.colorSpace, let provider = ref.dataProvider else {
+            return nil
+        }
+        return CGImage(
+            width: ref.width,
+            height: ref.height,
+            bitsPerComponent: ref.bitsPerComponent,
+            bitsPerPixel: ref.bitsPerPixel,
+            bytesPerRow: ref.bytesPerRow,
+            space: space,
+            bitmapInfo: ref.bitmapInfo,
+            provider: provider,
+            decode: ref.decode,
+            shouldInterpolate: ref.shouldInterpolate,
+            intent: ref.renderingIntent
+        )
     }
 }

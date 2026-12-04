@@ -32,6 +32,7 @@ struct MeasuredPlacementTests {
         var placed: [String: CGFloat] = [:]
     }
 
+    @available(iOS 16.0, *)
     struct Probe: Layout {
         let word: String
         let log: Log
@@ -67,6 +68,7 @@ struct MeasuredPlacementTests {
         window.isHidden = true
     }
 
+    @available(iOS 16.0, *)
     @Test("Text under a geometry effect keeps its measured width on half a pixel", arguments: Effect.allCases)
     func textKeepsMeasuredWidth(effect: Effect) {
         let log = Log()

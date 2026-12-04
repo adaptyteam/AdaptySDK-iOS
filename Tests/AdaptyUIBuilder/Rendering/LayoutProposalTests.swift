@@ -30,6 +30,7 @@ import AppKit
 @MainActor
 struct LayoutProposalTests {
     /// Every proposal one child saw, in order.
+    @available(iOS 16.0, *)
     final class Log {
         var measured: [ProposedViewSize] = []
         var placed: [ProposedViewSize] = []
@@ -38,6 +39,7 @@ struct LayoutProposalTests {
     /// A child that answers a size of its own, whatever the proposal, and logs
     /// what it is asked. It answers wider than any cell below, as content that
     /// overflows its cell does.
+    @available(iOS 16.0, *)
     struct Recorder: Layout {
         let log: Log
         var size = CGSize(width: 248, height: 44)
@@ -73,6 +75,7 @@ struct LayoutProposalTests {
 
     /// A row cell is the item's share of the width: the child is measured with it
     /// and placed with it, not with the wider size it reported.
+    @available(iOS 16.0, *)
     @Test("Row cell places with the width it measured with")
     func rowCellMainAxis() throws {
         let log = Log()
@@ -99,6 +102,7 @@ struct LayoutProposalTests {
     /// A row measures children without a height and places them with its own; a
     /// child that picks its layout from `available_height` is placed without one,
     /// as it was measured.
+    @available(iOS 16.0, *)
     @Test("Row cell places height-conditional content without a height")
     func rowCellCrossAxis() throws {
         let log = Log()
@@ -127,6 +131,7 @@ struct LayoutProposalTests {
     /// A flex lays out as the row or the column it turns into, chosen from the
     /// proposal of the same pass: the child gets the cell width of that direction,
     /// half the row or the whole column.
+    @available(iOS 16.0, *)
     @Test("Flex lays out as the row or the column it turns into", arguments: [(300, 173), (400, 354)] as [(Double, CGFloat)])
     func flexChoosesDirection(minWidth: Double, width: CGFloat) throws {
         let log = Log()
@@ -157,6 +162,7 @@ struct LayoutProposalTests {
 
     /// A switch takes the size of its branch, not what its parent offers, and
     /// places its probe with what the parent offers.
+    @available(iOS 16.0, *)
     @Test("Switch takes its branch and probes the parent")
     func switchTakesItsBranch() throws {
         let probe = Log()
@@ -180,6 +186,7 @@ struct LayoutProposalTests {
     /// On an axis without a length from above, a flex reads the screen, not the
     /// number in its proposal: the width of 354 points does not meet a minimum of
     /// 380, the screen of 402 does.
+    @available(iOS 16.0, *)
     @Test("Flex reads the screen on an axis without a length", arguments: [([], 354), (.horizontal, 173)] as [(Axis.Set, CGFloat)])
     func flexIgnoresUnspecifiedAxis(unspecifiedAxes: Axis.Set, width: CGFloat) throws {
         let log = Log()
@@ -208,6 +215,7 @@ struct LayoutProposalTests {
 
     /// On an axis without a length from above, the probe of a switch reports the
     /// screen whatever number the parent places it with.
+    @available(iOS 16.0, *)
     @Test("Switch probes the screen on an axis without a length", arguments: [([], 20), (.vertical, 874)] as [(Axis.Set, CGFloat)])
     func switchIgnoresUnspecifiedAxis(unspecifiedAxes: Axis.Set, height: CGFloat) throws {
         let probe = Log()
@@ -225,6 +233,7 @@ struct LayoutProposalTests {
     }
 
     /// A column cell with a length is the whole cell on both axes.
+    @available(iOS 16.0, *)
     @Test("Column cell places with the cell it measured with")
     func columnCellBothAxes() throws {
         let log = Log()
@@ -251,6 +260,7 @@ struct LayoutProposalTests {
     /// On an axis without a length from above, a `fill` deck takes the fallback, not
     /// the number it is proposed: iOS 16 places a child of a stack in a scroll with
     /// such a number. The item sized `{ "parent": 1 }` shows the deck's height.
+    @available(iOS 16.0, *)
     @Test("Fill deck ignores the proposal on an axis without a length", arguments: [([], 20), (.vertical, AdaptyUIDeckSolver.fallbackLength)] as [(Axis.Set, CGFloat)])
     func fillDeckIgnoresUnspecifiedAxis(unspecifiedAxes: Axis.Set, height: CGFloat) throws {
         let log = Log()
@@ -275,6 +285,7 @@ struct LayoutProposalTests {
 
     /// A deck item without lengths is sized by its content: measured without a
     /// length on either axis, and placed without one.
+    @available(iOS 16.0, *)
     @Test("Deck item without lengths places without a proposal")
     func deckItemWithoutLengths() throws {
         let log = Log()
@@ -297,6 +308,7 @@ struct LayoutProposalTests {
 
     /// A deck item with a width but no height is placed with its width and
     /// without a height, as it was measured.
+    @available(iOS 16.0, *)
     @Test("Deck item with a width places without a height")
     func deckItemWithWidth() throws {
         let log = Log()

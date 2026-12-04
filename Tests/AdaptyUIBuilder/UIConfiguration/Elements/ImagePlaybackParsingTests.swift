@@ -18,7 +18,31 @@ struct ImagePlaybackParsingTests {
     @Test("Any playback key creates playback")
     func present() throws {
         let value = try #require(try playback(["loop_count": 2]))
-        #expect(value.loopCount == 2)
-        #expect(try playback(["start_delay": 100])?.playIndefinitely == true)
+        #expect(value.rawLoopCount == 2)
+    }
+
+    @Test("Image playback reads loop and delays in ms, clamps negative delays")
+    func values() throws {
+        #expect(try #require(try playback(["loop": false, "loop_count": 3])).playOnce)
+        let value = try #require(try playback(["start_delay": 300, "loop_delay": -100]))
+        #expect(value.startDelay == 0.3)
+        #expect(value.loopDelay == 0)
+    }
+
+    @Test("Non-boolean loop fails decoding")
+    func nonBooleanLoopThrows() {
+        #expect(throws: DecodingError.self) { try playback(["loop": "normal"]) }
+    }
+
+    @Test("Zero or negative loop_count plays indefinitely", arguments: [0, -1, -3])
+    func nonPositiveLoopCount(count: Int) throws {
+        #expect(try #require(try playback(["loop_count": count])).playIndefinitely)
+    }
+
+    @Test("start_delay alone plays indefinitely")
+    func startDelayOnly() throws {
+        let value = try #require(try playback(["start_delay": 100]))
+        #expect(value.startDelay == 0.1)
+        #expect(value.playIndefinitely)
     }
 }

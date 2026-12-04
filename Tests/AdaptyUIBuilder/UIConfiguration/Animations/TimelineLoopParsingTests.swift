@@ -19,7 +19,7 @@ struct TimelineLoopParsingTests {
     @Test("Without loop, loop fields are not read")
     func loopFieldsIgnored() throws {
         let value = try timeline(["loop_count": "x", "loop_delay": "x", "ping_pong_delay": "x"])
-        #expect(value.loopCount == 0)
+        #expect(value.rawLoopCount == 1)
         #expect(value.loopDelay == 0)
         #expect(value.pingPongDelay == 0)
     }
@@ -27,7 +27,7 @@ struct TimelineLoopParsingTests {
     @Test("loop_count absent is infinite")
     func infinite() throws {
         let value = try timeline(["loop": "normal"])
-        #expect(value.loopCount == 0)
+        #expect(value.rawLoopCount == 0)
         #expect(value.playIndefinitely)
         #expect(!value.playOnce)
     }
@@ -35,7 +35,7 @@ struct TimelineLoopParsingTests {
     @Test("Zero or negative loop_count plays once", arguments: [(0, 1), (-1, 1), (-5, 1)])
     func zeroOrNegative(count: Int, expected: Int) throws {
         let value = try timeline(["loop": "normal", "loop_count": count])
-        #expect(value.loopCount == expected)
+        #expect(value.rawLoopCount == expected)
         #expect(value.playOnce)
         #expect(!value.playIndefinitely)
     }
@@ -43,7 +43,7 @@ struct TimelineLoopParsingTests {
     @Test("Positive loop_count is kept", arguments: [1, 3])
     func finite(count: Int) throws {
         let value = try timeline(["loop": "ping_pong", "loop_count": count])
-        #expect(value.loopCount == count)
+        #expect(value.rawLoopCount == count)
         #expect(!value.playIndefinitely)
         #expect(value.playOnce == (count == 1))
     }

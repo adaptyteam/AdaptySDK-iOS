@@ -94,7 +94,7 @@ private extension Decoder {
                     loopMode: nil,
                     loopDelay: 0,
                     pingPongDelay: 0,
-                    loopCount: 0
+                    rawLoopCount: 1
                 ),
                 range: .init(
                     start: clearBackground,
@@ -109,7 +109,7 @@ private extension Decoder {
                     loopMode: nil,
                     loopDelay: 0,
                     pingPongDelay: 0,
-                    loopCount: 0
+                    rawLoopCount: 1
                 ),
                 kind: .offset(.init(
                     start: .init(x: .zero, y: .screen(1)),
@@ -126,7 +126,7 @@ private extension Decoder {
                     loopMode: nil,
                     loopDelay: 0,
                     pingPongDelay: 0,
-                    loopCount: 0
+                    rawLoopCount: 1
                 ),
                 range: .init(
                     start: navigatorBackground,
@@ -141,7 +141,7 @@ private extension Decoder {
                     loopMode: nil,
                     loopDelay: 0,
                     pingPongDelay: 0,
-                    loopCount: 0
+                    rawLoopCount: 1
                 ),
                 kind: .offset(.init(
                     start: .zero,

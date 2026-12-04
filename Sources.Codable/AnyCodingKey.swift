@@ -16,7 +16,7 @@ public struct AnyCodingKey: CodingKey {
         intValue = nil
     }
 
-    public init?(intValue: Int) {
+    public init(intValue: Int) {
         stringValue = String(intValue)
         self.intValue = intValue
     }

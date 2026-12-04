@@ -19,18 +19,19 @@ struct VideoPlaybackParsingTests {
 
     @Test("Boolean loop", arguments: [(true, 0), (false, 1)])
     func booleanLoop(flag: Bool, expectedCount: Int) throws {
-        #expect(try playback(["loop": flag]).loopCount == expectedCount)
+        #expect(try playback(["loop": flag]).rawLoopCount == expectedCount)
     }
 
     @Test("loop_count with loop absent or true", arguments: [0, 1, 3, -1])
     func loopCount(count: Int) throws {
-        #expect(try playback(["loop_count": count]).loopCount == count)
-        #expect(try playback(["loop": true, "loop_count": count]).loopCount == count)
+        let expected = max(count, 0)
+        #expect(try playback(["loop_count": count]).rawLoopCount == expected)
+        #expect(try playback(["loop": true, "loop_count": count]).rawLoopCount == expected)
     }
 
     @Test("loop false ignores loop_count")
     func loopFalseWins() throws {
-        #expect(try playback(["loop": false, "loop_count": 3]).loopCount == 1)
+        #expect(try playback(["loop": false, "loop_count": 3]).rawLoopCount == 1)
     }
 
     @Test("Playback fields")
@@ -42,6 +43,13 @@ struct VideoPlaybackParsingTests {
         ])
         #expect(value.startDelay == 0.5)
         #expect(value.loopDelay == 1.0)
-        #expect(value.loopCount == 3)
+        #expect(value.rawLoopCount == 3)
+    }
+
+    @Test("Negative delays are clamped to 0")
+    func negativeDelays() throws {
+        let value = try playback(["start_delay": -500, "loop_delay": -1000])
+        #expect(value.startDelay == 0)
+        #expect(value.loopDelay == 0)
     }
 }

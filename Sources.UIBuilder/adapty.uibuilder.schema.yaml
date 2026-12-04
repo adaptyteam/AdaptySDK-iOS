@@ -366,7 +366,7 @@ Entities:
             loop_count:
                 type: integer
                 default: 0
-                description: "total number of plays, 0 or negative = infinite. Ignored when loop is false. Formats older than 5.3 ignore it."
+                description: "total number of plays, 0 or negative = infinite. Ignored when loop is false."
 
 ###### Animations ######
 

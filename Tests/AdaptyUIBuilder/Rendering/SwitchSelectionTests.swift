@@ -67,6 +67,7 @@ struct SwitchSelectionTests {
     /// The spec scenario under `shrink`: nothing proposed reads as the screen,
     /// so a case on `available_width min 600` holds on a 1024 pt screen and not
     /// on a 402 pt one.
+    @available(iOS 16.0, *)
     @Test("No length offered reads as the screen")
     func noLengthReadsTheScreen() throws {
         let (element, _) = try Self.switchElement()

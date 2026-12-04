@@ -366,7 +366,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
                     case .pingPong:
                         tl.duration * 2 + tl.pingPongDelay
                     }
-                return baseDuration + loopDuration * Double(tl.loopCount)
+                return baseDuration + loopDuration * Double(tl.rawLoopCount)
             }
             .max() ?? 0
 

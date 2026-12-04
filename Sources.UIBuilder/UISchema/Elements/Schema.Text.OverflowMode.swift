@@ -13,7 +13,7 @@ extension Schema.Text.OverflowMode: RawRepresentable {
         static let unknown = "unknown"
     }
 
-    init?(rawValue value: String) {
+    init(rawValue value: String) {
         switch value {
         case Key.scale: self = .scale
         case Key.unknown: self = .unknown

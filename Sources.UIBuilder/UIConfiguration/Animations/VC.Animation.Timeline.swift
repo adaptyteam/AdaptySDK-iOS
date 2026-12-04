@@ -15,16 +15,22 @@ extension VC.Animation {
         let loopMode: VC.LoopMode?
         let loopDelay: TimeInterval
         let pingPongDelay: TimeInterval
-        /// Total number of plays, `0` — infinite.
-        let loopCount: Int
+        let rawLoopCount: UInt
     }
 }
 
-extension VC.Animation.Timeline {
-    @inline(__always) var playOnce: Bool { loopMode == nil || loopCount == 1 }
-    @inline(__always) var playIndefinitely: Bool { loopMode != nil && loopCount == 0 }
 
-    /// Old `loopCount` semantics: `nil` — infinite.
-    @available(*, deprecated, message: "Use loopCount, playOnce, playIndefinitely")
-    @inline(__always) var loopCountLegacy: Int? { playIndefinitely ? nil : loopCount }
+extension VC.Animation.Timeline {
+    typealias LoopCount = VC.Playback.LoopCount
+
+    @inline(__always) var playOnce: Bool { rawLoopCount == 1 }
+    @inline(__always) var playIndefinitely: Bool { rawLoopCount == 0 }
+    @inline(__always) var finiteLoopCountOrNil: UInt? { rawLoopCount == 0 ? nil: rawLoopCount }
+    @inline(__always) var finiteLoopCountAsInt: Int? { rawLoopCount == 0 ? nil: Int(min(rawLoopCount , LoopCount.safeMaxCount)) }
+    @inline(__always) var finiteLoopCountOrSafeMax: UInt { rawLoopCount == 0 ? LoopCount.safeMaxCount : rawLoopCount }
+
+
+    @inline(__always)
+    var loopCount: LoopCount { LoopCount(rawValue: rawLoopCount) }
 }
+
