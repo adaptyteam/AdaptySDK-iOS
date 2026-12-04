@@ -19,39 +19,24 @@ public struct AdaptyRefundSaverSettings: Sendable, Hashable {
     public let refundPreference: AdaptyRefundPreference
 }
 
-public enum AdaptyRefundPreference: Sendable, Hashable {
-    case noPreference
-    case grant
-    case decline
-    case unknown(String)
+/// Refund preference sent to the server and returned by it.
+///
+/// Any server-supported value can be created with ``init(rawValue:)``,
+/// including values added after this SDK version was released.
+public struct AdaptyRefundPreference: RawRepresentable, Sendable, Hashable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public static let noPreference = Self(rawValue: "no_preference")
+    public static let grant = Self(rawValue: "grant")
+    public static let decline = Self(rawValue: "decline")
+    public static let grantProrated = Self(rawValue: "grant_prorated")
 }
 
-extension AdaptyRefundPreference: RawRepresentable, Codable {
-    enum Constants {
-        static let grant = "grant"
-        static let decline = "decline"
-        static let noPreference = "no_preference"
-//        static let grantProrated = "grant_prorated"
-    }
-
-    public init?(rawValue: String) {
-        self = switch rawValue {
-        case Constants.noPreference: .noPreference
-        case Constants.grant: .grant
-        case Constants.decline: .decline
-        default: .unknown(rawValue)
-        }
-    }
-
-    public var rawValue: String {
-        switch self {
-        case .noPreference:  Constants.noPreference
-        case .grant:  Constants.grant
-        case .decline:  Constants.decline
-        case let .unknown(rawValue): rawValue
-        }
-    }
-}
+extension AdaptyRefundPreference: Codable {}
 
 extension AdaptyRefundSaverSettings: Codable {
     private enum CodingKeys: String, CodingKey {

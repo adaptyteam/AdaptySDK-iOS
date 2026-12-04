@@ -2201,6 +2201,7 @@ $defs:
           - no_preference
           - grant
           - decline
+          - grant_prorated
 
   AdaptyRefundSaverSettings:
     type: object
