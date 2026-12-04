@@ -135,6 +135,8 @@ private extension String {
         return String(String.UnicodeScalarView(unicodeScalars.map { $0.properties.numericType == .decimal ? Unicode.Scalar(zero.value + $0.value - 48)! : $0 }))
     }
 
+    // TODO: review — crash: `$0.value - zero.value` underflows UInt32 when displayPrice mixes digit scripts
+    // (e.g. "١٢.3": zero is U+0660 from the first digit, ASCII "3" is below it). Reject such prices in init or use checked math.
     func asciiDigits(zero: Unicode.Scalar) -> String {
         guard zero != "0" else { return self }
         return String(String.UnicodeScalarView(unicodeScalars.map { $0.properties.numericType == .decimal ? Unicode.Scalar($0.value - zero.value + 48)! : $0 }))
