@@ -2204,11 +2204,10 @@ $defs:
 
   AdaptyRefundSaverSettings:
     type: object
-    required: [collecting_refund_data_consent, refund_preference]
+    required: [collecting_refund_data_default, refund_preference]
     properties:
-      collecting_refund_data_consent:
-        type: string
-        enum: [granted, denied, not_determined]
+      collecting_refund_data_consent: { type: boolean }
+      collecting_refund_data_default: { type: boolean }
       refund_preference: { $ref: "#/$defs/AdaptyRefundPreference" }
 
   AdaptyUI.OnboardingMeta: #event

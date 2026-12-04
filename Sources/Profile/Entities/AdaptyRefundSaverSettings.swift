@@ -10,7 +10,11 @@ import Foundation
 /// Refund Saver settings of the current user as stored on the Adapty server.
 public struct AdaptyRefundSaverSettings: Sendable, Hashable {
     /// `true` if the user gave the consent, `false` if denied, `nil` if it was never set.
+    /// When `nil`, Adapty uses ``appDefaultCollectingRefundDataConsent``.
     public let collectingRefundDataConsent: Bool?
+    /// The consent value set for the app in the Adapty Dashboard.
+    /// Adapty uses it for users whose ``collectingRefundDataConsent`` is `nil`.
+    public let appDefaultCollectingRefundDataConsent: Bool
     /// ``AdaptyRefundPreference/noPreference`` if it was never set.
     public let refundPreference: AdaptyRefundPreference
 }
@@ -52,39 +56,7 @@ extension AdaptyRefundPreference: RawRepresentable, Codable {
 extension AdaptyRefundSaverSettings: Codable {
     private enum CodingKeys: String, CodingKey {
         case collectingRefundDataConsent = "collecting_refund_data_consent"
+        case appDefaultCollectingRefundDataConsent = "collecting_refund_data_default"
         case refundPreference = "refund_preference"
-    }
-
-    private enum Constants {
-        static let granted = "granted"
-        static let denied = "denied"
-        static let notDetermined = "not_determined"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-
-        collectingRefundDataConsent = switch try container.decode(String.self, forKey: .collectingRefundDataConsent) {
-        case Constants.granted: true
-        case Constants.denied: false
-        default: nil
-        }
-
-        refundPreference = try container.decode(AdaptyRefundPreference.self, forKey: .refundPreference)
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-
-        switch collectingRefundDataConsent {
-        case .some(true):
-            try container.encode(Constants.granted, forKey: .collectingRefundDataConsent)
-        case .some(false):
-            try container.encode(Constants.denied, forKey: .collectingRefundDataConsent)
-        case .none:
-            try container.encode(Constants.notDetermined, forKey: .collectingRefundDataConsent)
-        }
-
-        try container.encode(refundPreference, forKey: .refundPreference)
     }
 }
