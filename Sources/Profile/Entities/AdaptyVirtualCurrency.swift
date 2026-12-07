@@ -18,8 +18,8 @@ public struct AdaptyVirtualCurrency: RawRepresentable, Hashable, Sendable {
         self.init(rawValue)
     }
 
-    public static let Coins = AdaptyVirtualCurrency("COINS")
-    public static let Gems = AdaptyVirtualCurrency("GEMS")
+    public static let coins = AdaptyVirtualCurrency("COINS")
+    public static let gems = AdaptyVirtualCurrency("GEMS")
 }
 
 extension AdaptyVirtualCurrency: CustomStringConvertible {

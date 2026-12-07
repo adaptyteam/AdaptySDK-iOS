@@ -6,9 +6,9 @@ import Testing
 struct VirtualCurrenciesTests {
     @Test("Currency identifiers are open, case-sensitive strings")
     func identifiers() throws {
-        #expect(AdaptyVirtualCurrency.Coins == AdaptyVirtualCurrency("COINS"))
-        #expect(AdaptyVirtualCurrency.Gems == AdaptyVirtualCurrency(rawValue: "GEMS"))
-        #expect(AdaptyVirtualCurrency("coins") != .Coins)
+        #expect(AdaptyVirtualCurrency.coins == AdaptyVirtualCurrency("COINS"))
+        #expect(AdaptyVirtualCurrency.gems == AdaptyVirtualCurrency(rawValue: "GEMS"))
+        #expect(AdaptyVirtualCurrency("coins") != .coins)
         let currency = AdaptyVirtualCurrency("custom_currency-42")
         #expect(currency.rawValue == "custom_currency-42")
         let encoded = try Json.encode(currency)
@@ -34,8 +34,8 @@ struct VirtualCurrenciesTests {
         """)
         let profile = try json.decode(Backend.Response.Data<AdaptyProfile>.self).value
         #expect(profile.virtualCurrencies.count == 4)
-        #expect(profile.virtualCurrencies[.Coins]?.available == 1250)
-        #expect(profile.virtualCurrencies[.Gems]?.available == 0)
+        #expect(profile.virtualCurrencies[.coins]?.available == 1250)
+        #expect(profile.virtualCurrencies[.gems]?.available == 0)
         #expect(profile.virtualCurrencies[AdaptyVirtualCurrency("custom_currency-42")]?.available == 17)
         #expect(profile.virtualCurrencies[AdaptyVirtualCurrency("coins")]?.available == 1)
     }
@@ -69,10 +69,10 @@ struct VirtualCurrenciesTests {
     @Test("Balances preserve the full UInt range through profile storage")
     func storageRoundTrip() throws {
         let profile = try decodeProfile(field: #", "virtual_currencies": {"COINS": {"available": "# + String(UInt.max) + "}}")
-        #expect(profile.virtualCurrencies[.Coins]?.available == UInt.max)
+        #expect(profile.virtualCurrencies[.coins]?.available == UInt.max)
         let restored = try #require(try Storage.decode(AdaptyProfile.self, from: Storage.encode(profile)))
         #expect(restored == profile)
-        #expect(restored.virtualCurrencies[.Coins]?.available == UInt.max)
+        #expect(restored.virtualCurrencies[.coins]?.available == UInt.max)
     }
 
     @Test("A balance change affects profile equality and set membership")
