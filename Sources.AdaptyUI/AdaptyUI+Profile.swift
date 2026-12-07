@@ -14,11 +14,14 @@ extension AdaptyUI {
 
     /// Passes a newer profile to the flows: virtual currency balances and the `profileDidChange` script event.
     static func didLoadProfile(_ profile: AdaptyProfile) {
-        guard profile != lastProfile else { return }
+        guard profile != lastProfile else {
+            Log.ui.verbose("profile \(profile.profileId) unchanged, not passed to flows")
+            return
+        }
         lastProfile = profile
-        AdaptyUIBuilder.profileDidChange(
-            virtualCurrencies: profile.virtualCurrencies.mapValues { Int(clamping: $0.available) }
-        )
+        let virtualCurrencies = profile.virtualCurrencies.mapValues { Int(clamping: $0.available) }
+        Log.ui.debug("profile \(profile.profileId) passed to flows, virtual currencies: \(virtualCurrencies)")
+        AdaptyUIBuilder.profileDidChange(virtualCurrencies: virtualCurrencies)
     }
 }
 

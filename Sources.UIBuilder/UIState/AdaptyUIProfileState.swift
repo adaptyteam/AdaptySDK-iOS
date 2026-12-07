@@ -28,8 +28,11 @@ package final class AdaptyUIProfileState: ObservableObject, @unchecked Sendable 
     @MainActor
     func update(virtualCurrencies: [String: Int]?) {
         if virtualCurrencies != self.virtualCurrencies {
+            Log.ui.debug("virtual currencies updated: \(virtualCurrencies.map { "\($0)" } ?? "unknown")")
             objectWillChange.send()
             lock.withLock { _virtualCurrencies = virtualCurrencies }
+        } else {
+            Log.ui.verbose("virtual currencies unchanged")
         }
         profileDidChange.send()
     }

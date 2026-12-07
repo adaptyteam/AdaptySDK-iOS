@@ -170,12 +170,14 @@ func richTextTagReplacement(
         }
     }
 
-    if let virtualCurrencyTag = VirtualCurrencyTag(tag),
-       let value = switch virtualCurrencyTag.field {
-       case .available: AdaptyUIProfileState.shared.virtualCurrencies?[virtualCurrencyTag.currency]
-       }
-    {
-        return converter?.toString(value, locale: stateViewModel.viewConfiguration.locale) ?? String(value)
+    if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
+        let balances = AdaptyUIProfileState.shared.virtualCurrencies
+        if let value = switch virtualCurrencyTag.field {
+        case .available: balances?[virtualCurrencyTag.currency]
+        } {
+            return converter?.toString(value, locale: stateViewModel.viewConfiguration.locale) ?? String(value)
+        }
+        Log.ui.debug("#\(stateViewModel.logId)# tag \(tag) unresolved: \(balances == nil ? "virtual currencies unknown" : "no such virtual currency")")
     }
 
     guard showsDebugPlaceholders else {
