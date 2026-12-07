@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=https://json-schema.org/draft/2020-12/schema
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://adapty.io/uibuilder/5.2.0/schema"
+$id: "https://adapty.io/uibuilder/5.2.1/schema"
 title: "AdaptyUI Configuration"
 type: object
 required: [format, screens, scripts]
 properties:
     format:
         type: string
-        const: "5.2.0"
+        const: "5.2.1"
     assets:
         title: "Default assets"
         $ref: "#/Assets"
