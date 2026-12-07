@@ -31,6 +31,8 @@ enum BackendRequestName: String {
 
     case fetchCrossPlacementState = "get_cross_placement_state"
 
+    case fetchRefundSaverSettings = "get_refund_saver_settings"
+
     case fetchFlow = "get_flow"
     case fetchFlowVariations = "get_flow_variations"
     case fetchFlowForDefaultAudience = "get_flow_default_audience"

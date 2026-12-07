@@ -95,7 +95,7 @@ private struct ScrollProgressTrackerModifier: ViewModifier {
     private func dismissKeyboardIfNeeded() {
         guard stateViewModel.focusedId != nil,
               !stateViewModel.isAutoScrollingToFocus else { return }
-        stateViewModel.focusedId = nil
+        stateViewModel.changeFocus(to: nil)
     }
 
     private func handleProgressChange(_ progress: Double, variable: VC.Variable) {

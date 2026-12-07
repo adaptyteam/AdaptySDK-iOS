@@ -17,6 +17,10 @@ import Foundation
 ///   minimum first, any other tie in the children's order;
 /// - `space` is the lowest group, as a `Spacer` is in a native stack: it gets only
 ///   what the other children leave, and never less than its minimum;
+/// - a child that answers an offer with less than its own minimum gets the
+///   minimum instead. Only a `fill_max` box answers so: it takes the offer for its
+///   length, and a native stack leaves it there, which is why an item of one grows
+///   with its content itself (see `AdaptyUIStackItemAxes`);
 /// - an unspecified main axis gives every child its ideal length;
 /// - children are placed with the stack's cross proposal, or with its own cross
 ///   length when the proposal has none — and then the main axis is shared out
@@ -112,9 +116,13 @@ enum AdaptyUIFlexStackSolver {
                     return $0 < $1
                 }
                 for index in order {
-                    let offer = max(0, available / CGFloat(left))
-                    offers[index] = offer
+                    var offer = max(0, available / CGFloat(left))
                     sizes[index] = size(index, offer, cross: cross)
+                    if sizes[index].main < minimums[index] {
+                        offer = minimums[index]
+                        sizes[index] = size(index, offer, cross: cross)
+                    }
+                    offers[index] = offer
                     if available.isFinite { available -= sizes[index].main }
                     if remaining.isFinite { remaining -= sizes[index].main }
                     left -= 1

@@ -549,6 +549,20 @@ public extension Adapty {
             try await updateRefundPreference(refundPreference)
         }
     }
+
+    /// Fetches the current user's Refund Saver settings as they are stored on the Adapty server.
+    ///
+    /// Values sent with ``updateCollectingRefundDataConsent(_:_:)`` and ``updateRefundPreference(_:_:)``
+    /// reach the server with a delay (up to about 15 minutes), so recent updates may not be reflected yet.
+    ///
+    /// - Parameter completion: Result callback.
+    nonisolated static func getServerRefundSaverSettings(
+        _ completion: @escaping AdaptyResultCompletion<AdaptyRefundSaverSettings>
+    ) {
+        withCompletion(completion) { () async throws(AdaptyError) in
+            try await getServerRefundSaverSettings()
+        }
+    }
 }
 
 #if os(iOS) || os(visionOS)

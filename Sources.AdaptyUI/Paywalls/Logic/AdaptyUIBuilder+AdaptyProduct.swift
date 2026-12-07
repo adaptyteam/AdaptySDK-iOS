@@ -154,7 +154,12 @@ extension AdaptyProduct {
         guard durationInTargetUnit > 0 else { return nil }
 
         let pricePerPeriod = price / Decimal(floatLiteral: durationInTargetUnit)
-        return skProduct.priceFormatStyle.format(pricePerPeriod)
+        return priceStyle?.format(pricePerPeriod) ?? skProduct.priceFormatStyle.format(pricePerPeriod)
+    }
+
+    /// How the App Store writes prices in this storefront; `nil` when `displayPrice` cannot be reproduced.
+    var priceStyle: AdaptyPriceStyle? {
+        AdaptyPriceStyle(displayPrice: skProduct.displayPrice, price: skProduct.price, style: skProduct.priceFormatStyle)
     }
 
     /// Price of a single payment of the selected billing plan; the product price when there are no pricing terms.
@@ -167,9 +172,11 @@ extension AdaptyProduct {
         return formatPrice(price, perTargetUnit: unit, billingPeriod: subscriptionPeriod)
     }
 
-    /// The number of `price` as `skProduct.priceFormatStyle` writes it, without the currency:
+    /// The number of `price` as `displayPrice` writes it, without the currency:
     /// the whole amount, its integer part with grouping, and the fraction digits, `nil` for a currency without them.
+    /// Falls back to `skProduct.priceFormatStyle` when `displayPrice` cannot be reproduced.
     func priceAmountParts(_ price: Decimal) -> (amount: String, integer: String, fraction: String?) {
+        if let priceStyle { return priceStyle.amountParts(price) }
         let formatted = skProduct.priceFormatStyle.attributed.format(price)
         var amount = "", integer = "", fraction: String?
         for run in formatted.runs {

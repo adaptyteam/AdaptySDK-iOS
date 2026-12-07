@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://adapty.io/crossPlatform/4.6.0-SNAPSHOT/schema"
+$id: "https://adapty.io/crossPlatform/4.7.0-SNAPSHOT/schema"
 title: "Cross Platform Format"
 
 $requests:
@@ -417,6 +417,24 @@ $requests:
       - required: [success]
         properties:
           success: { $ref: "#/$defs/AdaptyProfile" }
+
+  ### getServerRefundSaverSettings ###
+  GetServerRefundSaverSettings.Request: #request
+    type: object
+    description: "iOS Only"
+    required: [method]
+    properties:
+      method: { const: "get_server_refund_saver_settings" }
+
+  GetServerRefundSaverSettings.Response: #response
+    type: object
+    oneOf:
+      - required: [error]
+        properties:
+          error: { $ref: "#/$defs/AdaptyError" }
+      - required: [success]
+        properties:
+          success: { $ref: "#/$defs/AdaptyRefundSaverSettings" }
 
   ### identify ###
   Identify.Request: #request
@@ -870,7 +888,7 @@ $requests:
       event_id: { type: string }
       result:
         type: string
-        description: "the chosen localization id; null or missing lets the fallback resolver choose"
+        description: "the chosen localization id, spelled exactly as in locales or default_locale; null, missing or any other id lets the fallback resolver choose"
 
   FlowViewDidAnswerLocalization.Response: #response
     type: object
@@ -2115,7 +2133,7 @@ $defs:
       custom_id:
         {
           type: string,
-          description: "id of a host resolver asked via flow_view_did_ask_localization before falling back to resolver",
+          description: "id of a host resolver asked via flow_view_did_ask_localization before falling back to resolver; not asked for a flow with a single localization",
         }
 
   AdaptyUI.CustomTagsValues: #request
@@ -2186,11 +2204,22 @@ $defs:
           - with_time_proration
 
   AdaptyRefundPreference:
-    type: string
-    enum:
-      - no_preference
-      - grant
-      - decline
+    anyOf:
+      - type: string
+      - type: string
+        enum:
+          - no_preference
+          - grant
+          - decline
+          - grant_prorated
+
+  AdaptyRefundSaverSettings:
+    type: object
+    required: [collecting_refund_data_default, refund_preference]
+    properties:
+      collecting_refund_data_consent: { type: boolean }
+      collecting_refund_data_default: { type: boolean }
+      refund_preference: { $ref: "#/$defs/AdaptyRefundPreference" }
 
   AdaptyUI.OnboardingMeta: #event
     type: object

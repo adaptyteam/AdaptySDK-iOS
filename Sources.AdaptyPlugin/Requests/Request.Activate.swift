@@ -29,7 +29,11 @@ extension Request {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             let builder = try container.decode(AdaptyConfiguration.Builder.self, forKey: .configuration)
             guard builder.crossPlatformSDK != nil else {
-                throw AdaptyPluginInternalError.notExist("cross platform sdk version or name not set")
+                throw DecodingError.dataCorruptedError(
+                    forKey: .configuration,
+                    in: container,
+                    debugDescription: "cross platform sdk version or name not set"
+                )
             }
             self.configuration = builder.build()
 

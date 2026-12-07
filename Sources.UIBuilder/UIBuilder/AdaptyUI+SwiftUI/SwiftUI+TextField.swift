@@ -165,23 +165,19 @@ extension View {
 private struct FocusIdModifier: ViewModifier {
     let focusId: String
     @EnvironmentObject var stateViewModel: AdaptyUIStateViewModel
-    @EnvironmentObject var navigatorViewModel: AdaptyUINavigatorViewModel
-    @Environment(\.adaptyScreenInstance) var screen: VS.ScreenInstance
     @FocusState private var isFocused: Bool
 
-    private var onFocusChangeActions: [VC.Action]? {
-        navigatorViewModel.screens.last?.configuration.screenActions.onFocusChange
-            ?? navigatorViewModel.navigator.defaultScreenActions.onFocusChange
-    }
-
-    private func handleFocusChanged(oldFocusId: String?, newFocusId: String?) {
-        if let actions = onFocusChangeActions, !actions.isEmpty {
-            stateViewModel.fireFocusChangeActions(
-                oldFocusId: oldFocusId,
-                newFocusId: newFocusId,
-                actions: actions,
-                screen: screen
-            )
+    private func handleFocusChanged(_ focused: Bool) {
+        if focused {
+            stateViewModel.changeFocus(to: focusId)
+            return
+        }
+        guard stateViewModel.focusedId == focusId else { return }
+        // A tap on another field takes the focus in the same update. Waiting
+        // for it turns the move into one change instead of a loss and a gain.
+        Task { @MainActor [stateViewModel, focusId] in
+            guard stateViewModel.focusedId == focusId else { return }
+            stateViewModel.changeFocus(to: nil)
         }
     }
 
@@ -189,18 +185,11 @@ private struct FocusIdModifier: ViewModifier {
         if #available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *) {
             content
                 .focused($isFocused)
-                .onChange(of: stateViewModel.focusedId) { oldId, newId in
+                .onChange(of: stateViewModel.focusedId) { _, newId in
                     isFocused = (newId == focusId)
                 }
                 .onChange(of: isFocused) { _, focused in
-                    let oldFocusId = stateViewModel.focusedId
-                    if focused {
-                        stateViewModel.focusedId = focusId
-                        handleFocusChanged(oldFocusId: oldFocusId, newFocusId: focusId)
-                    } else if oldFocusId == focusId {
-                        stateViewModel.focusedId = nil
-                        handleFocusChanged(oldFocusId: oldFocusId, newFocusId: nil)
-                    }
+                    handleFocusChanged(focused)
                 }
         } else {
             content
@@ -209,14 +198,7 @@ private struct FocusIdModifier: ViewModifier {
                     isFocused = (newId == focusId)
                 }
                 .onChange(of: isFocused) { focused in
-                    let oldFocusId = stateViewModel.focusedId
-                    if focused {
-                        stateViewModel.focusedId = focusId
-                        handleFocusChanged(oldFocusId: oldFocusId, newFocusId: focusId)
-                    } else if oldFocusId == focusId {
-                        stateViewModel.focusedId = nil
-                        handleFocusChanged(oldFocusId: oldFocusId, newFocusId: nil)
-                    }
+                    handleFocusChanged(focused)
                 }
         }
     }

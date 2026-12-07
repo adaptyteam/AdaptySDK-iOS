@@ -123,6 +123,7 @@ struct AdaptyUIImageView: View {
                 }
             )
             .resizable()
+            .tinted(tint)
             .aspectRatio(aspect, limitWidth: true)
         }
     }

@@ -90,6 +90,9 @@ package final class AdaptyUIStateActionHandler: AdaptyUIActionHandler, AdaptyUIT
             stateViewModel?.onAlertDialogResponse = { [weak self] actionId, screenInstance in
                 self?.handleAlertDialogResponse(actionId: actionId, screenInstance: screenInstance)
             }
+            stateViewModel?.onFocusChange = { [weak self] oldFocusId, newFocusId in
+                self?.fireFocusChange(oldFocusId: oldFocusId, newFocusId: newFocusId)
+            }
         }
     }
 
@@ -298,7 +301,27 @@ package final class AdaptyUIStateActionHandler: AdaptyUIActionHandler, AdaptyUIT
         id: String?
     ) {
         Task { @MainActor [weak self] in
-            self?.stateViewModel?.focusedId = id
+            self?.stateViewModel?.changeFocus(to: id)
+        }
+    }
+
+    /// Runs `on_focus_change` on the top screen of every navigator.
+    private func fireFocusChange(oldFocusId: String?, newFocusId: String?) {
+        guard let stateViewModel else { return }
+        for navigatorVM in screensViewModel.navigatorsViewModels {
+            guard
+                let screen = navigatorVM.screens.last,
+                let actions = screen.configuration.screenActions.onFocusChange
+                ?? navigatorVM.navigator.defaultScreenActions.onFocusChange,
+                !actions.isEmpty
+            else { continue }
+
+            stateViewModel.fireFocusChangeActions(
+                oldFocusId: oldFocusId,
+                newFocusId: newFocusId,
+                actions: actions,
+                screen: screen.instance
+            )
         }
     }
 
