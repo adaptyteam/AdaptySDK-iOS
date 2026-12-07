@@ -42,7 +42,7 @@ public struct AdaptyProfile: Sendable {
     public let nonSubscriptions: [String: [NonSubscription]]
 
     /// Balances keyed by virtual currency identifiers. Empty when the server returns no virtual currencies.
-    public let virtualCurrencies: [AdaptyVirtualCurrency: AdaptyVirtualCurrencyBalance]
+    public let virtualCurrencies: [String: AdaptyVirtualCurrencyBalance]
 
     package let version: Int
 }
@@ -130,8 +130,7 @@ extension AdaptyProfile: Codable {
         accessLevels = try container.decodeIfPresent([String: AccessLevel].self, forKey: .accessLevels) ?? [:]
         subscriptions = try container.decodeIfPresent([String: Subscription].self, forKey: .subscriptions) ?? [:]
         nonSubscriptions = try container.decodeIfPresent([String: [NonSubscription]].self, forKey: .nonSubscriptions) ?? [:]
-        let balances = try container.decodeIfPresent([String: AdaptyVirtualCurrencyBalance].self, forKey: .virtualCurrencies) ?? [:]
-        virtualCurrencies = Dictionary(uniqueKeysWithValues: balances.map { (AdaptyVirtualCurrency($0.key), $0.value) })
+        virtualCurrencies = try container.decodeIfPresent([String: AdaptyVirtualCurrencyBalance].self, forKey: .virtualCurrencies) ?? [:]
         appliedExternalAttributionProviders = try container.decodeIfPresent([AdaptyExternalAttributionProvider].self, forKey: .appliedExternalAttributionProviders) ?? []
     }
 
@@ -153,8 +152,7 @@ extension AdaptyProfile: Codable {
             try container.encode(nonSubscriptions, forKey: .nonSubscriptions)
         }
         if virtualCurrencies.isNotEmpty {
-            let balances = Dictionary(uniqueKeysWithValues: virtualCurrencies.map { ($0.key.rawValue, $0.value) })
-            try container.encode(balances, forKey: .virtualCurrencies)
+            try container.encode(virtualCurrencies, forKey: .virtualCurrencies)
         }
         if appliedExternalAttributionProviders.isNotEmpty {
             try container.encode(appliedExternalAttributionProviders, forKey: .appliedExternalAttributionProviders)
