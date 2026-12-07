@@ -32,7 +32,6 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
     private var tint: UIColor?
     private let tintMaskLayer = CALayer()
 
-    private var visibilityLink: CADisplayLink?
     private(set) var isOnScreen = false
     private var pendingStart: DispatchWorkItem?
 
@@ -60,14 +59,10 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {
-            visibilityLink?.invalidate()
-            visibilityLink = nil
+            VisibilityPoller.shared.remove(self)
             setOnScreen(false)
-        } else if visibilityLink == nil {
-            let link = CADisplayLink(target: VisibilityProxy(self), selector: #selector(VisibilityProxy.tick))
-            link.preferredFramesPerSecond = 8
-            link.add(to: .main, forMode: .common)
-            visibilityLink = link
+        } else {
+            VisibilityPoller.shared.add(self)
             checkVisibility()
         }
     }
@@ -77,7 +72,16 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
     }
 
     private func computeIsOnScreen() -> Bool {
-        guard let window, !isHidden, alpha > 0.01, bounds.width > 0, bounds.height > 0 else { return false }
+        guard let window, bounds.width > 0, bounds.height > 0 else { return false }
+        // A hidden or transparent ancestor hides the view too; SwiftUI `.opacity` lands on an ancestor layer.
+        var opacity: Float = 1
+        var current: CALayer? = layer
+        while let layer = current, layer !== window.layer {
+            if layer.isHidden { return false }
+            opacity *= layer.opacity
+            current = layer.superlayer
+        }
+        guard opacity > 0.01 else { return false }
         let rect = convert(bounds, to: window).intersection(window.bounds)
         return !rect.isNull && rect.width > 0.5 && rect.height > 0.5
     }
@@ -146,17 +150,41 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
     }
 }
 
-/// CADisplayLink retains its target; this breaks the cycle.
-private final class VisibilityProxy: NSObject {
-    weak var view: AdaptyUIAnimatedImagePlayerView?
-    init(_ view: AdaptyUIAnimatedImagePlayerView) { self.view = view }
+/// One visibility check, 8 times a second, for every player view in a window. Scrolling and SwiftUI
+/// opacity give a view no callback, so it is polled; the link runs only while some view is in a window.
+// ponytail: polls while a finished animation stays on screen; callbacks from the scroll view if that matters.
+@MainActor
+final class VisibilityPoller: NSObject {
+    static let shared = VisibilityPoller()
 
-    @MainActor @objc func tick(_ link: CADisplayLink) {
-        guard let view else {
-            link.invalidate()
-            return
-        }
-        view.checkVisibility()
+    private let views = NSHashTable<AdaptyUIAnimatedImagePlayerView>.weakObjects()
+    private var link: CADisplayLink?
+
+    var isPolling: Bool { link != nil }
+
+    func add(_ view: AdaptyUIAnimatedImagePlayerView) {
+        views.add(view)
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.preferredFramesPerSecond = 8
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    func remove(_ view: AdaptyUIAnimatedImagePlayerView) {
+        views.remove(view)
+        stopIfIdle()
+    }
+
+    @objc private func tick() {
+        views.allObjects.forEach { $0.checkVisibility() }
+        stopIfIdle()
+    }
+
+    private func stopIfIdle() {
+        guard views.allObjects.isEmpty else { return }
+        link?.invalidate()
+        link = nil
     }
 }
 

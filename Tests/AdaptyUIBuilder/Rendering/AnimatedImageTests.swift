@@ -265,6 +265,72 @@ struct AnimatedImageTests {
         #expect(result.animated)
     }
 
+    @Test("A hidden or transparent ancestor keeps playback off")
+    func hiddenAncestor() async throws {
+        let (view, window) = try Self.makePlayer(playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        defer { window.isHidden = true }
+        let container = UIView(frame: window.bounds)
+        window.addSubview(container)
+        container.addSubview(view)
+        try await Self.waitUntil { view.isOnScreen }
+        #expect(view.isOnScreen)
+
+        container.isHidden = true
+        try await Self.waitUntil { !view.isOnScreen }
+        #expect(!view.isOnScreen)
+
+        container.isHidden = false
+        container.alpha = 0
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(!view.isOnScreen)
+
+        container.alpha = 1
+        try await Self.waitUntil { view.isOnScreen }
+        #expect(view.isOnScreen)
+    }
+
+    @Test("SwiftUI opacity of a parent keeps playback off until it shows")
+    func swiftUIOpacity() async throws {
+        let image = try #require(UIImage.adaptyImage(data: Self.animatedWebP))
+        let model = OpacityModel()
+        let host = UIHostingController(rootView: OpacityHost(
+            model: model,
+            image: image,
+            playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1)
+        ))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        let view = try #require(Self.player(in: host.view))
+        #expect(!view.isOnScreen)
+        #expect(!view.isAnimating)
+
+        model.opacity = 1
+        try await Self.waitUntil { view.isOnScreen }
+        #expect(view.isOnScreen)
+        let run = try await Self.frameOrder(view, until: { _ in view.animator?.isFinished == true })
+        #expect(run.first == 0)
+    }
+
+    @Test("One visibility poll for all players, stopped once none is in a window")
+    func sharedPoller() throws {
+        let (first, window) = try Self.makePlayer(playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        let (second, otherWindow) = try Self.makePlayer(playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        defer {
+            window.isHidden = true
+            otherWindow.isHidden = true
+        }
+        #expect(VisibilityPoller.shared.isPolling)
+
+        first.removeFromSuperview()
+        #expect(VisibilityPoller.shared.isPolling)
+        second.removeFromSuperview()
+        #expect(!VisibilityPoller.shared.isPolling)
+    }
+
     private static func writeAnimatedFile() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("anim-\(UUID().uuidString).webp")
@@ -361,6 +427,29 @@ struct AnimatedImageTests {
 
     private static func containsAnimatedView(_ view: UIView) -> Bool {
         view is AnimatedImageView || view.subviews.contains(where: containsAnimatedView)
+    }
+
+    private static func player(in view: UIView) -> AdaptyUIAnimatedImagePlayerView? {
+        view as? AdaptyUIAnimatedImagePlayerView ?? view.subviews.lazy.compactMap(player).first
+    }
+}
+
+@MainActor
+private final class OpacityModel: ObservableObject {
+    @Published var opacity: Double = 0
+}
+
+private struct OpacityHost: View {
+    @ObservedObject var model: OpacityModel
+    let image: UIImage
+    let playback: VC.Playback
+
+    var body: some View {
+        VStack {
+            AdaptyUIResizableImage(uiImage: image, playback: playback)
+                .frame(width: 40, height: 20)
+        }
+        .opacity(model.opacity)
     }
 }
 
