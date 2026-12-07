@@ -38,15 +38,16 @@ extension Schema.Image: Decodable {
                 debugDescription: "Image asset_id should not be a color"
             )
         }
+        // TODO: review — no playback keys → nil, so an animated file shows only its first frame (video gets the default
+        // playback instead). Planned: decide by an `animated` flag on the image asset rather than by key presence.
+        // A key set to null counts as absent.
+        let playbackContainer = try decoder.container(keyedBy: Schema.Playback.CodingKeys.self)
+        let hasPlayback = try playbackContainer.allKeys.contains { try !playbackContainer.decodeNil(forKey: $0) }
         try self.init(
             asset: asset,
             aspect: container.decodeIfPresent(Schema.AspectRatio.self, forKey: .aspect) ?? .default,
             tint: container.decodeIfPresent(Schema.AssetReference.self, forKey: .tintAssetId),
-            // TODO: review — no playback keys → nil, so an animated file shows only its first frame (video gets the default
-            // playback instead). Planned: decide by an `animated` flag on the image asset rather than by key presence.
-            playback: decoder.container(keyedBy: Schema.Playback.CodingKeys.self).allKeys.isEmpty
-                ? nil
-                : Schema.Playback(from: decoder)
+            playback: hasPlayback ? Schema.Playback(from: decoder) : nil
         )
     }
 }

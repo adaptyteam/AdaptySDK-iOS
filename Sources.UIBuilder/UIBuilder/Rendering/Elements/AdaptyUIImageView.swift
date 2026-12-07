@@ -118,8 +118,7 @@ struct AdaptyUIImageView: View {
             )
             .resizable()
             .tinted(tint)
-            // TODO: review — tint is set twice: `.tinted(_:)` already covers the animated path, drop `tint:` from `RemoteImage.playback(_:tint:)`.
-            .playback(playback, tint: tint)
+            .playback(playback)
             .aspectRatio(aspect, limitWidth: true)
         }
     }

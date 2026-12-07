@@ -159,16 +159,16 @@ class AnimatedImageView: KFCrossPlatformImageView {
         }
     }
     
-    /// The repeat count. The animated image will keep animating until the loop count reaches this value.
-    ///
-    /// Setting this value to another one will reset the current animation.
-    ///
-    /// The default is ``RepeatCount/infinite``, which means the animation will last forever.
     /// Adapty: extra time the last frame stays on screen between two loops. Not added after the final loop.
     var loopDelay: TimeInterval = 0 {
         didSet { animator?.loopDelay = loopDelay }
     }
 
+    /// The repeat count. The animated image will keep animating until the loop count reaches this value.
+    ///
+    /// Setting this value to another one will reset the current animation.
+    ///
+    /// The default is ``RepeatCount/infinite``, which means the animation will last forever.
     var repeatCount = RepeatCount.infinite {
         didSet {
             if oldValue != repeatCount {

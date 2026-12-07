@@ -40,10 +40,9 @@ struct RemoteImage<Placeholder: View>: View {
 
     #if canImport(UIKit)
     /// Plays the frames of an animated file. Without it the first frame is shown.
-    func playback(_ playback: VC.Playback?, tint: Color?) -> Self {
+    func playback(_ playback: VC.Playback?) -> Self {
         var copy = self
         copy.playback = playback
-        copy.tint = tint
         return copy
     }
     #endif

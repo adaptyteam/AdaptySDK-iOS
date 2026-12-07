@@ -15,6 +15,12 @@ struct ImagePlaybackParsingTests {
         #expect(try playback([:]) == nil)
     }
 
+    @Test("Null playback keys mean no playback")
+    func null() throws {
+        #expect(try playback(["loop_count": NSNull()]) == nil)
+        #expect(try playback(["start_delay": NSNull(), "loop": NSNull()]) == nil)
+    }
+
     @Test("Any playback key creates playback")
     func present() throws {
         let value = try #require(try playback(["loop_count": 2]))
