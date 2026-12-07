@@ -18,6 +18,8 @@ struct AdaptyUITextView: View {
     private var productsViewModel: AdaptyUIProductsViewModel
     @EnvironmentObject
     private var customTagResolverViewModel: AdaptyUITagResolverViewModel
+    @ObservedObject
+    private var remoteImages = AdaptyUIRichTextRemoteImages.shared
 
     private var text: VC.Text
 
@@ -553,13 +555,14 @@ extension AttributedString {
     }
 }
 
+@MainActor
 extension AdaptyUIResolvedImageAsset {
     private var uiImage: UIImage? {
         switch self {
         case let .image(image):
             image
-        case .remote(_, preview: _): // TODO: implement this
-            nil
+        case let .remote(url, preview):
+            AdaptyUIRichTextRemoteImages.shared.image(url) ?? preview
         }
     }
 
@@ -574,6 +577,36 @@ extension AdaptyUIResolvedImageAsset {
         )
 
         return image.imageWith(newSize: size)
+    }
+}
+
+/// Remote images of rich text. `Text` takes an image when it is built, so an image missing from the
+/// memory cache is loaded into `MediaCache`, and the texts are built again when it arrives.
+@MainActor
+final class AdaptyUIRichTextRemoteImages: ObservableObject {
+    static let shared = AdaptyUIRichTextRemoteImages()
+
+    private var loading = Set<URL>()
+
+    /// The image from the memory cache; `nil` starts loading it.
+    func image(_ url: URL) -> UIImage? {
+        if let image = MediaCache.cache.retrieveImageInMemoryCache(forKey: url.cacheKey) {
+            return image
+        }
+        load(url)
+        return nil
+    }
+
+    private func load(_ url: URL) {
+        guard loading.insert(url).inserted else { return }
+        Task {
+            defer { loading.remove(url) }
+            guard (try? await KingfisherManager.shared.retrieveImage(
+                with: url,
+                options: [.targetCache(MediaCache.cache), .downloader(MediaCache.downloader)]
+            )) != nil else { return }
+            objectWillChange.send()
+        }
     }
 }
 
