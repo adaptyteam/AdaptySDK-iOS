@@ -121,7 +121,7 @@ extension AdaptyUIBuilder {
 /// Shared by the `Text` renderer and by the plain string form used to expose
 /// element strings to custom elements, so both apply the same resolution order:
 /// internal resolver, app tag resolver, tag values of the string reference,
-/// product tags.
+/// product tags, virtual currency tags.
 @MainActor
 func richTextTagReplacement(
     tag: String,
@@ -165,6 +165,11 @@ func richTextTagReplacement(
         case .notApplicable: ""
         case let .value(string): string
         }
+    }
+
+    if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
+        let value = virtualCurrencyTag.value
+        return converter?.toString(value, locale: stateViewModel.viewConfiguration.locale) ?? String(value)
     }
 
     guard showsDebugPlaceholders else {
