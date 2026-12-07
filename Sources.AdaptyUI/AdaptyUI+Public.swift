@@ -271,6 +271,7 @@ public extension AdaptyUI {
 
         AdaptyUIBuilder.configureMediaCache(configuration.mediaCacheConfiguration ?? .default)
         AdaptyUIBuilder.ImageUrlPrefetcher.shared.initialize()
+        Adapty.internalDelegate = AdaptyUIProfileState.shared
 
         Log.ui.info("AdaptyUI activated successfully. [\(stamp)]")
         #else

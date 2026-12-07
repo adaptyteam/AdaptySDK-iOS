@@ -47,6 +47,7 @@ struct SDKActionDispatchTests {
         (#"{"currency":"UNKNOWN"}"#, "undefined"),
     ])
     func virtualCurrencyBalance(params: String, expected: String) throws {
+        AdaptyUIProfileState.shared.update(virtualCurrencies: VirtualCurrencyTagTests.balances)
         let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
         let context = try #require(JSContext())
         context.globalObject.setValue(dispatcher, forProperty: "SDK")
@@ -57,12 +58,13 @@ struct SDKActionDispatchTests {
 
     @Test("getVirtualCurrencyBalances returns all balances as an object")
     func virtualCurrencyBalances() throws {
+        AdaptyUIProfileState.shared.update(virtualCurrencies: VirtualCurrencyTagTests.balances)
         let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
         let context = try #require(JSContext())
         context.globalObject.setValue(dispatcher, forProperty: "SDK")
         let result = context.evaluateScript("const b = SDK.getVirtualCurrencyBalances(); JSON.stringify(b, [...Object.keys(b).sort(), 'available'])")
         #expect(context.exception == nil)
-        #expect(result?.toString() == #"{"COINS":{"available":100500},"GEMS":{"available":100500}}"#)
+        #expect(result?.toString() == #"{"COINS":{"available":100500},"GEMS":{"available":7}}"#)
     }
 
     @Test("Virtual currency getters in actions are executed natively", arguments: [

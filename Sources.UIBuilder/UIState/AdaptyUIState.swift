@@ -40,6 +40,13 @@ package final class AdaptyUIState: ObservableObject {
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
+
+        AdaptyUIProfileState.shared.profileDidChange
+            .sink { [weak self] _ in
+                guard let self, started else { return }
+                sendSDKEvent(.profileDidChange(id: Log.stamp))
+            }
+            .store(in: &cancellables)
     }
 
     func startOnce() {

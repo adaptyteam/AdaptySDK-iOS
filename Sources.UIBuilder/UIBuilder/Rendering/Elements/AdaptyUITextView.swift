@@ -18,6 +18,9 @@ struct AdaptyUITextView: View {
     private var productsViewModel: AdaptyUIProductsViewModel
     @EnvironmentObject
     private var customTagResolverViewModel: AdaptyUITagResolverViewModel
+    /// Redraws virtual currency tags when the balances change.
+    @ObservedObject
+    private var profileState = AdaptyUIProfileState.shared
 
     private var text: VC.Text
 
@@ -167,8 +170,11 @@ func richTextTagReplacement(
         }
     }
 
-    if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
-        let value = virtualCurrencyTag.value
+    if let virtualCurrencyTag = VirtualCurrencyTag(tag),
+       let value = switch virtualCurrencyTag.field {
+       case .available: AdaptyUIProfileState.shared.virtualCurrencies?[virtualCurrencyTag.currency]
+       }
+    {
         return converter?.toString(value, locale: stateViewModel.viewConfiguration.locale) ?? String(value)
     }
 

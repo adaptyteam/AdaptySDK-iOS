@@ -34,9 +34,4 @@ struct VirtualCurrencyTag: Equatable {
         self.currency = String(currency)
         self.field = field
     }
-
-    var value: Int {
-        // shortcut: 100500 for every currency and field, read the profile balances once AdaptyUI passes them in
-        100_500
-    }
 }

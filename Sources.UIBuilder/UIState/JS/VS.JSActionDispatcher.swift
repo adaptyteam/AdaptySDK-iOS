@@ -360,7 +360,6 @@ extension VS.JSActionDispatcher {
 
     /// Balance is an object (`{ available }`) so that new fields can be added without breaking scripts.
     func getVirtualCurrencyBalances() -> [String: [String: Int]] {
-        // shortcut: stub balances, replace with the profile balances once AdaptyUI passes them in
-        ["COINS": ["available": 100_500], "GEMS": ["available": 100_500]]
+        (AdaptyUIProfileState.shared.virtualCurrencies ?? [:]).mapValues { ["available": $0] }
     }
 }

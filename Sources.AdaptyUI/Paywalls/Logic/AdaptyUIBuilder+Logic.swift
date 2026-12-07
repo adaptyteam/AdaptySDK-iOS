@@ -124,6 +124,9 @@ final class AdaptyUILogic: AdaptyUIBuilderLogic {
 
         do {
             let purchaseResult = try await Adapty.makePurchase(product: product)
+            if case let .success(profile, _) = purchaseResult {
+                AdaptyUI.didLoadProfile(profile)
+            }
 
             events.event_didFinishPurchase(
                 product: product,
@@ -203,6 +206,7 @@ final class AdaptyUILogic: AdaptyUIBuilderLogic {
                 let result: VS.RestorePurchasesResult
                 do {
                     let profile = try await Adapty.restorePurchases()
+                    AdaptyUI.didLoadProfile(profile)
                     events.event_didFinishRestore(with: profile)
                     result = .success
                 } catch {

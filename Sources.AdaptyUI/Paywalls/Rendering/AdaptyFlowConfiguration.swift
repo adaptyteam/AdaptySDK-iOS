@@ -227,14 +227,6 @@ public extension AdaptyUI {
             stateViewModel.sendAppMessage(id: id, arguments)
         }
 
-        /// Tells the script of this flow that the user profile has changed.
-        ///
-        /// The script receives it in `handleSDKEvent` as an SDK event named
-        /// `profileDidChange`.
-        public func sendProfileDidChange() {
-            stateViewModel.sendProfileDidChange()
-        }
-
         /// Resets the transient runtime state so this configuration can be
         /// presented again as a fresh flow. Intended for cross-platform SDKs
         /// that reuse a cached `FlowConfiguration`; otherwise prefer creating
