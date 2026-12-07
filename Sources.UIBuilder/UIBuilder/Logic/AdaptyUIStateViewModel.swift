@@ -208,6 +208,13 @@ package final class AdaptyUIStateViewModel: ObservableObject {
         }
     }
 
+    /// Tells the flow script that the user profile has changed.
+    ///
+    /// The script receives it as an SDK event named `profileDidChange`.
+    package func sendProfileDidChange(id: String? = nil) {
+        stateHolder.current.sendSDKEvent(.profileDidChange(id: id ?? Log.stamp))
+    }
+
     package func prepareForReuse() {
         Log.ui.verbose("#\(logId)# prepareForReuse")
         stateHolder.prepareForReuse()

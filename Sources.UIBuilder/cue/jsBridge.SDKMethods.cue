@@ -86,6 +86,19 @@ package jsBridge
 	sendAnalyticsEvent: {
 		arguments!: [#SendAnalyticsEventParameters]
 	}
+
+	// Synchronous: returns the available balance, or undefined when "currency"
+	// is missing or the profile has no such currency.
+	getVirtualCurrencyBalance: {
+		arguments!: [#GetVirtualCurrencyBalanceParameters]
+		result?:    int & >=0
+	}
+
+	// Synchronous: returns the available balances keyed by virtual currency id.
+	getVirtualCurrencyBalances: {
+		arguments!: []
+		result!:    { [string]: int & >=0 }
+	}
 }
 
 // SDK.log(...)
@@ -287,3 +300,9 @@ package jsBridge
 }
 
 #AnalyticsEventParameterValue: bool | number | string
+
+// SDK.getVirtualCurrencyBalance(...)
+
+#GetVirtualCurrencyBalanceParameters: {
+	currency!: string // virtual currency id, e.g. "COINS"
+}

@@ -348,5 +348,18 @@ extension VS.JSActionDispatcher {
             params: params
         ))
     }
-}
 
+    @inlinable
+    func getVirtualCurrencyBalance(_ params: [AnyHashable: Any]?) -> UInt? {
+        guard let currency = params?["currency"] as? String else {
+            Log.viewState.error(#"SDK.getVirtualCurrencyBalance: required parameter "currency" is missing"#)
+            return nil
+        }
+        return getVirtualCurrencyBalances()[currency]
+    }
+
+    func getVirtualCurrencyBalances() -> [String: UInt] {
+        // shortcut: stub balances, replace with the profile balances once AdaptyUI passes them in
+        ["COINS": 100_500, "GEMS": 100_500]
+    }
+}
