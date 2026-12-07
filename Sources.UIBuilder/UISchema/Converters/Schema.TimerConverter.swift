@@ -31,13 +31,13 @@ extension Schema.TimerConverter: Decodable {
 
         switch name {
         case "days":
-            self = .days(format ?? "%01d")
+            self = .days(format?.withLongLength ?? "%01ld")
         case "hours":
-            self = .hours(format ?? "%01d")
+            self = .hours(format?.withLongLength ?? "%01ld")
         case "minutes":
-            self = .minutes(format ?? "%01d")
+            self = .minutes(format?.withLongLength ?? "%01ld")
         case "seconds":
-            self = .seconds(format ?? "%01d")
+            self = .seconds(format?.withLongLength ?? "%01ld")
         case "deciseconds":
             self = .deciseconds
         case "centiseconds":
@@ -45,15 +45,15 @@ extension Schema.TimerConverter: Decodable {
         case "milliseconds":
             self = .milliseconds
         case "total_days":
-            self = .totalDays(format ?? "%d")
+            self = .totalDays(format?.withLongLength ?? "%ld")
         case "total_hours":
-            self = .totalHours(format ?? "%d")
+            self = .totalHours(format?.withLongLength ?? "%ld")
         case "total_minutes":
-            self = .totalMinutes(format ?? "%d")
+            self = .totalMinutes(format?.withLongLength ?? "%ld")
         case "total_seconds":
-            self = .totalSeconds(format ?? "%d")
+            self = .totalSeconds(format?.withLongLength ?? "%ld")
         case "total_milliseconds":
-            self = .totalMilliseconds(format ?? "%d")
+            self = .totalMilliseconds(format?.withLongLength ?? "%ld")
         default:
             throw DecodingError.dataCorruptedError(forKey: .converter, in: container, debugDescription: " Unknown converter \(name)")
         }

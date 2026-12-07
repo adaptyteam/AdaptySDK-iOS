@@ -32,7 +32,7 @@ extension VC.NumberConverter {
     @inlinable
     func toString(number: NSNumber, locale: Locale) -> String {
         if format.hasSuffix("d") {
-            String(format: format, number)
+            String(format: format, number.intValue)
         } else {
             String(format: format, number.doubleValue, separator: locale.decimalSeparator)
         }

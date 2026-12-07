@@ -74,12 +74,12 @@ extension Schema.RichText.Item: Decodable {
 extension Schema.RichText.Item {
     static func legacyConverterFromTimer(tag value: String) -> Schema.TimerConverter? {
         return switch value {
-        case "TIMER_h": .hours("%.1d")
-        case "TIMER_hh": .hours("%.2d")
-        case "TIMER_m": .minutes("%.1d")
-        case "TIMER_mm": .minutes("%.2d")
-        case "TIMER_s": .seconds("%.1d")
-        case "TIMER_ss": .seconds("%.2d")
+        case "TIMER_h": .hours("%.1ld")
+        case "TIMER_hh": .hours("%.2ld")
+        case "TIMER_m": .minutes("%.1ld")
+        case "TIMER_mm": .minutes("%.2ld")
+        case "TIMER_s": .seconds("%.1ld")
+        case "TIMER_ss": .seconds("%.2ld")
         case "TIMER_S": .deciseconds
         case "TIMER_SS": .centiseconds
         case "TIMER_SSS": .milliseconds
@@ -99,7 +99,7 @@ extension Schema.RichText.Item {
             guard value.hasPrefix(prefix) else { return nil }
 
             let precision = Int(value.dropFirst(prefix.count)) ?? 0
-            return makeConverter("%.\(precision)d")
+            return makeConverter("%.\(precision)ld")
         }
     }
 }
