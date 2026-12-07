@@ -8,51 +8,28 @@
 import Foundation
 
 extension VC {
-    enum DateTimeConverter: AdaptyUITagValueConverter {
-        case format(String)
-        case styles(date: DateFormatter.Style, time: DateFormatter.Style)
+    struct DateTimeConverter: AdaptyUITagValueConverter {
+        let formatter: DateFormatter
 
-        func toString(_ value: Any, locale: Locale) -> String? {
+        func toString(_ value: Any) -> String? {
             switch value {
             case let value as Date:
-                formatter(locale: locale).string(from: value)
+                formatter.string(from: value)
             case is Bool:
                 nil
             case let value as NSNumber:
-                toString(unixtimestamp: value.doubleValue, locale: locale)
+                formatter.string(from: Date(timeIntervalSince1970: value.doubleValue / 1000.0))
             default:
                 nil
             }
         }
-    }
-}
 
-extension VC.DateTimeConverter {
-//    private nonisolated(unsafe) static let cache = NSCache<NSString, DateFormatter>()
-
-    func formatter(locale: Locale) -> DateFormatter {
-//        let key: NSString =
-//            switch self {
-//            case let .format(f): "f:\(f)" as NSString
-//            case let .styles(d, t): "s:\(d.rawValue)-\(t.rawValue)" as NSString
-//            }
-
-//        if let cached = Self.cache.object(forKey: key) { return cached }
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        switch self {
-        case let .format(f): formatter.dateFormat = f
-        case let .styles(d, t):
-            formatter.dateStyle = d
-            formatter.timeStyle = t
+        func withLocale(_ locale: Locale) -> Self {
+            // a copy: one schema can build configurations for several locales
+            guard let formatter = formatter.copy() as? DateFormatter else { return self }
+            formatter.locale = locale
+            return .init(formatter: formatter)
         }
-//        Self.cache.setObject(formatter, forKey: key)
-        return formatter
-    }
-
-    @inlinable
-    func toString(unixtimestamp: Double, locale: Locale) -> String {
-        formatter(locale: locale).string(from: Date(timeIntervalSince1970: unixtimestamp / 1000.0))
     }
 }
 

@@ -11,6 +11,13 @@ extension Schema.RichText {
     typealias Item = VC.RichText.Item
 }
 
+extension Schema.RichText.Item {
+    func withLocale(_ locale: Locale) -> Self {
+        guard case let .tag(value, attributes, converter?, action) = self else { return self }
+        return .tag(value, attributes, converter.withLocale(locale), action)
+    }
+}
+
 extension Schema.RichText.Item: Decodable {
     enum CodingKeys: String, CodingKey {
         case text
@@ -74,32 +81,32 @@ extension Schema.RichText.Item: Decodable {
 extension Schema.RichText.Item {
     static func legacyConverterFromTimer(tag value: String) -> Schema.TimerConverter? {
         return switch value {
-        case "TIMER_h": .hours("%.1ld")
-        case "TIMER_hh": .hours("%.2ld")
-        case "TIMER_m": .minutes("%.1ld")
-        case "TIMER_mm": .minutes("%.2ld")
-        case "TIMER_s": .seconds("%.1ld")
-        case "TIMER_ss": .seconds("%.2ld")
-        case "TIMER_S": .deciseconds
-        case "TIMER_SS": .centiseconds
-        case "TIMER_SSS": .milliseconds
+        case "TIMER_h": .init(converter: .printf("%.1ld"), style: .hours)
+        case "TIMER_hh": .init(converter: .printf("%.2ld"), style: .hours)
+        case "TIMER_m": .init(converter: .printf("%.1ld"), style: .minutes)
+        case "TIMER_mm": .init(converter: .printf("%.2ld"), style: .minutes)
+        case "TIMER_s": .init(converter: .printf("%.1ld"), style: .seconds)
+        case "TIMER_ss": .init(converter: .printf("%.2ld"), style: .seconds)
+        case "TIMER_S": .init(converter: .printf("%ld"), style: .deciseconds)
+        case "TIMER_SS": .init(converter: .printf("%02ld"), style: .centiseconds)
+        case "TIMER_SSS": .init(converter: .printf("%03ld"), style: .milliseconds)
         default:
-            totalToConverter(tag: value, prefix: "TIMER_Total_Days_", makeConverter: Schema.TimerConverter.totalDays)
-                ?? totalToConverter(tag: value, prefix: "TIMER_Total_Hours_", makeConverter: Schema.TimerConverter.totalHours)
-                ?? totalToConverter(tag: value, prefix: "TIMER_Total_Minutes_", makeConverter: Schema.TimerConverter.totalMinutes)
-                ?? totalToConverter(tag: value, prefix: "TIMER_Total_Seconds_", makeConverter: Schema.TimerConverter.totalSeconds)
-                ?? totalToConverter(tag: value, prefix: "TIMER_Total_Milliseconds_", makeConverter: Schema.TimerConverter.totalMilliseconds)
+            totalToConverter(tag: value, prefix: "TIMER_Total_Days_", style: .totalDays)
+                ?? totalToConverter(tag: value, prefix: "TIMER_Total_Hours_", style: .totalHours)
+                ?? totalToConverter(tag: value, prefix: "TIMER_Total_Minutes_", style: .totalMinutes)
+                ?? totalToConverter(tag: value, prefix: "TIMER_Total_Seconds_", style: .totalSeconds)
+                ?? totalToConverter(tag: value, prefix: "TIMER_Total_Milliseconds_", style: .totalMilliseconds)
         }
 
         func totalToConverter(
             tag value: String,
             prefix: String,
-            makeConverter: (String) -> Schema.TimerConverter
+            style: Schema.TimerConverter.Style
         ) -> Schema.TimerConverter? {
             guard value.hasPrefix(prefix) else { return nil }
 
             let precision = Int(value.dropFirst(prefix.count)) ?? 0
-            return makeConverter("%.\(precision)ld")
+            return .init(converter: .printf("%.\(precision)ld"), style: style)
         }
     }
 }

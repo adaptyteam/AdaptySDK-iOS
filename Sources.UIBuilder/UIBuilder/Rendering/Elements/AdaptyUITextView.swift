@@ -138,7 +138,7 @@ func richTextTagReplacement(
     showsDebugPlaceholders: Bool
 ) throws -> String {
     if let anyValue = internalTagResolver?(tag),
-       let convertedValue = converter?.toString(anyValue, locale: stateViewModel.viewConfiguration.locale)
+       let convertedValue = converter?.toString(anyValue)
     {
         return convertedValue
     }
@@ -175,7 +175,7 @@ func richTextTagReplacement(
         if let value = switch virtualCurrencyTag.field {
         case .available: balances?[virtualCurrencyTag.currency]
         } {
-            return converter?.toString(value, locale: stateViewModel.viewConfiguration.locale) ?? String(value)
+            return converter?.toString(value) ?? String(value)
         }
         Log.ui.debug("#\(stateViewModel.logId)# tag \(tag) unresolved: \(balances == nil ? "virtual currencies unknown" : "no such virtual currency")")
     }

@@ -8,72 +8,60 @@
 import Foundation
 
 extension VC {
-    enum TimerConverter: AdaptyUITagValueConverter {
-        case days(String)
-        case hours(String)
-        case minutes(String)
-        case seconds(String)
-        case deciseconds
-        case centiseconds
-        case milliseconds
+    struct TimerConverter: AdaptyUITagValueConverter {
+        let converter: VC.NumberConverter
+        let style: Style
 
-        case totalDays(String)
-        case totalHours(String)
-        case totalMinutes(String)
-        case totalSeconds(String)
-        case totalMilliseconds(String)
-
-        func toString(_ value: Any, locale: Locale) -> String? {
+        func toString(_ value: Any) -> String? {
             switch value {
             case is Bool:
                 nil
             case let value as NSNumber:
-                toString(timeinterval: value.doubleValue)
+                converter.toString(
+                    integer: toInteger(timeinterval: value.doubleValue)
+                )
             default:
                 nil
             }
         }
+
+        func withLocale(_ locale: Locale) -> Self {
+            .init(
+                converter: converter.withLocale(locale),
+                style: style
+            )
+        }
     }
 }
 
-extension VC.TimerConverter {
-    @inlinable
-    func toString(timeinterval: TimeInterval) -> String {
-        let timeinterval = max(0, timeinterval)
-        return switch self {
-        case let .days(format):
-            String(format: format, Int(timeinterval) / 86400)
-        case let .hours(format):
-            String(format: format, Int(timeinterval) % 86400 / 3600)
-        case let .minutes(format):
-            String(format: format, Int(timeinterval) % 3600 / 60)
-        case let .seconds(format):
-            String(format: format, Int(timeinterval) % 60)
+private extension VC.TimerConverter {
+    func toInteger(timeinterval: TimeInterval) -> Int {
+        let timeinterval = min(max(0, timeinterval), 1e15)
+        return switch style {
+        case .days:
+            Int(timeinterval) / 86400
+        case .hours:
+            Int(timeinterval) % 86400 / 3600
+        case .minutes:
+            Int(timeinterval) % 3600 / 60
+        case .seconds:
+            Int(timeinterval) % 60
         case .deciseconds:
-            String(format: "%d", Int(timeinterval * 10) % 10)
+            Int(timeinterval * 10) % 10
         case .centiseconds:
-            String(format: "%02d", Int(timeinterval * 100) % 100)
+            Int(timeinterval * 100) % 100
         case .milliseconds:
-            String(format: "%03d", Int(timeinterval * 1000) % 1000)
-        case let .totalDays(format):
-            String(format: format, Int(timeinterval / 86400))
-        case let .totalHours(format):
-            String(format: format, Int(timeinterval / 3600))
-        case let .totalMinutes(format):
-            String(format: format, Int(timeinterval / 60))
-        case let .totalSeconds(format):
-            String(format: format, Int(timeinterval))
-        case let .totalMilliseconds(format):
-            String(format: format, Int(timeinterval * 1000))
-        }
-    }
-
-    var updatesPerSecond: Int {
-        switch self {
-        case .deciseconds: 10
-        case .centiseconds: 100
-        case .milliseconds, .totalMilliseconds: 120
-        default: 1
+            Int(timeinterval * 1000) % 1000
+        case .totalDays:
+            Int(timeinterval / 86400)
+        case .totalHours:
+            Int(timeinterval / 3600)
+        case .totalMinutes:
+            Int(timeinterval / 60)
+        case .totalSeconds:
+            Int(timeinterval)
+        case .totalMilliseconds:
+            Int(timeinterval * 1000)
         }
     }
 }

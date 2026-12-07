@@ -20,15 +20,15 @@ extension Schema.DateTimeConverter: Decodable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let formatter = DateFormatter()
 
         if let value = try container.decodeIfPresent(String.self, forKeys: .format) {
-            self = .format(value)
-            return
+            formatter.dateFormat = value
+        } else {
+            formatter.dateStyle = try container.decodeIfPresent(String.self, forKeys: .date).flatMap(DateFormatter.Style.init) ?? .none
+            formatter.timeStyle = try container.decodeIfPresent(String.self, forKeys: .time).flatMap(DateFormatter.Style.init) ?? .none
         }
 
-        self = try .styles(
-            date: container.decodeIfPresent(String.self, forKeys: .date).flatMap(DateFormatter.Style.init) ?? .none,
-            time: container.decodeIfPresent(String.self, forKeys: .time).flatMap(DateFormatter.Style.init) ?? .none
-        )
+        self.init(formatter: formatter)
     }
 }

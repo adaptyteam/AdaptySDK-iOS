@@ -7,7 +7,6 @@
 
 import Foundation
 
-
 extension Schema {
     enum Converter {
         enum CodingKeys: String, CodingKey {
@@ -51,7 +50,7 @@ extension Schema {
             case .percent:
                 return try Schema.PercentConverter(from: decoder)
             default:
-                if let converter = (try? Schema.TimerConverter(from: decoder)) {
+                if let converter = try Schema.TimerConverter.decodeIfPresent(from: decoder) {
                     return converter
                 } else {
                     return nil

@@ -14,48 +14,56 @@ extension Schema {
 extension Schema.TimerConverter: Decodable {
     private enum CodingKeys: String, CodingKey {
         case converter
-        case format
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-
         let name = try container.decode(String.self, forKeys: .converter)
-        let format = try container.decodeIfPresent(String.self, forKeys: .format)
 
-        if let format {
-            guard format.isValidIntegerFormat else {
-                throw DecodingError.dataCorruptedError(forKey: .format, in: container, debugDescription: "wrong format: \(format)")
-            }
+        guard let converter = try Self.decodeIfPresent(from: decoder, name: name) else {
+            throw DecodingError.dataCorruptedError(forKey: .converter, in: container, debugDescription: "Unknown converter \(name)")
         }
 
+        self = converter
+    }
+
+    static func decodeIfPresent(from decoder: any Decoder) throws -> Self? {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let name = try container.decode(String.self, forKeys: .converter)
+        return try decodeIfPresent(from: decoder, name: name)
+    }
+
+    private static func decodeIfPresent(
+        from decoder: any Decoder,
+        name: String
+    ) throws -> Self? {
         switch name {
         case "days":
-            self = .days(format?.withLongLength ?? "%01ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%01ld"), style: .days)
         case "hours":
-            self = .hours(format?.withLongLength ?? "%01ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%01ld"), style: .hours)
         case "minutes":
-            self = .minutes(format?.withLongLength ?? "%01ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%01ld"), style: .minutes)
         case "seconds":
-            self = .seconds(format?.withLongLength ?? "%01ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%01ld"), style: .seconds)
         case "deciseconds":
-            self = .deciseconds
+            try .init(converter: Schema.NumberConverter.decodePattern(from: decoder) ?? .printf("%ld"), style: .deciseconds)
         case "centiseconds":
-            self = .centiseconds
+            try .init(converter: Schema.NumberConverter.decodePattern(from: decoder) ?? .printf("%02ld"), style: .centiseconds)
         case "milliseconds":
-            self = .milliseconds
+            try .init(converter: Schema.NumberConverter.decodePattern(from: decoder) ?? .printf("%03ld"), style: .milliseconds)
         case "total_days":
-            self = .totalDays(format?.withLongLength ?? "%ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%ld"), style: .totalDays)
         case "total_hours":
-            self = .totalHours(format?.withLongLength ?? "%ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%ld"), style: .totalHours)
         case "total_minutes":
-            self = .totalMinutes(format?.withLongLength ?? "%ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%ld"), style: .totalMinutes)
         case "total_seconds":
-            self = .totalSeconds(format?.withLongLength ?? "%ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%ld"), style: .totalSeconds)
         case "total_milliseconds":
-            self = .totalMilliseconds(format?.withLongLength ?? "%ld")
+            try .init(converter: Schema.NumberConverter.decode(from: decoder, integerOnly: true) ?? .printf("%ld"), style: .totalMilliseconds)
         default:
-            throw DecodingError.dataCorruptedError(forKey: .converter, in: container, debugDescription: " Unknown converter \(name)")
+            nil
         }
     }
 }

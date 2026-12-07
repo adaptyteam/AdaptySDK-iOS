@@ -16,16 +16,26 @@ struct IntegerFormatConverterTests {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
-    @Test("Long length is added once", arguments: [
+    @Test("Long length is added on decoding", arguments: [
         ("%d", "%ld"),
         ("%05d", "%05ld"),
         ("%.2d", "%.2ld"),
-        ("%ld", "%ld"),
-        ("%lld", "%lld"),
         ("%.2f", "%.2f"),
     ])
-    func withLongLength(format: String, expected: String) {
-        #expect(format.withLongLength == expected)
+    func longLength(format: String, expected: String) throws {
+        let converter = try decode(Schema.NumberConverter.self, #"{"format":"\#(format)"}"#)
+        guard case let .printf(decoded, _) = converter else {
+            Issue.record("expected a printf converter for \(format)")
+            return
+        }
+        #expect(decoded == expected)
+    }
+
+    @Test("Format with a length modifier is rejected", arguments: ["%ld", "%lld"])
+    func lengthModifier(format: String) {
+        #expect(throws: DecodingError.self) {
+            try decode(Schema.NumberConverter.self, #"{"format":"\#(format)"}"#)
+        }
     }
 
     @Test("Number converter keeps values past 32 bits", arguments: [
@@ -41,7 +51,7 @@ struct IntegerFormatConverterTests {
     ])
     func number(json: String, value: any Sendable, expected: String) throws {
         let converter = try decode(Schema.NumberConverter.self, json)
-        #expect(converter.toString(value, locale: locale) == expected)
+        #expect(converter.withLocale(locale).toString(value) == expected)
     }
 
     @Test("Total milliseconds timer past 24.8 days", arguments: [
@@ -50,18 +60,18 @@ struct IntegerFormatConverterTests {
     ])
     func totalMilliseconds(json: String) throws {
         let converter = try decode(Schema.TimerConverter.self, json)
-        #expect(converter.toString(NSNumber(value: 30.0 * 86400), locale: locale) == "2592000000")
+        #expect(converter.toString(NSNumber(value: 30.0 * 86400)) == "2592000000")
     }
 
     @Test("Legacy total milliseconds timer tag past 24.8 days")
     func legacyTotalMilliseconds() throws {
         let converter = try #require(Schema.RichText.Item.legacyConverterFromTimer(tag: "TIMER_Total_Milliseconds_0"))
-        #expect(converter.toString(NSNumber(value: 30.0 * 86400), locale: locale) == "2592000000")
+        #expect(converter.toString(NSNumber(value: 30.0 * 86400)) == "2592000000")
     }
 
     @Test("Legacy two digit hours timer tag")
     func legacyHours() throws {
         let converter = try #require(Schema.RichText.Item.legacyConverterFromTimer(tag: "TIMER_hh"))
-        #expect(converter.toString(NSNumber(value: 5.0 * 3600), locale: locale) == "05")
+        #expect(converter.toString(NSNumber(value: 5.0 * 3600)) == "05")
     }
 }

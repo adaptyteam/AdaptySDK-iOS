@@ -29,19 +29,21 @@ extension Schema {
 
             assets = Self.convertAssets(source.assets, localization?.assets)
 
+            self.localizationId = localization?.id ?? localizationId
+            let locale = if let identifier = localization?.localeIdentificator {
+                Locale(identifier: identifier)
+            } else {
+                Locale.current
+            }
+
+            self.locale = locale
+
             strings = localization?.strings?.mapValues {
                 VC.RichText(
-                    items: $0.value.items,
-                    fallback: $0.fallback?.items
+                    items: $0.value.itemsWithLocale(locale),
+                    fallback: $0.fallback?.itemsWithLocale(locale)
                 )
             } ?? [:]
-
-            self.localizationId = localization?.id ?? localizationId
-            locale = if let identifier = localization?.localeIdentificator {
-                        Locale(identifier: identifier)
-                    } else {
-                        Locale.current
-                    }
         }
     }
 }
