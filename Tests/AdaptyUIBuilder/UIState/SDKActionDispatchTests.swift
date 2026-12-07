@@ -40,8 +40,8 @@ struct SDKActionDispatchTests {
         }
     }
 
-    @Test("getVirtualCurrencyBalance returns the balance synchronously, undefined without currency", arguments: [
-        (#"{"currency":"COINS"}"#, "100500"),
+    @Test("getVirtualCurrencyBalance returns the balance object synchronously, undefined without currency", arguments: [
+        (#"{"currency":"COINS"}"#, #"{"available":100500}"#),
         (#"{}"#, "undefined"),
         (#""COINS""#, "undefined"),
         (#"{"currency":"UNKNOWN"}"#, "undefined"),
@@ -50,7 +50,7 @@ struct SDKActionDispatchTests {
         let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
         let context = try #require(JSContext())
         context.globalObject.setValue(dispatcher, forProperty: "SDK")
-        let result = context.evaluateScript("String(SDK.getVirtualCurrencyBalance(\(params)))")
+        let result = context.evaluateScript("String(JSON.stringify(SDK.getVirtualCurrencyBalance(\(params))))")
         #expect(context.exception == nil)
         #expect(result?.toString() == expected)
     }
@@ -60,9 +60,9 @@ struct SDKActionDispatchTests {
         let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
         let context = try #require(JSContext())
         context.globalObject.setValue(dispatcher, forProperty: "SDK")
-        let result = context.evaluateScript("JSON.stringify(SDK.getVirtualCurrencyBalances(), Object.keys(SDK.getVirtualCurrencyBalances()).sort())")
+        let result = context.evaluateScript("const b = SDK.getVirtualCurrencyBalances(); JSON.stringify(b, [...Object.keys(b).sort(), 'available'])")
         #expect(context.exception == nil)
-        #expect(result?.toString() == #"{"COINS":100500,"GEMS":100500}"#)
+        #expect(result?.toString() == #"{"COINS":{"available":100500},"GEMS":{"available":100500}}"#)
     }
 
     @Test("Virtual currency getters in actions are executed natively", arguments: [

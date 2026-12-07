@@ -350,7 +350,7 @@ extension VS.JSActionDispatcher {
     }
 
     @inlinable
-    func getVirtualCurrencyBalance(_ params: [AnyHashable: Any]?) -> UInt? {
+    func getVirtualCurrencyBalance(_ params: [AnyHashable: Any]?) -> [String: UInt]? {
         guard let currency = params?["currency"] as? String else {
             Log.viewState.error(#"SDK.getVirtualCurrencyBalance: required parameter "currency" is missing"#)
             return nil
@@ -358,8 +358,9 @@ extension VS.JSActionDispatcher {
         return getVirtualCurrencyBalances()[currency]
     }
 
-    func getVirtualCurrencyBalances() -> [String: UInt] {
+    /// Balance is an object (`{ available }`) so that new fields can be added without breaking scripts.
+    func getVirtualCurrencyBalances() -> [String: [String: UInt]] {
         // shortcut: stub balances, replace with the profile balances once AdaptyUI passes them in
-        ["COINS": 100_500, "GEMS": 100_500]
+        ["COINS": ["available": 100_500], "GEMS": ["available": 100_500]]
     }
 }
