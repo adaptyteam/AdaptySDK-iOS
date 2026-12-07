@@ -31,6 +31,8 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
     private var playback: VC.Playback?
     private var tint: UIColor?
     private let tintMaskLayer = CALayer()
+    private var contentsObservation: NSKeyValueObservation?
+    private var isDisplaying = false
 
     private(set) var isOnScreen = false
     private var pendingStart: DispatchWorkItem?
@@ -121,11 +123,20 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
         guard self.tint != tint else { return }
         self.tint = tint
         if let tint {
+            // UIImageView writes its image into `layer.contents` by itself (a trait change, a new image), bypassing
+            // `display`, and the frame would be drawn over the tint color; display the current frame again instead.
+            contentsObservation = contentsObservation ?? layer.observe(\.contents) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.tint != nil, !self.isDisplaying, self.layer.contents != nil else { return }
+                    self.display(self.layer)
+                }
+            }
             backgroundColor = tint
             tintMaskLayer.contentsGravity = .resize
             tintMaskLayer.frame = bounds
             layer.mask = tintMaskLayer
         } else {
+            contentsObservation = nil
             backgroundColor = nil
             layer.mask = nil
         }
@@ -133,6 +144,8 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
     }
 
     override func display(_ layer: CALayer) {
+        isDisplaying = true
+        defer { isDisplaying = false }
         super.display(layer)
         guard tint != nil else { return }
         // The frame becomes the alpha mask of the tint color.

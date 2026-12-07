@@ -331,6 +331,45 @@ struct AnimatedImageTests {
         #expect(!VisibilityPoller.shared.isPolling)
     }
 
+    @Test("A frame missing from the buffer keeps the shown frame, not frame 0")
+    func missingFrameKeepsShownFrame() async throws {
+        let (view, window) = try Self.makePlayer(playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        defer { window.isHidden = true }
+        _ = try await Self.frameOrder(view, until: { _ in view.animator?.isFinished == true })
+        #expect(Self.centerPixel(of: view).isBlue)
+
+        view.purgeFrames(keepCurrentFrame: false)
+        try await Self.waitUntil { view.animator?.currentFrameImage == nil }
+        #expect(view.animator?.currentFrameImage == nil)
+        view.layer.setNeedsDisplay()
+        view.layer.displayIfNeeded()
+        #expect(Self.centerPixel(of: view).isBlue)
+    }
+
+    @Test("A theme change on a stopped tinted animation keeps the tint", arguments: [false, true])
+    func themeChangeKeepsTint(waitingForStart: Bool) async throws {
+        let playback: VC.Playback = waitingForStart
+            ? .init(startDelay: 5, loopDelay: 0, rawLoopCount: 1)
+            : .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1)
+        let (view, window) = try Self.makePlayer(playback: playback, tint: UIColor(red: 1, green: 0, blue: 1, alpha: 1))
+        defer { window.isHidden = true }
+        if waitingForStart {
+            try await Self.waitUntil { view.isOnScreen }
+        } else {
+            _ = try await Self.frameOrder(view, until: { _ in view.animator?.isFinished == true })
+        }
+        view.layer.displayIfNeeded()
+        #expect(view.layer.contents == nil, "before the theme change")
+        #expect(Self.centerPixel(of: view).isMagenta, "before the theme change")
+
+        window.overrideUserInterfaceStyle = .dark
+        window.layoutIfNeeded()
+        view.layer.displayIfNeeded()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(view.layer.contents == nil)
+        #expect(Self.centerPixel(of: view).isMagenta)
+    }
+
     private static func writeAnimatedFile() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("anim-\(UUID().uuidString).webp")
@@ -432,6 +471,17 @@ struct AnimatedImageTests {
     private static func player(in view: UIView) -> AdaptyUIAnimatedImagePlayerView? {
         view as? AdaptyUIAnimatedImagePlayerView ?? view.subviews.lazy.compactMap(player).first
     }
+}
+
+private extension UIColor {
+    var rgb: (r: CGFloat, g: CGFloat, b: CGFloat) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (r, g, b)
+    }
+
+    var isBlue: Bool { rgb.r < 0.1 && rgb.g < 0.1 && rgb.b > 0.9 }
+    var isMagenta: Bool { rgb.r > 0.9 && rgb.g < 0.1 && rgb.b > 0.9 }
 }
 
 @MainActor
