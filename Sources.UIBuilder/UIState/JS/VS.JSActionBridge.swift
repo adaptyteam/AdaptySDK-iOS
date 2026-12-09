@@ -28,6 +28,8 @@ import JavaScriptCore
     func showRequestPermission(_ params: JSValue)
     func sendEvents(_ params: JSValue)
     func sendAnalyticsEvent(_ params: JSValue)
+    func getVirtualCurrencyBalance(_ params: JSValue) -> [String: Int]?
+    func getVirtualCurrencyBalances() -> [String: [String: Int]]
 }
 
 extension VS.JSActionDispatcher: JSActionBridge {
@@ -140,5 +142,9 @@ extension VS.JSActionDispatcher: JSActionBridge {
 
     func sendAnalyticsEvent(_ params: JSValue) {
         sendAnalyticsEvent(params.isObject ? (params.toDictionary() as? [String: any Sendable]) : nil)
+    }
+
+    func getVirtualCurrencyBalance(_ params: JSValue) -> [String: Int]? {
+        getVirtualCurrencyBalance(params.isObject ? params.toDictionary() : nil)
     }
 }

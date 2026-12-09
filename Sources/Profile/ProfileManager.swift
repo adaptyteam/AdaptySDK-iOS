@@ -48,6 +48,7 @@ final class ProfileManager {
 
             let currentProfile = await sdk.profileWithOfflineAccessLevels(profile.value)
             Adapty.callDelegate { $0.didLoadLatestProfile(currentProfile) }
+            Adapty.callInternalDelegate { $0.didLoadLatestProfile(currentProfile) }
 
             if sentEnvironment == .none {
                 _ = await self?.fetchProfile()
@@ -82,6 +83,7 @@ final class ProfileManager {
     fileprivate func notifyProfileDidChanged() async -> AdaptyProfile {
         let profile = await profileWithOfflineAccessLevels
         Adapty.callDelegate { $0.didLoadLatestProfile(profile) }
+        Adapty.callInternalDelegate { $0.didLoadLatestProfile(profile) }
         return profile
     }
 

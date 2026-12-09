@@ -40,6 +40,17 @@ package final class AdaptyUIState: ObservableObject {
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
+
+        AdaptyUIProfileState.shared.profileDidChange
+            .sink { [weak self] _ in
+                guard let self else { return }
+                // Redraw every element of the flow: virtual currency tags are read on render,
+                // and a flow without `handleSDKEvent` gets no redraw from the event below.
+                objectWillChange.send()
+                guard started else { return }
+                sendSDKEvent(.profileDidChange(id: Log.stamp))
+            }
+            .store(in: &cancellables)
     }
 
     func startOnce() {
@@ -79,7 +90,7 @@ package final class AdaptyUIState: ObservableObject {
         let jsValue = try jsState.getValue(variable: variable, screenInstance: screenInstance)
         guard let converter, !jsValue.isString else { return String.fromJSValue(jsValue) }
         guard let object = jsValue.toObject() else { return nil }
-        return converter.toString(object, locale: configuration.locale)
+        return converter.toString(object)
     }
 
     func setValue(variable: VC.Variable, value: any JSValueConvertable, screenInstance: VS.ScreenInstance) throws(VS.Error) {
@@ -95,6 +106,6 @@ package final class AdaptyUIState: ObservableObject {
     }
 
     func send(message: AppMessage) throws(VS.Error) {
-         jsState.sendSDKEvent(.appMessage(message: message))
+        jsState.sendSDKEvent(.appMessage(message: message))
     }
 }

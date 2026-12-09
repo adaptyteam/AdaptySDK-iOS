@@ -348,5 +348,22 @@ extension VS.JSActionDispatcher {
             params: params
         ))
     }
-}
 
+    @inlinable
+    func getVirtualCurrencyBalance(_ params: [AnyHashable: Any]?) -> [String: Int]? {
+        guard let currency = params?["currency"] as? String else {
+            Log.viewState.error(#"SDK.getVirtualCurrencyBalance: required parameter "currency" is missing"#)
+            return nil
+        }
+        let balance = AdaptyUIProfileState.shared.virtualCurrencies?[currency].map { ["available": $0] }
+        Log.viewState.debug("SDK.getVirtualCurrencyBalance(\(currency)) = \(balance.map { "\($0)" } ?? "undefined")")
+        return balance
+    }
+
+    /// Balance is an object (`{ available }`) so that new fields can be added without breaking scripts.
+    func getVirtualCurrencyBalances() -> [String: [String: Int]] {
+        let available = AdaptyUIProfileState.shared.virtualCurrencies ?? [:]
+        Log.viewState.debug("SDK.getVirtualCurrencyBalances() = \(available.sortedLogDescription)")
+        return available.mapValues { ["available": $0] }
+    }
+}

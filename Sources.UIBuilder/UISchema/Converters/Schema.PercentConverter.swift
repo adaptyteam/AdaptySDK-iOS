@@ -8,24 +8,19 @@
 import Foundation
 
 extension Schema {
-    typealias PercentConverter = VC.PercentConverter
+    struct PercentConverter {
+        let converter: Schema.NumberConverter
+    }
+}
+
+extension Schema.PercentConverter: AdaptyUITagValueConverterBuilder {
+    func applyLocale(_ locale: Locale) -> VC.PercentConverter {
+        VC.PercentConverter(converter: converter.applyLocale(locale))
+    }
 }
 
 extension Schema.PercentConverter: Decodable {
-    private enum CodingKeys: String, CodingKey {
-        case format
-    }
-
     init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-
-        if let value = try container.decodeIfPresent(String.self, forKeys: .format) {
-            guard value.isValidNumberFormat else {
-                throw DecodingError.dataCorruptedError(forKey: .format, in: container, debugDescription: "wrong format: \(value)")
-            }
-            format = value
-        } else {
-            format = "%d"
-        }
+        converter = try Schema.NumberConverter(from: decoder)
     }
 }

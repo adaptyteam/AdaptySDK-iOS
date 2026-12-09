@@ -7,7 +7,6 @@
 
 import Foundation
 
-
 extension Schema {
     enum Converter {
         enum CodingKeys: String, CodingKey {
@@ -39,7 +38,7 @@ extension Schema {
             }
         }
 
-        static func tagValueConverter(from decoder: any Decoder) throws -> AdaptyUITagValueConverter? {
+        static func tagValueConverter(from decoder: any Decoder) throws -> (any AdaptyUITagValueConverterBuilder)? {
             let container = try decoder.container(keyedBy: CodingKeys.self)
 
             let name = try container.decode(String.self, forKey: .converter)
@@ -51,7 +50,7 @@ extension Schema {
             case .percent:
                 return try Schema.PercentConverter(from: decoder)
             default:
-                if let converter = (try? Schema.TimerConverter(from: decoder)) {
+                if let converter = try Schema.TimerConverter.decodeIfPresent(from: decoder) {
                     return converter
                 } else {
                     return nil

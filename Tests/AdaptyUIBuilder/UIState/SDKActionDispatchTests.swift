@@ -40,6 +40,44 @@ struct SDKActionDispatchTests {
         }
     }
 
+    @Test("getVirtualCurrencyBalance returns the balance object synchronously, undefined without currency", arguments: [
+        (#"{"currency":"COINS"}"#, #"{"available":100500}"#),
+        (#"{}"#, "undefined"),
+        (#""COINS""#, "undefined"),
+        (#"{"currency":"UNKNOWN"}"#, "undefined"),
+    ])
+    func virtualCurrencyBalance(params: String, expected: String) throws {
+        AdaptyUIProfileState.shared.update(virtualCurrencies: VirtualCurrencyTagTests.balances)
+        let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
+        let context = try #require(JSContext())
+        context.globalObject.setValue(dispatcher, forProperty: "SDK")
+        let result = context.evaluateScript("String(JSON.stringify(SDK.getVirtualCurrencyBalance(\(params))))")
+        #expect(context.exception == nil)
+        #expect(result?.toString() == expected)
+    }
+
+    @Test("getVirtualCurrencyBalances returns all balances as an object")
+    func virtualCurrencyBalances() throws {
+        AdaptyUIProfileState.shared.update(virtualCurrencies: VirtualCurrencyTagTests.balances)
+        let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
+        let context = try #require(JSContext())
+        context.globalObject.setValue(dispatcher, forProperty: "SDK")
+        let result = context.evaluateScript("const b = SDK.getVirtualCurrencyBalances(); JSON.stringify(b, [...Object.keys(b).sort(), 'available'])")
+        #expect(context.exception == nil)
+        #expect(result?.toString() == #"{"COINS":{"available":100500},"GEMS":{"available":7}}"#)
+    }
+
+    @Test("Virtual currency getters in actions are executed natively", arguments: [
+        Json(##"{"func":"SDK.getVirtualCurrencyBalance","scope":"global","params":{"currency":"COINS"}}"##),
+        Json(##"{"func":"SDK.getVirtualCurrencyBalances","scope":"global"}"##),
+    ])
+    func virtualCurrencyFastExecution(json: Json) throws {
+        let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
+        let action = try json.decode(VC.Action.self)
+        let method = try #require(action.sdkMethod)
+        #expect(dispatcher.fastExecute(method, params: action.params))
+    }
+
     @Test("JSON timer actions accept integer and fractional numbers", arguments: [
         (Json(##"{"func":"SDK.setTimer","scope":"global","params":{"id":"timer","duration":60}}"##), "duration", 60.0),
         (Json(##"{"func":"SDK.setTimer","scope":"global","params":{"id":"timer","duration":0.25}}"##), "duration", 0.25),
