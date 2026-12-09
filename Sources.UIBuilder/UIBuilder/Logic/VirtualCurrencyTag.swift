@@ -8,30 +8,35 @@
 import Foundation
 
 /// Rich text tag with a virtual currency balance value:
-/// `ADAPTY_VC_<CURRENCY_ID>:<FIELD>`, e.g. `ADAPTY_VC_COINS:AVAILABLE`.
+/// `VC_<CURRENCY_ID>[:<FIELD>]`, e.g. `VC_COINS` or `VC_COINS:AVAILABLE`.
+/// The field defaults to `AVAILABLE`.
 ///
-/// The currency id is everything between the prefix and the last `:`,
-/// so it may contain `_` and `:`.
+/// The `VC_` prefix is reserved by the SDK: every tag with it is resolved here and never
+/// reaches the app's tag resolver. A tag with an unknown field or an empty currency id
+/// is still a virtual currency tag; it just never resolves, so the string's fallback is shown.
+///
+/// With a field, the currency id is everything between the prefix and the last `:`.
 struct VirtualCurrencyTag: Equatable {
     enum Field: String {
         case available = "AVAILABLE"
     }
 
-    static let prefix = "ADAPTY_VC_"
+    static let prefix = "VC_"
 
     let currency: String
-    let field: Field
+    /// `nil` for a field this SDK does not know.
+    let field: Field?
 
     init?(_ tag: String) {
-        guard tag.hasPrefix(Self.prefix),
-              let separator = tag.lastIndex(of: ":"),
-              let field = Field(rawValue: String(tag[tag.index(after: separator)...]))
-        else { return nil }
+        guard tag.hasPrefix(Self.prefix) else { return nil }
 
-        let currency = tag[tag.index(tag.startIndex, offsetBy: Self.prefix.count) ..< separator]
-        guard !currency.isEmpty else { return nil }
-
-        self.currency = String(currency)
-        self.field = field
+        let body = tag.dropFirst(Self.prefix.count)
+        if let separator = body.lastIndex(of: ":") {
+            currency = String(body[..<separator])
+            field = Field(rawValue: String(body[body.index(after: separator)...]))
+        } else {
+            currency = String(body)
+            field = .available
+        }
     }
 }

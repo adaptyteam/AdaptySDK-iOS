@@ -14,9 +14,11 @@ struct VirtualCurrencyTagTests {
     static let balances = ["COINS": 100_500, "GEMS": 7]
 
     @Test("Parses currency id and field", arguments: [
-        ("ADAPTY_VC_COINS:AVAILABLE", "COINS"),
-        ("ADAPTY_VC_SUPER_GEMS:AVAILABLE", "SUPER_GEMS"),
-        ("ADAPTY_VC_A:B:AVAILABLE", "A:B"),
+        ("VC_COINS:AVAILABLE", "COINS"),
+        ("VC_COINS", "COINS"),
+        ("VC_SUPER_GEMS:AVAILABLE", "SUPER_GEMS"),
+        ("VC_SUPER_GEMS", "SUPER_GEMS"),
+        ("VC_A:B:AVAILABLE", "A:B"),
     ])
     func parses(tag: String, currency: String) throws {
         let parsed = try #require(VirtualCurrencyTag(tag))
@@ -24,14 +26,23 @@ struct VirtualCurrencyTagTests {
         #expect(parsed.field == .available)
     }
 
-    @Test("Rejects tags that are not a virtual currency balance", arguments: [
+    @Test("Keeps a reserved tag with an unknown field, so it never resolves", arguments: [
+        ("VC_COINS:", "COINS"),
+        ("VC_COINS:available", "COINS"),
+        ("VC_COINS:FROZEN", "COINS"),
+        ("VC_A:B", "A"),
+    ])
+    func unknownField(tag: String, currency: String) throws {
+        let parsed = try #require(VirtualCurrencyTag(tag))
+        #expect(parsed.currency == currency)
+        #expect(parsed.field == nil)
+    }
+
+    @Test("Leaves tags without the reserved prefix to others", arguments: [
         "PRICE",
-        "ADAPTY_VC_COINS",
-        "ADAPTY_VC_:AVAILABLE",
-        "ADAPTY_VC_COINS:",
-        "ADAPTY_VC_COINS:available",
-        "ADAPTY_VC_COINS:FROZEN",
-        "VC_COINS:AVAILABLE",
+        "TIMER",
+        "vc_COINS",
+        "ADAPTY_VC_COINS:AVAILABLE",
     ])
     func rejects(tag: String) {
         #expect(VirtualCurrencyTag(tag) == nil)

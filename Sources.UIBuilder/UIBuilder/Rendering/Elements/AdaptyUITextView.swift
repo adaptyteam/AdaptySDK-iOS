@@ -144,12 +144,21 @@ func richTextTagReplacement(
     // asked, and a missing balance goes straight to the string's fallback.
     if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
         let balances = AdaptyUIProfileState.shared.virtualCurrencies
-        if let value = switch virtualCurrencyTag.field {
+        let value: Int? = switch virtualCurrencyTag.field {
         case .available: balances?[virtualCurrencyTag.currency]
-        } {
+        case nil: nil
+        }
+        if let value {
             return converter?.toString(value) ?? String(value)
         }
-        Log.ui.debug("#\(stateViewModel.logId)# tag \(tag) unresolved: \(balances == nil ? "virtual currencies unknown" : "no such virtual currency")")
+        let reason = if virtualCurrencyTag.field == nil {
+            "unknown field"
+        } else if balances == nil {
+            "virtual currencies unknown"
+        } else {
+            "no such virtual currency"
+        }
+        Log.ui.debug("#\(stateViewModel.logId)# tag \(tag) unresolved: \(reason)")
 
         guard showsDebugPlaceholders else {
             throw AdaptyUIBuilder.RichTextError.tagReplacementNotFound
