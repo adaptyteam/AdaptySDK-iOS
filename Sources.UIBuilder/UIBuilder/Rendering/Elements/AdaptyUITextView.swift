@@ -123,8 +123,8 @@ extension AdaptyUIBuilder {
 ///
 /// Shared by the `Text` renderer and by the plain string form used to expose
 /// element strings to custom elements, so both apply the same resolution order:
-/// internal resolver, app tag resolver, tag values of the string reference,
-/// product tags, virtual currency tags.
+/// internal resolver, virtual currency tags, app tag resolver, tag values of the
+/// string reference, product tags.
 @MainActor
 func richTextTagReplacement(
     tag: String,
@@ -141,6 +141,23 @@ func richTextTagReplacement(
        let convertedValue = converter?.toString(anyValue)
     {
         return convertedValue
+    }
+
+    // Virtual currency tags are resolved by the SDK alone: the app's tag resolver is not
+    // asked, and a missing balance goes straight to the string's fallback.
+    if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
+        let balances = AdaptyUIProfileState.shared.virtualCurrencies
+        if let value = switch virtualCurrencyTag.field {
+        case .available: balances?[virtualCurrencyTag.currency]
+        } {
+            return converter?.toString(value) ?? String(value)
+        }
+        Log.ui.debug("#\(stateViewModel.logId)# tag \(tag) unresolved: \(balances == nil ? "virtual currencies unknown" : "no such virtual currency")")
+
+        guard showsDebugPlaceholders else {
+            throw AdaptyUIBuilder.RichTextError.tagReplacementNotFound
+        }
+        return "<tag:\(tag)>"
     }
 
     if let customTagResult = customTagResolver.replacement(for: tag) {
@@ -168,16 +185,6 @@ func richTextTagReplacement(
         case .notApplicable: ""
         case let .value(string): string
         }
-    }
-
-    if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
-        let balances = AdaptyUIProfileState.shared.virtualCurrencies
-        if let value = switch virtualCurrencyTag.field {
-        case .available: balances?[virtualCurrencyTag.currency]
-        } {
-            return converter?.toString(value) ?? String(value)
-        }
-        Log.ui.debug("#\(stateViewModel.logId)# tag \(tag) unresolved: \(balances == nil ? "virtual currencies unknown" : "no such virtual currency")")
     }
 
     guard showsDebugPlaceholders else {
