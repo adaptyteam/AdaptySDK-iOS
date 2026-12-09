@@ -18,9 +18,6 @@ struct AdaptyUITextView: View {
     private var productsViewModel: AdaptyUIProductsViewModel
     @EnvironmentObject
     private var customTagResolverViewModel: AdaptyUITagResolverViewModel
-    /// Redraws virtual currency tags when the balances change.
-    @ObservedObject
-    private var profileState = AdaptyUIProfileState.shared
 
     private var text: VC.Text
 

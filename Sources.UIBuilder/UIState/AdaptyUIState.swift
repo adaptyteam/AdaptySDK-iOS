@@ -43,7 +43,11 @@ package final class AdaptyUIState: ObservableObject {
 
         AdaptyUIProfileState.shared.profileDidChange
             .sink { [weak self] _ in
-                guard let self, started else { return }
+                guard let self else { return }
+                // Redraw every element of the flow: virtual currency tags are read on render,
+                // and a flow without `handleSDKEvent` gets no redraw from the event below.
+                objectWillChange.send()
+                guard started else { return }
                 sendSDKEvent(.profileDidChange(id: Log.stamp))
             }
             .store(in: &cancellables)

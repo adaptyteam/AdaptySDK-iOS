@@ -10,7 +10,7 @@ import Foundation
 
 /// The user profile data shared by all flows: virtual currency balances for tags
 /// and JS getters, and the `profileDidChange` signal for flow scripts.
-package final class AdaptyUIProfileState: ObservableObject, @unchecked Sendable {
+package final class AdaptyUIProfileState: @unchecked Sendable {
     package static let shared = AdaptyUIProfileState()
 
     private let lock = NSLock()
@@ -22,14 +22,14 @@ package final class AdaptyUIProfileState: ObservableObject, @unchecked Sendable 
         lock.withLock { _virtualCurrencies }
     }
 
-    /// Fires after `virtualCurrencies` is updated, so flows read the new balances.
+    /// Fires after `virtualCurrencies` is updated, on every new profile: flows redraw
+    /// and send `profileDidChange` to their scripts.
     let profileDidChange = PassthroughSubject<Void, Never>()
 
     @MainActor
     func update(virtualCurrencies: [String: Int]?) {
         if virtualCurrencies != self.virtualCurrencies {
             Log.ui.verbose("virtual currencies updated: \(virtualCurrencies?.sortedLogDescription ?? "unknown")")
-            objectWillChange.send()
             lock.withLock { _virtualCurrencies = virtualCurrencies }
         } else {
             Log.ui.verbose("virtual currencies unchanged")
