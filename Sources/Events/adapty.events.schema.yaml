@@ -211,11 +211,14 @@ $events:
       event_name:
         const: profile_refund_saver_settings
       custom_preference:
-        type: string
-        enum:
-          - no_preference
-          - grant
-          - decline
+        anyOf:
+          - type: string
+          - type: string
+            enum:
+              - no_preference
+              - grant
+              - decline
+              - grant_prorated
       
   SystemLogEvent:
     type: object

@@ -1832,11 +1832,21 @@ $defs:
         additionalProperties:
           type: array
           items: { $ref: "#/$defs/AdaptyProfile.NonSubscription" }
+      virtual_currencies:
+        type: object
+        additionalProperties: { $ref: "#/$defs/AdaptyVirtualCurrencyBalance" }
       timestamp: { type: integer }
       is_test_user: { type: boolean }
       applied_attribution_sources:
         type: array
         items: { type: string }
+
+  AdaptyVirtualCurrencyBalance: #response #event
+    type: object
+    required:
+      - available
+    properties:
+      available: { type: integer, minimum: 0 }
 
   AdaptyProfile.AccessLevel: #response
     type: object
@@ -2201,14 +2211,14 @@ $defs:
           - no_preference
           - grant
           - decline
+          - grant_prorated
 
   AdaptyRefundSaverSettings:
     type: object
-    required: [collecting_refund_data_consent, refund_preference]
+    required: [collecting_refund_data_default, refund_preference]
     properties:
-      collecting_refund_data_consent:
-        type: string
-        enum: [granted, denied, not_determined]
+      collecting_refund_data_consent: { type: boolean }
+      collecting_refund_data_default: { type: boolean }
       refund_preference: { $ref: "#/$defs/AdaptyRefundPreference" }
 
   AdaptyUI.OnboardingMeta: #event

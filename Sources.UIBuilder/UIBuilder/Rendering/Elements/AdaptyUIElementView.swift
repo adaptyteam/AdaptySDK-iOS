@@ -9,19 +9,104 @@
 
 import SwiftUI
 
+/// The axes along which an element is an item of a stack: the stack is further
+/// up, with nothing between them but elements that pass its proposal on.
+///
+/// A stack offers its items equal shares of its length and takes what an item
+/// answers for what the item used. A `fill_max` box answers the offer itself,
+/// whatever its content (see `AdaptyUIRangedFrameModifier`), so two of them with
+/// content of 30 and 50 in a stack of 80 would get 40 each and the longer content
+/// would run over the other box. Along these axes the box is never shorter than
+/// its content, as a stack expects of an item:
+/// - along a `v_stack` or an `h_stack` it grows with its content;
+/// - a `flex_stack` picks its direction in the layout pass, so along both axes
+///   the box only answers a zero proposal, which is how a stack asks an item for
+///   its minimum, with its content. `AdaptyUIFlexStackSolver` does the rest.
+///
+/// Every element takes the value for itself and clears it for all it renders, its
+/// backgrounds and overlays included. Only an element that passes its proposal on
+/// declares it again for its content, and a stack adds its own axes. So the value
+/// never reaches the content of an element that places it in a length of its own,
+/// and an element left out of that list keeps `fill_max` at the proposal below it.
+struct AdaptyUIStackItemAxes: OptionSet, Sendable {
+    let rawValue: UInt8
+
+    static let horizontal = Self(rawValue: 1 << 0)
+    static let vertical = Self(rawValue: 1 << 1)
+    static let flexHorizontal = Self(rawValue: 1 << 2)
+    static let flexVertical = Self(rawValue: 1 << 3)
+
+    /// Either kind of stack along the width, and along the height.
+    static let width: Self = [.horizontal, .flexHorizontal]
+    static let height: Self = [.vertical, .flexVertical]
+    static let flex: Self = [.flexHorizontal, .flexVertical]
+
+    /// The axes along which a `flex_stack` may run.
+    var flexAxes: Axis.Set {
+        var axes: Axis.Set = []
+        if contains(.flexHorizontal) { axes.insert(.horizontal) }
+        if contains(.flexVertical) { axes.insert(.vertical) }
+        return axes
+    }
+}
+
+struct AdaptyUIStackItemAxesKey: EnvironmentKey {
+    static let defaultValue: AdaptyUIStackItemAxes = []
+}
+
+extension EnvironmentValues {
+    var adaptyStackItemAxes: AdaptyUIStackItemAxes {
+        get { self[AdaptyUIStackItemAxesKey.self] }
+        set { self[AdaptyUIStackItemAxesKey.self] = newValue }
+    }
+}
+
+private extension VC.Stack.Kind {
+    /// The axis a native stack shares out among its items.
+    var itemAxes: AdaptyUIStackItemAxes {
+        switch self {
+        case .vertical: .vertical
+        case .horizontal: .horizontal
+        case .z: []
+        }
+    }
+}
+
+private extension VC.Box {
+    /// The axes on which the content is as much an item of the stack as the box:
+    /// the box has no length there, or it is `fill_max`, which along a stack is
+    /// never shorter than the content.
+    var axesPassedOn: AdaptyUIStackItemAxes {
+        func passesOn(_ length: Length?) -> Bool {
+            switch length {
+            case nil, .fillMax: true
+            default: false
+            }
+        }
+        var axes: AdaptyUIStackItemAxes = []
+        if passesOn(width) { axes.formUnion(.width) }
+        if passesOn(height) { axes.formUnion(.height) }
+        return axes
+    }
+}
+
 @MainActor
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
     private let element: VC.Element
+    /// See `AdaptyUIStackItemAxes`.
+    private let stackItemAxes: AdaptyUIStackItemAxes
     private let screenHolderBuilder: () -> ScreenHolderContent
     private var playAnimations: Binding<[VC.Animation]>
 
     init(
         _ element: VC.Element,
+        stackItemAxes: AdaptyUIStackItemAxes = [],
         playAnimations: Binding<[VC.Animation]>,
         screenHolderBuilder: @escaping () -> ScreenHolderContent
     ) {
         self.element = element
+        self.stackItemAxes = stackItemAxes
         self.playAnimations = playAnimations
         self.screenHolderBuilder = screenHolderBuilder
     }
@@ -34,7 +119,8 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                     box: box,
                     play: playAnimations
                 )
-                .rangedFrame(box: box)
+                .environment(\.adaptyStackItemAxes, stackItemAxes.intersection(box.axesPassedOn))
+                .rangedFrame(box: box, stackItemAxes: stackItemAxes)
                 .alignmentBarrier()
         case let .deck(deck, _):
             AdaptyUIDeckView(
@@ -46,6 +132,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                 stack,
                 screenHolderBuilder: screenHolderBuilder
             )
+            .environment(\.adaptyStackItemAxes, stackItemAxes.union(stack.type.itemAxes))
             .alignmentBarrier()
         case let .text(text, _):
             AdaptyUITextView(text)
@@ -59,6 +146,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
             AdaptyUIVideoView(video: video)
         case let .button(button, _):
             AdaptyUIButtonView(button)
+                .environment(\.adaptyStackItemAxes, stackItemAxes)
         case let .row(row, _):
             switch row.width {
             case .legacy:
@@ -72,6 +160,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                         stack,
                         screenHolderBuilder: screenHolderBuilder
                     )
+                    .environment(\.adaptyStackItemAxes, stackItemAxes.union(stack.type.itemAxes))
                 } else {
                     AdaptyUIWeightedView(
                         axis: .horizontal,
@@ -98,6 +187,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                         stack,
                         screenHolderBuilder: screenHolderBuilder
                     )
+                    .environment(\.adaptyStackItemAxes, stackItemAxes.union(stack.type.itemAxes))
                 } else {
                     AdaptyUIWeightedView(
                         axis: .vertical,
@@ -116,11 +206,13 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                 section,
                 screenHolderBuilder: screenHolderBuilder
             )
+            .environment(\.adaptyStackItemAxes, stackItemAxes)
         case let .switch(`switch`, _):
             AdaptyUISwitchView(
                 `switch`,
                 screenHolderBuilder: screenHolderBuilder
             )
+            .environment(\.adaptyStackItemAxes, stackItemAxes)
         case let .flex(flex, _):
             AdaptyUIFlexView(
                 flex,
@@ -131,6 +223,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                 flexStack,
                 screenHolderBuilder: screenHolderBuilder
             )
+            .environment(\.adaptyStackItemAxes, stackItemAxes.union(.flex))
         case let .toggle(toggle, _):
             AdaptyUIToggleView(toggle)
         case let .timer(timer, _):
@@ -194,6 +287,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
     }
 
     @Environment(\.adaptyElementPool) private var elementPool
+    @Environment(\.adaptyStackItemAxes) private var stackItemAxes
     @EnvironmentObject private var eventBus: AdaptyUIEventBus
     @EnvironmentObject private var navigatorViewModel: AdaptyUINavigatorViewModel
     @EnvironmentObject private var stateViewModel: AdaptyUIStateViewModel
@@ -206,6 +300,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
         if let element = elementPool[safe: elementIndex] {
             AdaptyUIElementWithoutPropertiesView(
                 element,
+                stackItemAxes: stackItemAxes,
                 playAnimations: $playAnimations,
                 screenHolderBuilder: screenHolderBuilder
             )
@@ -231,6 +326,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
                 ))
             }
             .padding(element.properties?.padding)
+            .environment(\.adaptyStackItemAxes, [])
             .modifier(ElementInteractionEnabledModifier(element.properties?.interactionEnabled))
             .modifier(DebugOverlayModifier())
             .onAppear {

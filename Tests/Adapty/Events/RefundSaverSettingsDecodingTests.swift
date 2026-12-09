@@ -9,41 +9,60 @@ import Testing
 
 @Suite("Refund Saver settings coding")
 struct RefundSaverSettingsDecodingTests {
-    private func decode(consent: String, preference: String) throws -> AdaptyRefundSaverSettings {
-        let json = #"{"collecting_refund_data_consent":"\#(consent)","refund_preference":"\#(preference)"}"#
+    /// `consent` is a raw JSON value (`true`, `false`, `null`); `nil` omits the key.
+    private func decode(
+        consent: String? = "null",
+        appDefault: Bool = true,
+        preference: String = "no_preference"
+    ) throws -> AdaptyRefundSaverSettings {
+        let consentField = consent.map { #""collecting_refund_data_consent":\#($0),"# } ?? ""
+        let json = #"{\#(consentField)"collecting_refund_data_default":\#(appDefault),"refund_preference":"\#(preference)"}"#
         return try JSONDecoder().decode(AdaptyRefundSaverSettings.self, from: Data(json.utf8))
     }
 
     @Test("Consent maps to Bool?", arguments: [
-        ("granted", true as Bool?),
-        ("denied", false),
-        ("not_determined", nil),
-        ("maybe", nil),
+        ("true" as String?, true as Bool?),
+        ("false", false),
+        ("null", nil),
+        (nil, nil),
     ])
-    func consent(value: String, expected: Bool?) throws {
-        #expect(try decode(consent: value, preference: "no_preference").collectingRefundDataConsent == expected)
+    func consent(value: String?, expected: Bool?) throws {
+        #expect(try decode(consent: value).collectingRefundDataConsent == expected)
+    }
+
+    @Test("App default consent is decoded", arguments: [true, false])
+    func appDefault(value: Bool) throws {
+        #expect(try decode(appDefault: value).appDefaultCollectingRefundDataConsent == value)
+    }
+
+    @Test("Missing app default consent fails decoding")
+    func missingAppDefault() {
+        let json = #"{"collecting_refund_data_consent":null,"refund_preference":"grant"}"#
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(AdaptyRefundSaverSettings.self, from: Data(json.utf8))
+        }
     }
 
     @Test("Refund preference maps to AdaptyRefundPreference", arguments: [
         ("grant", AdaptyRefundPreference.grant),
         ("decline", .decline),
         ("no_preference", .noPreference),
-        ("grant_prorated", .unknown("grant_prorated")),
-        ("maybe", .unknown("maybe")),
+        ("grant_prorated", .grantProrated),
+        ("maybe", AdaptyRefundPreference(rawValue: "maybe")),
     ])
     func preference(value: String, expected: AdaptyRefundPreference) throws {
-        let preference = try decode(consent: "not_determined", preference: value).refundPreference
+        let preference = try decode(preference: value).refundPreference
         #expect(preference == expected)
         #expect(preference.rawValue == value)
     }
 
     @Test("Encoding round-trips", arguments: [
-        ("granted", "grant"),
-        ("denied", "grant_prorated"),
-        ("not_determined", "no_preference"),
+        ("true", false, "grant"),
+        ("false", true, "grant_prorated"),
+        ("null", true, "no_preference"),
     ])
-    func roundTrip(consent: String, preference: String) throws {
-        let settings = try decode(consent: consent, preference: preference)
+    func roundTrip(consent: String, appDefault: Bool, preference: String) throws {
+        let settings = try decode(consent: consent, appDefault: appDefault, preference: preference)
         let decoded = try JSONDecoder().decode(AdaptyRefundSaverSettings.self, from: JSONEncoder().encode(settings))
         #expect(decoded == settings)
     }

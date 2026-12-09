@@ -8,21 +8,35 @@
 import Foundation
 
 extension VC {
-    struct NumberConverter: AdaptyUITagValueConverter {
-        let format: String
+    enum NumberConverter: AdaptyUITagValueConverter {
+        case printf(String, decimalSeparator: String?)
+        case formatter(NumberFormatter)
 
-        func toString(_ value: Any, locale: Locale) -> String? {
-            switch value {
-            case let value as UInt:
-                toString(number: value, locale: locale)
-            case let value as Int:
-                toString(number: value, locale: locale)
-            case let value as Double:
-                toString(number: value, locale: locale)
-            case let value as NSNumber:
-                toString(number: value, locale: locale)
-            default:
-                nil
+        func toString(_ value: Any) -> String? {
+            switch self {
+            case let .formatter(formatter):
+                switch value {
+                case let value as UInt:
+                    formatter.string(from: NSDecimalNumber(value: value))
+                case let value as Int:
+                    formatter.string(from: NSDecimalNumber(value: value))
+                case let value as NSNumber:
+                    formatter.string(from: value)
+                default: nil
+                }
+            case let .printf(format, separator):
+                switch value {
+                case let value as UInt:
+                    Self.toString(number: value, format: format, decimalSeparator: separator)
+                case let value as Int:
+                    Self.toString(number: value, format: format, decimalSeparator: separator)
+                case let value as Double:
+                    Self.toString(number: value, format: format, decimalSeparator: separator)
+                case let value as NSNumber:
+                    Self.toString(number: value, format: format, decimalSeparator: separator)
+                default:
+                    nil
+                }
             }
         }
     }
@@ -30,34 +44,44 @@ extension VC {
 
 extension VC.NumberConverter {
     @inlinable
-    func toString(number: NSNumber, locale: Locale) -> String {
-        if format.hasSuffix("d") {
-            String(format: format, number)
-        } else {
-            String(format: format, number.doubleValue, separator: locale.decimalSeparator)
+    func toString(integer value: Int) -> String {
+        switch self {
+        case let .formatter(formatter):
+            formatter.string(from: NSDecimalNumber(value: value)) ?? String(value)
+        case let .printf(format, separator):
+            Self.toString(number: value, format: format, decimalSeparator: separator)
         }
     }
 
     @inlinable
-    func toString(number: UInt, locale: Locale) -> String {
+    static func toString(number: NSNumber, format: String, decimalSeparator: String?) -> String {
         if format.hasSuffix("d") {
-            String(format: format, number)
+            String(format: format, number.intValue)
         } else {
-            String(format: format, Double(number), separator: locale.decimalSeparator)
+            String(format: format, number.doubleValue, decimalSeparator: decimalSeparator)
         }
     }
 
     @inlinable
-    func toString(number: Int, locale: Locale) -> String {
+    static func toString(number: UInt, format: String, decimalSeparator: String?) -> String {
         if format.hasSuffix("d") {
             String(format: format, number)
         } else {
-            String(format: format, Double(number), separator: locale.decimalSeparator)
+            String(format: format, Double(number), decimalSeparator: decimalSeparator)
         }
     }
 
     @inlinable
-    func toString(number: Double, locale: Locale) -> String {
+    static func toString(number: Int, format: String, decimalSeparator: String?) -> String {
+        if format.hasSuffix("d") {
+            String(format: format, number)
+        } else {
+            String(format: format, Double(number), decimalSeparator: decimalSeparator)
+        }
+    }
+
+    @inlinable
+    static func toString(number: Double, format: String, decimalSeparator: String?) -> String {
         if format.hasSuffix("d") {
             guard !number.isNaN else { return "nan" }
 
@@ -69,13 +93,13 @@ extension VC.NumberConverter {
                 return String(format: format, Int.max)
             }
         } else {
-            return String(format: format, number, separator: locale.decimalSeparator)
+            return String(format: format, number, decimalSeparator: decimalSeparator)
         }
     }
 }
 
 extension String {
-    init(format: String, _ double: Double, separator: String?) {
+    init(format: String, _ double: Double, decimalSeparator separator: String?) {
         if let separator, separator != "." {
             self = String(format: format, double).replacingOccurrences(of: ".", with: separator)
         } else {

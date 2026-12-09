@@ -120,8 +120,8 @@ extension AdaptyUIBuilder {
 ///
 /// Shared by the `Text` renderer and by the plain string form used to expose
 /// element strings to custom elements, so both apply the same resolution order:
-/// internal resolver, app tag resolver, tag values of the string reference,
-/// product tags.
+/// internal resolver, virtual currency tags, app tag resolver, tag values of the
+/// string reference, product tags.
 @MainActor
 func richTextTagReplacement(
     tag: String,
@@ -135,9 +135,35 @@ func richTextTagReplacement(
     showsDebugPlaceholders: Bool
 ) throws -> String {
     if let anyValue = internalTagResolver?(tag),
-       let convertedValue = converter?.toString(anyValue, locale: stateViewModel.viewConfiguration.locale)
+       let convertedValue = converter?.toString(anyValue)
     {
         return convertedValue
+    }
+
+    // Virtual currency tags are resolved by the SDK alone: the app's tag resolver is not
+    // asked, and a missing balance goes straight to the string's fallback.
+    if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
+        let balances = AdaptyUIProfileState.shared.virtualCurrencies
+        let value: Int? = switch virtualCurrencyTag.field {
+        case .available: balances?[virtualCurrencyTag.currency]
+        case nil: nil
+        }
+        if let value {
+            return converter?.toString(value) ?? String(value)
+        }
+        let reason = if virtualCurrencyTag.field == nil {
+            "unknown field"
+        } else if balances == nil {
+            "virtual currencies unknown"
+        } else {
+            "no such virtual currency"
+        }
+        Log.ui.debug("#\(stateViewModel.logId)# tag \(tag) unresolved: \(reason)")
+
+        guard showsDebugPlaceholders else {
+            throw AdaptyUIBuilder.RichTextError.tagReplacementNotFound
+        }
+        return "<tag:\(tag)>"
     }
 
     if let customTagResult = customTagResolver.replacement(for: tag) {
@@ -429,8 +455,10 @@ extension VC.RichText {
                         showsDebugPlaceholders: showsDebugPlaceholders
                     )
                 {
+                    Log.ui.debug("#\(stateViewModel.logId)# text rendered from its fallback")
                     result = fallbackText
                 } else {
+                    Log.ui.debug("#\(stateViewModel.logId)# text rendered empty: \(fallback == nil ? "no fallback" : "fallback unresolved too")")
                     result = Text("")
                 }
             }

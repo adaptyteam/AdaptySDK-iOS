@@ -148,6 +148,7 @@ struct BoxFrameLayoutTests {
         }
     }
 
+    @available(iOS 16.0, *)
     static func render(_ view: some View) {
         // Without the safe area the root sits at the origin of the window on every
         // device: unequal top and bottom insets would move it by half their difference.

@@ -48,6 +48,8 @@ extension VS.JSActionDispatcher {
             sendEvents(params?.asSimpleDictionary)
         case "sendAnalyticsEvent":
             sendAnalyticsEvent(params?.asSimpleDictionary)
+        case "getVirtualCurrencyBalance", "getVirtualCurrencyBalances":
+            break // getter: an action has nowhere to return the value, so there is nothing to do
         default: return false
         }
         return true
