@@ -8,7 +8,31 @@
 import Foundation
 
 extension Schema {
-    typealias NumberConverter = VC.NumberConverter
+    enum NumberConverter {
+        case printf(String)
+        case formatter(pattern: String, rounding: NumberFormatter.RoundingMode)
+    }
+}
+
+extension Schema.NumberConverter: AdaptyUITagValueConverterBuilder {
+    func applyLocale(_ locale: Locale) -> VC.NumberConverter {
+        switch self {
+        case let .printf(format):
+            return VC.NumberConverter.printf(format, decimalSeparator: locale.decimalSeparator)
+        case let .formatter(pattern, rounding):
+            let parts = pattern.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
+            let formatter = NumberFormatter()
+            formatter.locale = locale
+            formatter.positiveFormat = String(parts[0])
+            // set apart: with `;` inside positiveFormat iOS drops the `%` / `‰` multiplier
+            if parts.count == 2, !parts[1].isEmpty {
+                formatter.negativeFormat = String(parts[1])
+            }
+            formatter.roundingMode = rounding
+
+            return VC.NumberConverter.formatter(formatter)
+        }
+    }
 }
 
 extension Schema.NumberConverter: Decodable {
@@ -54,26 +78,26 @@ extension Schema.NumberConverter: Decodable {
 
         guard let pattern = try container.decodeIfPresent(String.self, forKey: .pattern) else { return nil }
 
-        guard !pattern.isEmpty, !pattern.contains("¤") else {
+        let parts = pattern.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
+        guard !pattern.isEmpty, !pattern.contains("¤"), parts.count == 1 || !parts[1].contains(";") else {
             throw DecodingError.dataCorruptedError(forKey: .pattern, in: container, debugDescription: "wrong pattern: \(pattern)")
         }
 
-        let formatter = NumberFormatter()
-        formatter.positiveFormat = pattern
+        var roundingMode: NumberFormatter.RoundingMode = .halfEven
 
         if let name = try container.decodeIfPresent(String.self, forKey: .rounding) {
             switch name {
-            case "half_even": formatter.roundingMode = .halfEven
-            case "half_up": formatter.roundingMode = .halfUp
-            case "half_down": formatter.roundingMode = .halfDown
-            case "up": formatter.roundingMode = .up
-            case "down": formatter.roundingMode = .down
-            case "ceiling": formatter.roundingMode = .ceiling
-            case "floor": formatter.roundingMode = .floor
+            case "half_even": roundingMode = .halfEven
+            case "half_up": roundingMode = .halfUp
+            case "half_down": roundingMode = .halfDown
+            case "up": roundingMode = .up
+            case "down": roundingMode = .down
+            case "ceiling": roundingMode = .ceiling
+            case "floor": roundingMode = .floor
             default: throw DecodingError.dataCorruptedError(forKey: .rounding, in: container, debugDescription: "wrong rounding: \(name)")
             }
         }
 
-        return .formatter(formatter)
+        return .formatter(pattern: pattern, rounding: roundingMode)
     }
 }

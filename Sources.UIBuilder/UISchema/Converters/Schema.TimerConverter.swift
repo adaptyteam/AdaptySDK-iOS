@@ -8,7 +8,18 @@
 import Foundation
 
 extension Schema {
-    typealias TimerConverter = VC.TimerConverter
+    struct TimerConverter {
+        typealias Style = VC.TimerConverter.Style
+
+        let converter: Schema.NumberConverter
+        let style: Style
+    }
+}
+
+extension Schema.TimerConverter: AdaptyUITagValueConverterBuilder {
+    func applyLocale(_ locale: Locale) -> VC.TimerConverter {
+        VC.TimerConverter(converter: converter.applyLocale(locale), style: style)
+    }
 }
 
 extension Schema.TimerConverter: Decodable {

@@ -23,13 +23,6 @@ extension VC {
                 nil
             }
         }
-
-        func withLocale(_ locale: Locale) -> Self {
-            // a copy: one schema can build configurations for several locales
-            guard let formatter = formatter.copy() as? DateFormatter else { return self }
-            formatter.locale = locale
-            return .init(formatter: formatter)
-        }
     }
 }
 

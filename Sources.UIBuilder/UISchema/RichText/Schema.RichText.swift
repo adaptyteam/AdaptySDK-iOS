@@ -19,8 +19,8 @@ extension Schema.RichText {
         items.isEmpty
     }
 
-    func itemsWithLocale(_ locale: Locale) -> [Schema.RichText.Item] {
-        items.map { $0.withLocale(locale) }
+    func itemsWithApplyLocale(_ locale: Locale) -> [VC.RichText.Item] {
+        items.map { $0.applyLocale(locale) }
     }
 }
 

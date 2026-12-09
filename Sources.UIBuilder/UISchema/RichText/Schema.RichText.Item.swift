@@ -8,13 +8,21 @@
 import Foundation
 
 extension Schema.RichText {
-    typealias Item = VC.RichText.Item
+    struct Item {
+        let converter: (any AdaptyUITagValueConverterBuilder)?
+        let value: VC.RichText.Item
+
+        init(_ value: VC.RichText.Item, converter: (any AdaptyUITagValueConverterBuilder)? = nil) {
+            self.converter = converter
+            self.value = value
+        }
+    }
 }
 
 extension Schema.RichText.Item {
-    func withLocale(_ locale: Locale) -> Self {
-        guard case let .tag(value, attributes, converter?, action) = self else { return self }
-        return .tag(value, attributes, converter.withLocale(locale), action)
+    func applyLocale(_ locale: Locale) -> VC.RichText.Item {
+        guard case let .tag(value, attributes, _, action) = value, let converter else { return value }
+        return .tag(value, attributes, converter.applyLocale(locale), action)
     }
 }
 
@@ -31,22 +39,22 @@ extension Schema.RichText.Item: Decodable {
 
     init(from decoder: Decoder) throws {
         if let value = try? (try? decoder.singleValueContainer())?.decode(String.self) {
-            self = .text(value, nil, nil)
+            self.init(.text(value, nil, nil))
             return
         }
 
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
         if container.contains(.text) {
-            self = try .text(
+            try self.init(.text(
                 container.decode(String.self, forKey: .text),
                 container.decodeIfPresent(Schema.RichText.Attributes.self, forKey: .attributes),
                 container.decodeIfPresent(Schema.Action.self, forKey: .action)
-            )
+            ))
         } else if container.contains(.tag) {
             var tag = try container.decode(String.self, forKey: .tag)
 
-            let converter: AdaptyUITagValueConverter?
+            let converter: (any AdaptyUITagValueConverterBuilder)?
 
             if container.exist(.converter) {
                 converter = try Schema.Converter.tagValueConverter(from: decoder)
@@ -61,19 +69,19 @@ extension Schema.RichText.Item: Decodable {
                 converter = nil
             }
 
-            self = try .tag(
+            try self.init(.tag(
                 tag,
                 container.decodeIfPresent(Schema.RichText.Attributes.self, forKey: .attributes),
-                converter,
+                nil,
                 container.decodeIfPresent(Schema.Action.self, forKey: .action)
-            )
+            ), converter: converter)
         } else if container.contains(.image) {
-            self = try .image(
+            try self.init(.image(
                 container.decode(Schema.AssetReference.self, forKey: .image),
                 container.decodeIfPresent(Schema.RichText.Attributes.self, forKey: .attributes)
-            )
+            ))
         } else {
-            self = .unknown
+            self.init(.unknown)
         }
     }
 }

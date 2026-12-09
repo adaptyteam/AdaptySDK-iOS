@@ -38,7 +38,7 @@ extension Schema {
             }
         }
 
-        static func tagValueConverter(from decoder: any Decoder) throws -> AdaptyUITagValueConverter? {
+        static func tagValueConverter(from decoder: any Decoder) throws -> (any AdaptyUITagValueConverterBuilder)? {
             let container = try decoder.container(keyedBy: CodingKeys.self)
 
             let name = try container.decode(String.self, forKey: .converter)

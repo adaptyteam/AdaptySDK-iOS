@@ -24,13 +24,6 @@ extension VC {
                 nil
             }
         }
-
-        func withLocale(_ locale: Locale) -> Self {
-            .init(
-                converter: converter.withLocale(locale),
-                style: style
-            )
-        }
     }
 }
 

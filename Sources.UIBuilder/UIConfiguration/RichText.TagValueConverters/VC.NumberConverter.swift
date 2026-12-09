@@ -12,10 +12,6 @@ extension VC {
         case printf(String, decimalSeparator: String?)
         case formatter(NumberFormatter)
 
-        static func printf(_ format: String) -> Self {
-            .printf(format, decimalSeparator: Locale.current.decimalSeparator)
-        }
-
         func toString(_ value: Any) -> String? {
             switch self {
             case let .formatter(formatter):
@@ -41,18 +37,6 @@ extension VC {
                 default:
                     nil
                 }
-            }
-        }
-
-        func withLocale(_ newLocale: Locale) -> Self {
-            switch self {
-            case let .printf(format, separator):
-                guard separator != newLocale.decimalSeparator else { return self }
-                return .printf(format, decimalSeparator: newLocale.decimalSeparator)
-            case let .formatter(formatter):
-                guard let formatter = formatter.copy() as? NumberFormatter else { return self }
-                formatter.locale = newLocale
-                return .formatter(formatter)
             }
         }
     }

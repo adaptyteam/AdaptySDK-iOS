@@ -40,8 +40,8 @@ extension Schema {
 
             strings = localization?.strings?.mapValues {
                 VC.RichText(
-                    items: $0.value.itemsWithLocale(locale),
-                    fallback: $0.fallback?.itemsWithLocale(locale)
+                    items: $0.value.itemsWithApplyLocale(locale),
+                    fallback: $0.fallback?.itemsWithApplyLocale(locale)
                 )
             } ?? [:]
         }

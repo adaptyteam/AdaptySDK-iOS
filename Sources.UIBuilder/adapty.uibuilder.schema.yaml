@@ -2684,8 +2684,9 @@ Converters:
 
     NumberPattern:
         type: string
-        description: Unicode LDML (UTS #35) number pattern, wins over `format`; the currency sign `¤` is not allowed
+        description: Unicode LDML (UTS #35) number pattern, wins over `format`. The currency sign `¤` is not allowed. `;` always separates the negative subpattern (it cannot be a literal, even quoted), so at most one; the negative subpattern gives only the prefix and suffix of negative numbers
         minLength: 1
+        pattern: "^[^;]*(;[^;]*)?$"
         not: { pattern: "¤" }
         examples: ["#,##0.##", "#,##0.00;(#,##0.00)", "0.0%", "00"]
 
@@ -2767,15 +2768,21 @@ Converters:
         description: convert timeinterval to string with format
         type: object
         required: [converter]
+        dependentRequired:
+            rounding: [pattern]
         oneOf:
             - properties:
                     converter: { enum: [days,hours,minutes,seconds] }
                     format: { $ref: "#/Converters/IntegerFormat", default: "%01d"}
                     pattern: { $ref: "#/Converters/NumberPattern" }
+                    rounding: { $ref: "#/Converters/NumberRounding" }
             - properties:
                     converter: { enum: [deciseconds,centiseconds,milliseconds] }
                     pattern: { $ref: "#/Converters/NumberPattern" }
+                    rounding: { $ref: "#/Converters/NumberRounding" }
+              not: { required: [format] }
             - properties:
                     converter: { enum: [total_days, total_hours, total_minutes, total_seconds, total_milliseconds] }
                     format: { $ref: "#/Converters/IntegerFormat", default: "%d"}
                     pattern: { $ref: "#/Converters/NumberPattern" }
+                    rounding: { $ref: "#/Converters/NumberRounding" }

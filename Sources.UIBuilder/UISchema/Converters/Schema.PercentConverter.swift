@@ -8,7 +8,15 @@
 import Foundation
 
 extension Schema {
-    typealias PercentConverter = VC.PercentConverter
+    struct PercentConverter {
+        let converter: Schema.NumberConverter
+    }
+}
+
+extension Schema.PercentConverter: AdaptyUITagValueConverterBuilder {
+    func applyLocale(_ locale: Locale) -> VC.PercentConverter {
+        VC.PercentConverter(converter: converter.applyLocale(locale))
+    }
 }
 
 extension Schema.PercentConverter: Decodable {

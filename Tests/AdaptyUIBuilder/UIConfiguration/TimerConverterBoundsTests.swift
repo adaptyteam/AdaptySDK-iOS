@@ -23,7 +23,7 @@ struct TimerConverterBoundsTests {
     ])
     func clamped(value: Double, expected: String) throws {
         let converter = try decode(#"{"converter":"total_milliseconds"}"#)
-        #expect(converter.toString(NSNumber(value: value)) == expected)
+        #expect(converter.applyLocale(Locale(identifier: "en_US")).toString(NSNumber(value: value)) == expected)
     }
 
     @Test("Every timer converter survives infinity", arguments: [
@@ -42,7 +42,7 @@ struct TimerConverterBoundsTests {
     ])
     func infinity(name: String) throws {
         let converter = try decode(#"{"converter":"\#(name)"}"#)
-        #expect(converter.toString(NSNumber(value: Double.infinity)) != nil)
+        #expect(converter.applyLocale(Locale(identifier: "en_US")).toString(NSNumber(value: Double.infinity)) != nil)
     }
 }
 
@@ -50,13 +50,13 @@ struct TimerConverterBoundsTests {
 @Suite("Tag value converter decoding")
 struct TagValueConverterDecodingTests {
     private struct Probe: Decodable {
-        let converter: (any AdaptyUITagValueConverter)?
+        let converter: (any AdaptyUITagValueConverterBuilder)?
         init(from decoder: any Decoder) throws {
             converter = try Schema.Converter.tagValueConverter(from: decoder)
         }
     }
 
-    private func decode(_ json: String) throws -> (any AdaptyUITagValueConverter)? {
+    private func decode(_ json: String) throws -> (any AdaptyUITagValueConverterBuilder)? {
         try JSONDecoder().decode(Probe.self, from: Data(json.utf8)).converter
     }
 
@@ -82,6 +82,7 @@ struct TagValueConverterDecodingTests {
         #"{"converter":"seconds","format":"%.2f"}"#,
         #"{"converter":"seconds","pattern":""}"#,
         #"{"converter":"centiseconds","pattern":"¤0"}"#,
+        #"{"converter":"total_seconds","pattern":"0","rounding":"unnecessary"}"#,
     ])
     func brokenTimer(json: String) {
         #expect(throws: DecodingError.self) { try decode(json) }
