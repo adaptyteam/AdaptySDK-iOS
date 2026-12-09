@@ -455,8 +455,10 @@ extension VC.RichText {
                         showsDebugPlaceholders: showsDebugPlaceholders
                     )
                 {
+                    Log.ui.debug("#\(stateViewModel.logId)# text rendered from its fallback")
                     result = fallbackText
                 } else {
+                    Log.ui.debug("#\(stateViewModel.logId)# text rendered empty: \(fallback == nil ? "no fallback" : "fallback unresolved too")")
                     result = Text("")
                 }
             }
