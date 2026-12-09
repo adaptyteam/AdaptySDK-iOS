@@ -18,7 +18,7 @@ extension Schema {
         let footerPane: Pane?
         let layoutBehaviour: LayoutBehaviour
         let footerMaxHeight: Unit
-        let contentScrollValue: Variable?
+        let mainScrollValue: Variable?
         let footerScrollValue: Variable?
     }
 }
@@ -101,7 +101,7 @@ extension Schema.ConfigurationBuilder {
             footerPane: footerPane,
             layoutBehaviour: from.layoutBehaviour,
             footerMaxHeight: from.footerMaxHeight,
-            contentScrollValue: from.contentScrollValue,
+            mainScrollValue: from.mainScrollValue,
             footerScrollValue: from.footerScrollValue
         )
     }
@@ -116,7 +116,7 @@ extension Schema.Screen: DecodableWithConfiguration {
         case background
         case overlay
 
-        case contentScrollValue = "content_scroll_value"
+        case mainScrollValue = "main_scroll_value"
         case footerScrollValue = "footer_scroll_value"
     }
 
@@ -149,7 +149,7 @@ extension Schema.Screen: DecodableWithConfiguration {
             footerPane: footerPane,
             layoutBehaviour: container.decode(LayoutBehaviour.self, forKey: .layoutBehaviour),
             footerMaxHeight: container.decodeIfPresent(Schema.Unit.self, forKey: .footerMaxHeight) ?? Self.defaultFooterMaxHeight,
-            contentScrollValue: container.decodeIfPresent(Schema.Variable.self, forKey: .contentScrollValue),
+            mainScrollValue: container.decodeIfPresent(Schema.Variable.self, forKey: .mainScrollValue),
             footerScrollValue: container.decodeIfPresent(Schema.Variable.self, forKey: .footerScrollValue)
         )
     }

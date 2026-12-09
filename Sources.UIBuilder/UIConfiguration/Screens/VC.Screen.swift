@@ -19,7 +19,7 @@ extension VC {
         let footerPane: Pane?
         let layoutBehaviour: LayoutBehaviour 
         let footerMaxHeight: VC.Unit
-        let contentScrollValue: Variable?
+        let mainScrollValue: Variable?
         let footerScrollValue: Variable?
     }
 }
@@ -34,4 +34,8 @@ extension VC.Screen {
     }
     @available(*, deprecated, renamed: "footerPane")
     var  footer: VC.ElementIndex? { nil }
+
+    @available(*, deprecated, renamed: "mainScrollValue")
+    var contentScrollValue: VC.Variable? { mainScrollValue}
+
 }

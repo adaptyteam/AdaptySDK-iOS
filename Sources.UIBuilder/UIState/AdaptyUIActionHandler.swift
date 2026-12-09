@@ -43,7 +43,7 @@ extension VS {
 
 extension VS {
     enum ScrollKind: String, Sendable {
-        case content
+        case main
         case footer
     }
 

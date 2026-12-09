@@ -82,7 +82,7 @@ struct AdaptyUIHeroContainerView: View {
                         .declaringProposal(.vertical, unspecified: true)
                         .scrollToFocusedField(using: scrollProxy, stateViewModel: stateViewModel)
                         .onChange(of: stateViewModel.scrollCommand) { command in
-                            guard let command, command.instanceId == screenInstance.id, command.kind == .content else { return }
+                            guard let command, command.instanceId == screenInstance.id, command.kind == .main else { return }
                             withAnimation {
                                 scrollProxy.scrollTo(
                                     command.value == .start ? ScrollAnchor.contentTop : ScrollAnchor.contentBottom,
