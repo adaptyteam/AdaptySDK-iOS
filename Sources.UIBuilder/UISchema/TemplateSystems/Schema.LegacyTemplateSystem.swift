@@ -58,7 +58,7 @@ private extension Schema.Navigator {
 
 private extension Schema.Screen {
     var legacyReferencedElements: [(String, Schema.Element)] {
-        [content, footer].compactMap(\.self).flatMap(\.legacyReferencedElements)
+        [mainPane?.content.content, footerPane?.content.content].compactMap(\.self).flatMap(\.legacyReferencedElements)
     }
 }
 

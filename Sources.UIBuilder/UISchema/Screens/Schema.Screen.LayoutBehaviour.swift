@@ -1,6 +1,6 @@
 //
 //  Schema.Screen.LayoutBehaviour.swift
-//  Adapty
+//  AdaptyUIBuilder
 //
 //  Created by Aleksei Valiano on 18.02.2026.
 //
@@ -11,28 +11,22 @@ extension Schema.Screen {
 
 extension Schema.Screen.LayoutBehaviour: RawRepresentable {
     private enum Key {
-        static let `default` = "default"
-        static let flat = "flat"
-        static let transparent = "transparent"
-        static let hero = "hero"
+        static let splitPanes = "split_panes"
+        static let overlaidPanes = "overlaid_panes"
     }
 
     init?(rawValue value: String) {
         switch value {
-        case Key.default: self = .default
-        case Key.flat: self = .flat
-        case Key.transparent: self = .transparent
-        case Key.hero: self = .hero
+        case Key.splitPanes: self = .splitPanes
+        case Key.overlaidPanes: self = .overlaidPanes
         default: return nil
         }
     }
 
     var rawValue: String {
         switch self {
-        case .default: Key.default
-        case .flat: Key.flat
-        case .transparent: Key.transparent
-        case .hero: Key.hero
+        case .splitPanes: Key.splitPanes
+        case .overlaidPanes: Key.overlaidPanes
         }
     }
 }

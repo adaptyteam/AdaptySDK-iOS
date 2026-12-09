@@ -10,29 +10,32 @@ import Foundation
 extension Schema {
     struct Screen: Sendable {
         let id: String
-        let layoutBehaviour: LayoutBehaviour
-        let cover: Box?
-        let content: Element
-        let footer: Element?
         let background: [AlignedElement]?
         let overlay: [AlignedElement]?
         let screenActions: ScreenActions
 
+        let mainPane: Pane?
+        let footerPane: Pane?
+        let layoutBehaviour: LayoutBehaviour
+        let footerMaxHeight: Unit
         let contentScrollValue: Variable?
         let footerScrollValue: Variable?
     }
+}
+
+extension Schema.Screen {
+    static let defaultFooterMaxHeight = Schema.Unit.screen(1)
 }
 
 extension Schema.ConfigurationBuilder {
     @inlinable
     func convertScreen(_ from: Schema.Screen) throws(Schema.Error) -> VC.Screen {
         var taskStack: TasksStack = []
-        if let boxContent = from.cover?.content {
-            taskStack.append(.planElement(boxContent))
+        if let pane = from.mainPane {
+            planPane(pane, &taskStack)
         }
-        taskStack.append(.planElement(from.content))
-        if let footer = from.footer {
-            taskStack.append(.planElement(footer))
+        if let pane = from.footerPane {
+            planPane(pane, &taskStack)
         }
 
         if let array = from.background {
@@ -56,12 +59,15 @@ extension Schema.ConfigurationBuilder {
     ) throws(Schema.Error) -> VC.Screen {
         var elementIndices = result.elementIndices
 
-        var cover: VC.Box?
-        if let box = from.cover {
-            cover = try buildBox(box, &elementIndices)
+        var mainPane: VC.Screen.Pane?
+        if let pane = from.mainPane {
+            mainPane = try buildPane(pane, &elementIndices)
         }
-        let content = try elementIndices.pop()
-        let footer = try elementIndices.pop(from.footer != nil)
+
+        var footerPane: VC.Screen.Pane?
+        if let pane = from.footerPane {
+            footerPane = try buildPane(pane, &elementIndices)
+        }
 
         var background: [VC.AlignedElement]?
         if let from = from.background, from.isNotEmpty {
@@ -88,13 +94,13 @@ extension Schema.ConfigurationBuilder {
         return .init(
             id: from.id,
             poolElements: result.poolElements,
-            layoutBehaviour: from.layoutBehaviour,
-            cover: cover,
-            content: content,
-            footer: footer,
             background: background,
             overlay: overlay,
             screenActions: from.screenActions,
+            mainPane: mainPane,
+            footerPane: footerPane,
+            layoutBehaviour: from.layoutBehaviour,
+            footerMaxHeight: from.footerMaxHeight,
             contentScrollValue: from.contentScrollValue,
             footerScrollValue: from.footerScrollValue
         )
@@ -104,9 +110,9 @@ extension Schema.ConfigurationBuilder {
 extension Schema.Screen: DecodableWithConfiguration {
     enum CodingKeys: String, CodingKey {
         case layoutBehaviour = "layout_behaviour"
-        case cover
-        case content
-        case footer
+        case mainPane = "main"
+        case footerPane = "footer"
+        case footerMaxHeight = "footer_max_height"
         case background
         case overlay
 
@@ -117,13 +123,6 @@ extension Schema.Screen: DecodableWithConfiguration {
     init(from decoder: any Decoder, configuration: Schema.InternalDecodingConfiguration) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
-        let layoutBehaviour =
-            if let value = configuration.screenLayoutBehaviourFromLegacy {
-                value
-            } else {
-                try container.decodeIfPresent(LayoutBehaviour.self, forKey: .layoutBehaviour) ?? .default
-            }
-
         let screenId =
             if let value = configuration.insideScreenId {
                 value
@@ -131,37 +130,25 @@ extension Schema.Screen: DecodableWithConfiguration {
                 throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown screen id"))
             }
 
-        let background: [Schema.AlignedElement]? =
-            if configuration.isLegacy {
-                nil
-            } else {
-                try container.decodeIfExist([Schema.AlignedElement].self, forKey: .background, configuration: configuration)
-            }
+        let mainPane = try container.decodeIfExist(Pane.self, forKey: .mainPane, configuration: configuration)
+        let footerPane = try container.decodeIfExist(Pane.self, forKey: .footerPane, configuration: configuration)
 
-        let overlay: [Schema.AlignedElement]? =
-            if configuration.isLegacy {
-                if let one = try container.decodeIfExist(Schema.Element.self, forKey: .overlay, configuration: configuration) {
-                    [Schema.AlignedElement(
-                        horizontalAlignment: Schema.AlignedElement.default.horizontalAlignment,
-                        verticalAlignment: Schema.AlignedElement.default.verticalAlignment,
-                        content: one
-                    )]
-                } else {
-                    nil
-                }
-            } else {
-                try container.decodeIfExist([Schema.AlignedElement].self, forKey: .overlay, configuration: configuration)
-            }
+        guard mainPane != nil || footerPane != nil else {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: decoder.codingPath,
+                debugDescription: "Screen must define at least one of `main` or `footer`"
+            ))
+        }
 
         try self.init(
             id: screenId,
-            layoutBehaviour: layoutBehaviour,
-            cover: layoutBehaviour == .hero ? container.decodeIfExist(Schema.Box.self, forKey: .cover, configuration: configuration) : nil,
-            content: container.decode(Schema.Element.self, forKey: .content, configuration: configuration),
-            footer: layoutBehaviour != .default ? container.decodeIfExist(Schema.Element.self, forKey: .footer, configuration: configuration) : nil,
-            background: background,
-            overlay: overlay,
+            background: container.decodeIfExist([Schema.AlignedElement].self, forKey: .background, configuration: configuration),
+            overlay: container.decodeIfExist([Schema.AlignedElement].self, forKey: .overlay, configuration: configuration),
             screenActions: Schema.ScreenActions(from: decoder),
+            mainPane: mainPane,
+            footerPane: footerPane,
+            layoutBehaviour: container.decode(LayoutBehaviour.self, forKey: .layoutBehaviour),
+            footerMaxHeight: container.decodeIfPresent(Schema.Unit.self, forKey: .footerMaxHeight) ?? Self.defaultFooterMaxHeight,
             contentScrollValue: container.decodeIfPresent(Schema.Variable.self, forKey: .contentScrollValue),
             footerScrollValue: container.decodeIfPresent(Schema.Variable.self, forKey: .footerScrollValue)
         )

@@ -11,14 +11,27 @@ extension VC {
     struct Screen: Sendable {
         let id: String
         let poolElements: [VC.Element]
-        let layoutBehaviour: LayoutBehaviour
-        let cover: Box?
-        let content: ElementIndex
-        let footer: ElementIndex?
         let background: [AlignedElement]?
         let overlay: [AlignedElement]?
         let screenActions: ScreenActions
+
+        let mainPane: Pane?
+        let footerPane: Pane?
+        let layoutBehaviour: LayoutBehaviour 
+        let footerMaxHeight: VC.Unit
         let contentScrollValue: Variable?
         let footerScrollValue: Variable?
     }
+}
+
+extension VC.Screen {
+
+    @available(*, deprecated, renamed: "coverPane")
+    var cover: VC.Box? { nil }
+    @available(*, deprecated, renamed: "contentPane")
+    var content: VC.ElementIndex {
+        mainPane?.content.content ?? footerPane?.content.content ?? 0
+    }
+    @available(*, deprecated, renamed: "footerPane")
+    var  footer: VC.ElementIndex? { nil }
 }
