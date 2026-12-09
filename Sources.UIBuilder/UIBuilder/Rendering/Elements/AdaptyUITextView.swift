@@ -180,7 +180,7 @@ func richTextTagReplacement(
             stateViewModel.getTagValue(
                 variable,
                 converter: converter,
-                defaultValue: showsDebugPlaceholders ? "<var:\(variable.path.joined(separator: "."))}>" : "",
+                defaultValue: showsDebugPlaceholders ? "<var:\(variable.path.joined(separator: "."))>" : "",
                 screen: screen
             )
         }
