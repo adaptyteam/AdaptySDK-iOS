@@ -20,7 +20,7 @@ extension AdaptyUI {
         }
         lastProfile = profile
         let virtualCurrencies = profile.virtualCurrencies.mapValues { Int(clamping: $0.available) }
-        Log.ui.debug("profile \(profile.profileId) passed to flows, virtual currencies: \(virtualCurrencies)")
+        Log.ui.verbose("profile \(profile.profileId) passed to flows, virtual currencies: \(virtualCurrencies.sortedLogDescription)")
         AdaptyUIBuilder.profileDidChange(virtualCurrencies: virtualCurrencies)
     }
 }

@@ -28,13 +28,20 @@ package final class AdaptyUIProfileState: ObservableObject, @unchecked Sendable 
     @MainActor
     func update(virtualCurrencies: [String: Int]?) {
         if virtualCurrencies != self.virtualCurrencies {
-            Log.ui.debug("virtual currencies updated: \(virtualCurrencies.map { "\($0)" } ?? "unknown")")
+            Log.ui.verbose("virtual currencies updated: \(virtualCurrencies?.sortedLogDescription ?? "unknown")")
             objectWillChange.send()
             lock.withLock { _virtualCurrencies = virtualCurrencies }
         } else {
             Log.ui.verbose("virtual currencies unchanged")
         }
         profileDidChange.send()
+    }
+}
+
+package extension Dictionary where Key == String {
+    /// `[A: 1, B: 2]` with keys sorted, so logs of two runs diff cleanly.
+    var sortedLogDescription: String {
+        "[" + sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") + "]"
     }
 }
 
