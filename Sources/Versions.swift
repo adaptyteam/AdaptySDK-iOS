@@ -9,7 +9,7 @@ import AdaptyUIBuilder
 import Foundation
 
 extension Adapty {
-    public nonisolated static let SDKVersion = "4.7.0-SNAPSHOT"
+    public nonisolated static let SDKVersion = "4.9.0-SNAPSHOT"
     nonisolated static let fallbackFormatVersion = 12
     nonisolated static let adaptyAttributionVersion = 1
 
