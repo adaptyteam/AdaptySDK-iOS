@@ -53,6 +53,7 @@ public extension AdaptyUI {
 
         private var appeared = false
         private var legacyAutoNotified = Set<String>()
+        private let profileUpdatesTask: Task<Void, Never>
 
         package init(
             logId: String,
@@ -125,8 +126,15 @@ public extension AdaptyUI {
                 logId: logId,
                 actionHandler: actionHandler,
                 viewConfiguration: viewConfiguration,
+                profile: Adapty.profileLatest?.asUIBuilderProfile(),
                 isInspectable: false
             )
+            profileUpdatesTask = Task { [weak stateHolder] in
+                for await profile in Adapty.profileUpdates {
+                    guard let stateHolder else { return }
+                    stateHolder.updateProfile(profile.asUIBuilderProfile())
+                }
+            }
             stateViewModel = AdaptyUIStateViewModel(
                 logId: logId,
                 logic: logic,
@@ -166,6 +174,10 @@ public extension AdaptyUI {
             }
 
             productsViewModel.loadProductsIfNeeded()
+        }
+
+        deinit {
+            profileUpdatesTask.cancel()
         }
 
         func reportOnAppear() {

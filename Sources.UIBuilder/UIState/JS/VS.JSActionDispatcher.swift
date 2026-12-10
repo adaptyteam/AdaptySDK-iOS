@@ -16,13 +16,16 @@ extension VS {
     final class JSActionDispatcher: NSObject {
         private weak var handler: AdaptyUIActionHandler?
         private let configuration: AdaptyUIConfiguration
+        let profileCache: ProfileCache
 
         init(
             _ handler: AdaptyUIActionHandler?,
-            _ configuration: AdaptyUIConfiguration
+            _ configuration: AdaptyUIConfiguration,
+            _ profileCache: ProfileCache
         ) {
             self.configuration = configuration
             self.handler = handler
+            self.profileCache = profileCache
         }
     }
 }

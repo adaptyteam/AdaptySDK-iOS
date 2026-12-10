@@ -29,3 +29,10 @@ enum Log {
     static let viewState = Category(name: "viewState")
     static let js = Category(name: "js")
 }
+
+extension Dictionary where Key == String {
+    /// `[A: 1, B: 2]` with keys sorted, so logs of two runs diff cleanly.
+    var sortedLogDescription: String {
+        "[" + sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ") + "]"
+    }
+}

@@ -13,7 +13,6 @@ package typealias VS = AdaptyUIState
 @MainActor
 package final class AdaptyUIState: ObservableObject {
     let configuration: AdaptyUIConfiguration
-
     private let jsState: VS.JSState
 
     private(set) var started: Bool = false
@@ -23,6 +22,7 @@ package final class AdaptyUIState: ObservableObject {
     init(
         name: String = "AdaptyJSState",
         configuration: AdaptyUIConfiguration,
+        profileCache: ProfileCache,
         actionHandler: AdaptyUIActionHandler? = nil,
         isInspectable: Bool = false
     ) {
@@ -31,6 +31,7 @@ package final class AdaptyUIState: ObservableObject {
         jsState = .init(
             name: name,
             configuration: configuration,
+            profileCache: profileCache,
             actionHandler: actionHandler,
             isInspectable: isInspectable
         )
@@ -38,17 +39,6 @@ package final class AdaptyUIState: ObservableObject {
         jsState.objectWillChange
             .sink { [weak self] _ in
                 self?.objectWillChange.send()
-            }
-            .store(in: &cancellables)
-
-        AdaptyUIProfileState.shared.profileDidChange
-            .sink { [weak self] _ in
-                guard let self else { return }
-                // Redraw every element of the flow: virtual currency tags are read on render,
-                // and a flow without `handleSDKEvent` gets no redraw from the event below.
-                objectWillChange.send()
-                guard started else { return }
-                sendSDKEvent(.profileDidChange(id: Log.stamp))
             }
             .store(in: &cancellables)
     }
@@ -66,6 +56,7 @@ package final class AdaptyUIState: ObservableObject {
     }
 
     func sendSDKEvent(_ event: VS.SDKEvent) {
+        guard started else { return }
         jsState.sendSDKEvent(event)
     }
 

@@ -18,6 +18,7 @@ extension VS {
         init(
             name: String,
             configuration: AdaptyUIConfiguration,
+            profileCache: ProfileCache,
             actionHandler: AdaptyUIActionHandler?,
             isInspectable: Bool
         ) {
@@ -30,7 +31,8 @@ extension VS {
 
             actionDispatcher = JSActionDispatcher(
                 actionHandler,
-                configuration
+                configuration,
+                profileCache
             )
 
             context.exceptionHandler = actionDispatcher.jsExceptionHandler

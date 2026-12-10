@@ -206,6 +206,12 @@ package final class AdaptyUIStateViewModel: ObservableObject {
         alertDialog = AlertDialogState(params: params)
     }
 
+    package func updateProfile(virtualCurrencies: [String: UInt]) {
+        stateHolder.updateProfile(.init(
+            virtualCurrencies: virtualCurrencies
+        ))
+    }
+
     /// Sends a message from the app itself to the flow, outside any element.
     ///
     /// The script receives it as an SDK event named `applicationMsg`, without a screen

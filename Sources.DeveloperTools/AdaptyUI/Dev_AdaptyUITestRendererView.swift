@@ -93,6 +93,7 @@ public extension AdaptyUI {
                 logId: logId,
                 actionHandler: actionHandler,
                 viewConfiguration: viewConfiguration,
+                profile: nil,
                 isInspectable: true
             )
             stateViewModel = AdaptyUIStateViewModel(
@@ -135,6 +136,12 @@ public extension AdaptyUI {
         /// a devtool can exercise the same channel a host app uses.
         public func sendAppMessage(_ arguments: [String: any Sendable]) {
             stateViewModel.sendAppMessage(arguments)
+        }
+
+        public func dev_setVirtualCurrencies(_ virtualCurrencies: [String: UInt]) {
+            stateViewModel.updateProfile(
+                virtualCurrencies: virtualCurrencies
+            )
         }
     }
 }

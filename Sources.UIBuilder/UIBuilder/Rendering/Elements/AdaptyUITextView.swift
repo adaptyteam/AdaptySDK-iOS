@@ -145,9 +145,8 @@ func richTextTagReplacement(
     // Virtual currency tags are resolved by the SDK alone: the app's tag resolver is not
     // asked, and a missing balance goes straight to the string's fallback.
     if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
-        let balances = AdaptyUIProfileState.shared.virtualCurrencies
-        let value: Int? = switch virtualCurrencyTag.field {
-        case .available: balances?[virtualCurrencyTag.currency]
+        let value: UInt? = switch virtualCurrencyTag.field {
+        case .available: stateViewModel.stateHolder.profileCache.virtualCurrencieAvailable(for: virtualCurrencyTag.currency)
         case nil: nil
         }
         if let value {
@@ -155,8 +154,6 @@ func richTextTagReplacement(
         }
         let reason = if virtualCurrencyTag.field == nil {
             "unknown field"
-        } else if balances == nil {
-            "virtual currencies unknown"
         } else {
             "no such virtual currency"
         }

@@ -131,6 +131,7 @@ public extension AdaptyUIBuilder {
                 logId: logId,
                 actionHandler: actionHandler,
                 viewConfiguration: viewConfiguration,
+                profile: nil,
                 isInspectable: false
             )
             stateViewModel = AdaptyUIStateViewModel(

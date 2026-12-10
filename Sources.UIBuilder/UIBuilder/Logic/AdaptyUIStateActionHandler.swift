@@ -14,6 +14,8 @@ import SwiftUI
 @MainActor
 package final class AdaptyUIStateHolder: ObservableObject {
     private(set) var current: AdaptyUIState
+    let profileCache: AdaptyUIState.ProfileCache
+
     private let logId: String
     private let actionHandler: AdaptyUIStateActionHandler
     private let isInspectable: Bool
@@ -24,14 +26,17 @@ package final class AdaptyUIStateHolder: ObservableObject {
         logId: String,
         actionHandler: AdaptyUIStateActionHandler,
         viewConfiguration: VC,
+        profile: VC.ProfileVariables?,
         isInspectable: Bool
     ) {
         self.logId = logId
         self.actionHandler = actionHandler
         self.isInspectable = isInspectable
+        self.profileCache = .init(profile)
         self.current = AdaptyUIState(
             name: "AdaptyJSState_[\(logId)]",
             configuration: viewConfiguration,
+            profileCache: profileCache,
             actionHandler: actionHandler,
             isInspectable: isInspectable
         )
@@ -52,6 +57,20 @@ package final class AdaptyUIStateHolder: ObservableObject {
         current.startOnce()
     }
 
+    /// Caches the new profile variables; on a change redraws
+    /// the flow and sends `profileDidChange` to its script.
+    package func updateProfile(_ profile: VC.ProfileVariables) {
+        guard profileCache.update(profile) else {
+            Log.ui.verbose("#\(logId)# profile unchanged")
+            return
+        }
+        Log.ui.verbose("#\(logId)# profile updated, virtual currencies: \(profile.virtualCurrencies.sortedLogDescription)")
+        current.sendSDKEvent(.profileDidChange(id: Log.stamp))
+        // Redraw every element of the flow: virtual currency tags are read on render,
+        // and a flow without `handleSDKEvent` gets no redraw from the event above.
+        objectWillChange.send()
+    }
+
     package func setProducts(_ products: [VC.FlowConstants.ProductConstants]) {
         lastProducts = products
         current.setProductsConstants(eveentId: logId + ".set", products)
@@ -64,6 +83,7 @@ package final class AdaptyUIStateHolder: ObservableObject {
         current = AdaptyUIState(
             name: "AdaptyJSState_[\(logId)]",
             configuration: current.configuration,
+            profileCache: profileCache,
             actionHandler: actionHandler,
             isInspectable: isInspectable
         )

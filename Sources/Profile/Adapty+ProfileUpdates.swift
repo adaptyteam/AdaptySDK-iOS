@@ -17,26 +17,35 @@ public extension Adapty {
     nonisolated static var profileUpdates: AsyncStream<AdaptyProfile> {
         ProfileUpdates.shared.subscribe()
     }
+
+    /// The latest profile sent to `profileUpdates`, `nil` until the first one.
+    package nonisolated static var profileLatest: AdaptyProfile? {
+        ProfileUpdates.shared.latest
+    }
 }
 
 final class ProfileUpdates: @unchecked Sendable {
     static let shared = ProfileUpdates()
 
     private let lock = NSLock()
-    private var latest: AdaptyProfile?
-    private var continuations: [UUID: AsyncStream<AdaptyProfile>.Continuation] = [:]
+    private var _latest: AdaptyProfile?
+    private var _continuations: [UUID: AsyncStream<AdaptyProfile>.Continuation] = [:]
+
+    var latest: AdaptyProfile? {
+        lock.withLock { _latest }
+    }
 
     func subscribe() -> AsyncStream<AdaptyProfile> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let id = UUID()
             continuation.onTermination = { [weak self] _ in
                 guard let self else { return }
-                lock.withLock { _ = continuations.removeValue(forKey: id) }
+                lock.withLock { _ = _continuations.removeValue(forKey: id) }
             }
             // yield under the lock so a concurrent send cannot be overtaken by the older `latest`
             lock.withLock {
-                continuations[id] = continuation
-                if let latest { continuation.yield(latest) }
+                _continuations[id] = continuation
+                if let _latest { continuation.yield(_latest) }
             }
         }
     }
@@ -45,8 +54,8 @@ final class ProfileUpdates: @unchecked Sendable {
     func send(_ profile: AdaptyProfile) {
         Adapty.callDelegate { $0.didLoadLatestProfile(profile) }
         lock.withLock {
-            latest = profile
-            for continuation in continuations.values {
+            _latest = profile
+            for continuation in _continuations.values {
                 continuation.yield(profile)
             }
         }

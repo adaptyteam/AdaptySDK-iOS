@@ -29,8 +29,8 @@ fileprivate let logging = Log.js
     func showRequestPermission(_ params: JSValue)
     func sendEvents(_ params: JSValue)
     func sendAnalyticsEvent(_ params: JSValue)
-    func getVirtualCurrencyBalance(_ params: JSValue) -> [String: Int]?
-    func getVirtualCurrencyBalances() -> [String: [String: Int]]
+    func getVirtualCurrencyBalance(_ params: JSValue) -> [String: UInt]?
+    func getVirtualCurrencyBalances() -> [String: [String: UInt]]
 }
 
 extension VS.JSActionDispatcher: JSActionBridge {
@@ -145,26 +145,21 @@ extension VS.JSActionDispatcher: JSActionBridge {
         sendAnalyticsEvent(params.isObject ? (params.toDictionary() as? [String: any Sendable]) : nil)
     }
 
-    func getVirtualCurrencyBalance(_ params: JSValue) -> [String: Int]? {
+    func getVirtualCurrencyBalance(_ params: JSValue) -> [String: UInt]? {
         guard params.isObject else {
             logging.error(#"SDK.getVirtualCurrencyBalance: parameter must be object"#)
             return nil
         }
 
-        let params = params.toDictionary()
-
-        guard let currency = params?["currency"] as? String else {
+        guard let value = params.forProperty("currency"), value.isString, let currency = value.toString() else {
             logging.error(#"SDK.getVirtualCurrencyBalance: required parameter "currency" is missing"#)
             return nil
         }
 
-        let available = AdaptyUIProfileState.shared.virtualCurrencies?[currency]
-
-        return available.map { ["available": $0] }
+        return profileCache.virtualCurrencies?[currency].map { ["available": $0] }
     }
 
-    func getVirtualCurrencyBalances() -> [String: [String: Int]] {
-        let available = AdaptyUIProfileState.shared.virtualCurrencies ?? [:]
-        return available.mapValues { ["available": $0] }
+    func getVirtualCurrencyBalances() -> [String: [String: UInt]] {
+        (profileCache.virtualCurrencies ?? [:]).mapValues { ["available": $0] }
     }
 }
