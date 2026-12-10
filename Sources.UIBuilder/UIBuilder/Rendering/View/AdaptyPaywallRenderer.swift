@@ -138,7 +138,7 @@ struct AdaptyUIFlowRendererView: View {
             showsDebugPlaceholders: showsDebugPlaceholders
         ) { return text }
 
-        Log.viewState.error("string_id \(stringId) is not localized or does not resolve")
+        Log.ui.error("string_id \(stringId) is not localized or does not resolve")
         return value.text
     }
 }

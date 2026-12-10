@@ -24,9 +24,3 @@ extension AdaptyUI {
         AdaptyUIBuilder.profileDidChange(virtualCurrencies: virtualCurrencies)
     }
 }
-
-extension AdaptyUIProfileState: AdaptyInternalDelegate {
-    package func didLoadLatestProfile(_ profile: AdaptyProfile) {
-        AdaptyUI.didLoadProfile(profile)
-    }
-}

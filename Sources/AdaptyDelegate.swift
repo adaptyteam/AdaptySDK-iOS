@@ -48,21 +48,3 @@ extension Adapty {
         return true
     }
 }
-
-/// Profile updates for Adapty modules (AdaptyUI), independent of the app's `Adapty.delegate`.
-@MainActor
-package protocol AdaptyInternalDelegate: AnyObject {
-    func didLoadLatestProfile(_ profile: AdaptyProfile)
-}
-
-extension Adapty {
-    @MainActor
-    package static var internalDelegate: AdaptyInternalDelegate?
-
-    static func callInternalDelegate(_ call: @MainActor @Sendable @escaping (AdaptyInternalDelegate) -> Void) {
-        Task { @MainActor in
-            guard let delegate = Adapty.internalDelegate else { return }
-            call(delegate)
-        }
-    }
-}

@@ -8,7 +8,7 @@
 import Foundation
 import JavaScriptCore
 
-private let log = Log.viewState
+fileprivate let log = Log.viewState
 
 extension VS {
     final class JSState: ObservableObject {

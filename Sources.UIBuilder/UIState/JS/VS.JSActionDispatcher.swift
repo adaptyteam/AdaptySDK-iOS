@@ -10,6 +10,8 @@ import CoreFoundation
 import Foundation
 import JavaScriptCore
 
+fileprivate let logging = Log.js
+
 extension VS {
     final class JSActionDispatcher: NSObject {
         private weak var handler: AdaptyUIActionHandler?
@@ -34,7 +36,7 @@ extension VS.JSActionDispatcher {
                 "JScript exception in context: \(String(describing: context))"
             }
 
-        Log.js.warn(eceptionString)
+        logging.warn(eceptionString)
         handler?.jsException(eceptionString)
     }
 
@@ -56,13 +58,13 @@ extension VS.JSActionDispatcher {
             }
         }
 
-        Log.js.message(message, withLevel: level)
+        logging.message(message, withLevel: level)
     }
 
     @inlinable
     func openUrl(_ params: [AnyHashable: Any]?) {
         guard let params else {
-            Log.viewState.error(#"SDK.openUrl: corupted params"#)
+            logging.error(#"SDK.openUrl: corupted params"#)
             return
         }
 
@@ -70,7 +72,7 @@ extension VS.JSActionDispatcher {
 
         if let value = params["url"] {
             guard let url = (value as? String).flatMap(URL.init) else {
-                Log.viewState.error(#"SDK.openUrl: parameter "url" is not a valid URL"#)
+                logging.error(#"SDK.openUrl: parameter "url" is not a valid URL"#)
                 return
             }
             handler?.openUrl(url: url, openIn: openIn)
@@ -82,18 +84,18 @@ extension VS.JSActionDispatcher {
             return
         }
 
-        Log.viewState.error(#"SDK.openUrl: required parameter "url" or "stringId" is missing or not is URL"#)
+        logging.error(#"SDK.openUrl: required parameter "url" or "stringId" is missing or not is URL"#)
     }
 
     @inlinable
     func userCustomAction(_ params: [String: any Sendable]?) {
         guard let params else {
-            Log.viewState.error(#"SDK.userCustomAction: corupted params"#)
+            logging.error(#"SDK.userCustomAction: corupted params"#)
             return
         }
 
         guard let userCustomId = params["userCustomId"] as? String else {
-            Log.viewState.error(#"SDK.userCustomAction: required parameter "userCustomId" is missing"#)
+            logging.error(#"SDK.userCustomAction: required parameter "userCustomId" is missing"#)
             return
         }
 
@@ -106,7 +108,7 @@ extension VS.JSActionDispatcher {
     @inlinable
     func purchaseProduct(_ params: [AnyHashable: Any]?, callback: VS.JSAction?) {
         guard let productId = params?["productId"] as? String else {
-            Log.viewState.error(#"SDK.purchaseProduct: required parameter "productId" is missing"#)
+            logging.error(#"SDK.purchaseProduct: required parameter "productId" is missing"#)
             return
         }
 
@@ -116,14 +118,14 @@ extension VS.JSActionDispatcher {
     @inlinable
     func webPurchaseProduct(_ params: [AnyHashable: Any]?, callback: VS.JSAction?) {
         guard let params else {
-            Log.viewState.error(#"SDK.webPurchaseProduct: corupted params"#)
+            logging.error(#"SDK.webPurchaseProduct: corupted params"#)
             return
         }
 
         let openIn = (params["openIn"] as? String).flatMap(VC.Action.WebOpenInParameter.init) ?? .browserOutApp
 
         guard let productId = params["productId"] as? String else {
-            Log.viewState.error(#"SDK.webPurchaseProduct: required parameter "productId" is missing"#)
+            logging.error(#"SDK.webPurchaseProduct: required parameter "productId" is missing"#)
             return
         }
 
@@ -141,7 +143,7 @@ extension VS.JSActionDispatcher {
     @inlinable
     func onSelectProduct(_ params: [AnyHashable: Any]?) {
         guard let productId = params?["productId"] as? String else {
-            Log.viewState.error(#"SDK.onSelectProduct: required parameter "productId" is missing"#)
+            logging.error(#"SDK.onSelectProduct: required parameter "productId" is missing"#)
             return
         }
 
@@ -151,7 +153,7 @@ extension VS.JSActionDispatcher {
     @inlinable
     func openScreen(_ params: [AnyHashable: Any]?) {
         guard let params else {
-            Log.viewState.error(#"SDK.openScreen: corupted params"#)
+            logging.error(#"SDK.openScreen: corupted params"#)
             return
         }
 
@@ -163,20 +165,20 @@ extension VS.JSActionDispatcher {
             }
 
         guard let screenType = params["type"] as? String else {
-            Log.viewState.error(#"SDK.openScreen: required parameter "type" is missing"#)
+            logging.error(#"SDK.openScreen: required parameter "type" is missing"#)
             return
         }
         guard let configuration = configuration.screens[screenType] else {
-            Log.viewState.error(#"SDK.openScreen: not found screen type: \#(screenType)"#)
+            logging.error(#"SDK.openScreen: not found screen type: \#(screenType)"#)
             return
         }
         guard let instanceId = params["instanceId"] as? String else {
-            Log.viewState.error(#"SDK.openScreen: required parameter "instanceId" is missing"#)
+            logging.error(#"SDK.openScreen: required parameter "instanceId" is missing"#)
             return
         }
 
         guard let transitionId = params["transitionId"] as? String else {
-            Log.viewState.error(#"SDK.openScreen: required parameter "transitionId" is missing"#)
+            logging.error(#"SDK.openScreen: required parameter "transitionId" is missing"#)
             return
         }
 
@@ -194,7 +196,7 @@ extension VS.JSActionDispatcher {
     @inlinable
     func closeScreen(_ params: [AnyHashable: Any]?) {
         guard let params else {
-            Log.viewState.error(#"SDK.closeScreen: corupted params"#)
+            logging.error(#"SDK.closeScreen: corupted params"#)
             return
         }
 
@@ -214,12 +216,12 @@ extension VS.JSActionDispatcher {
     @inlinable
     func setTimer(_ params: [AnyHashable: Any]?, callback: VS.JSAction?) {
         guard let params else {
-            Log.viewState.error(#"SDK.setTimer: corupted params"#)
+            logging.error(#"SDK.setTimer: corupted params"#)
             return
         }
 
         guard let timerId = params["id"] as? String else {
-            Log.viewState.error(#"SDK.setTimer: required parameter "timerId" is missing"#)
+            logging.error(#"SDK.setTimer: required parameter "timerId" is missing"#)
             return
         }
 
@@ -227,7 +229,7 @@ extension VS.JSActionDispatcher {
             guard let endAt = value as? NSNumber,
                   endAt.doubleValue.isFinite
             else {
-                Log.viewState.error(#"SDK.setTimer: parameter "endAt" must be a finite number"#)
+                logging.error(#"SDK.setTimer: parameter "endAt" must be a finite number"#)
                 return
             }
             handler?.setTimer(id: timerId, endAt: Date(timeIntervalSince1970: endAt.doubleValue / 1000), callback: callback)
@@ -237,7 +239,7 @@ extension VS.JSActionDispatcher {
         guard let duration = params["duration"] as? NSNumber,
               duration.doubleValue.isFinite
         else {
-            Log.viewState.error(#"SDK.setTimer: required parameter "duration" must be a finite number"#)
+            logging.error(#"SDK.setTimer: required parameter "duration" must be a finite number"#)
             return
         }
 
@@ -254,26 +256,26 @@ extension VS.JSActionDispatcher {
     @inlinable
     func moveScroll(_ params: [AnyHashable: Any]?) {
         guard let params else {
-            Log.viewState.error(#"SDK.moveScroll: corupted params"#)
+            logging.error(#"SDK.moveScroll: corupted params"#)
             return
         }
 
         guard let instanceId = params["instanceId"] as? String else {
-            Log.viewState.error(#"SDK.moveScroll: required parameter "instanceId" is missing"#)
+            logging.error(#"SDK.moveScroll: required parameter "instanceId" is missing"#)
             return
         }
 
         guard let v = params["kind"] as? String,
               let kind = VS.ScrollKind(rawValue: v)
         else {
-            Log.viewState.error(#"SDK.moveScroll: required parameter "kind" is missing or corupted"#)
+            logging.error(#"SDK.moveScroll: required parameter "kind" is missing or corupted"#)
             return
         }
 
         guard let v = params["value"] as? String,
               let value = VS.ScrollValue(rawValue: v)
         else {
-            Log.viewState.error(#"SDK.moveScroll: required parameter "value" is missing or corupted"#)
+            logging.error(#"SDK.moveScroll: required parameter "value" is missing or corupted"#)
             return
         }
 
@@ -291,7 +293,7 @@ extension VS.JSActionDispatcher {
     @inlinable
     func showAlertDialog(_ params: [AnyHashable: Any]?, callback: VS.JSAction?) {
         guard let params else {
-            Log.viewState.error(#"SDK.showAlertDialog: corupted params"#)
+            logging.error(#"SDK.showAlertDialog: corupted params"#)
             return
         }
 
@@ -304,7 +306,7 @@ extension VS.JSActionDispatcher {
     @inlinable
     func showRequestPermission(_ params: [AnyHashable: Any]?, callback: VS.JSAction?) {
         guard let params else {
-            Log.viewState.error(#"SDK.showRequestPermission: corupted params"#)
+            logging.error(#"SDK.showRequestPermission: corupted params"#)
             return
         }
 
@@ -317,14 +319,14 @@ extension VS.JSActionDispatcher {
     @inlinable
     func sendEvents(_ params: [AnyHashable: Any]?) {
         guard let params else {
-            Log.viewState.error(#"SDK.sendEvents: corupted params"#)
+            logging.error(#"SDK.sendEvents: corupted params"#)
             return
         }
 
         let instanceId = params["instanceId"] as? String
 
         guard let events = params["events"] as? [String], events.isNotEmpty else {
-            Log.viewState.error(#"SDK.sendEvents: required parameter "events" is missing or corupted"#)
+            logging.error(#"SDK.sendEvents: required parameter "events" is missing or corupted"#)
             return
         }
 
@@ -334,12 +336,12 @@ extension VS.JSActionDispatcher {
     @inlinable
     func sendAnalyticsEvent(_ params: [String: any Sendable]?) {
         guard let params else {
-            Log.viewState.error(#"SDK.sendAnalyticsEvent: corupted params"#)
+            logging.error(#"SDK.sendAnalyticsEvent: corupted params"#)
             return
         }
 
         guard let name = params[VS.AnalyticEvent.ParamsInternalKeys.name.rawValue] as? String else {
-            Log.viewState.error(#"SDK.sendAnalyticsEvent: required parameter "name" is missing or corupted"#)
+            logging.error(#"SDK.sendAnalyticsEvent: required parameter "name" is missing or corupted"#)
             return
         }
 
@@ -347,23 +349,5 @@ extension VS.JSActionDispatcher {
             name: name,
             params: params
         ))
-    }
-
-    @inlinable
-    func getVirtualCurrencyBalance(_ params: [AnyHashable: Any]?) -> [String: Int]? {
-        guard let currency = params?["currency"] as? String else {
-            Log.viewState.error(#"SDK.getVirtualCurrencyBalance: required parameter "currency" is missing"#)
-            return nil
-        }
-        let balance = AdaptyUIProfileState.shared.virtualCurrencies?[currency].map { ["available": $0] }
-        Log.viewState.debug("SDK.getVirtualCurrencyBalance(\(currency)) = \(balance.map { "\($0)" } ?? "undefined")")
-        return balance
-    }
-
-    /// Balance is an object (`{ available }`) so that new fields can be added without breaking scripts.
-    func getVirtualCurrencyBalances() -> [String: [String: Int]] {
-        let available = AdaptyUIProfileState.shared.virtualCurrencies ?? [:]
-        Log.viewState.debug("SDK.getVirtualCurrencyBalances() = \(available.sortedLogDescription)")
-        return available.mapValues { ["available": $0] }
     }
 }
