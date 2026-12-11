@@ -62,9 +62,11 @@ struct AdaptyUITransparentContainerView: View {
             }
         }
         // The top padding follows the container size, the scroll position does not:
-        // pin the footer to its end again, as on appear. A focused field keeps its own
-        // scroll position (`scrollToFocusedField`).
-        .onChange(of: globalProxy.size) { _ in
+        // pin the footer to its end again, as on appear. Only the width counts: the
+        // keyboard changes the height alone, and the footer must stay where the
+        // focused field put it after the keyboard goes away. A field still focused
+        // keeps its own position (`scrollToFocusedField`).
+        .onChange(of: globalProxy.size.width) { _ in
             guard stateViewModel.focusedId == nil else { return }
             DispatchQueue.main.async {
                 scrollProxy.scrollTo(ScrollAnchor.footerBottom, anchor: .bottom)
