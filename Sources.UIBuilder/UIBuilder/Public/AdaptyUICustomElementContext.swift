@@ -91,7 +91,7 @@ public struct AdaptyUICustomElementContext {
     // MARK: - Strings
 
     /// Localized string declared under `id` in the `strings` of the element,
-    /// with tag values substituted and formatting preserved: colour, font,
+    /// with tag values substituted and formatting preserved: color, font,
     /// background, strikethrough, underline, kerning and links.
     ///
     /// For the plain text alone use `String(value.characters)`.

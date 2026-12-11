@@ -564,7 +564,7 @@ extension AttributedString {
     ///
     /// The image is pre-scaled to the cap height of the surrounding font, as on
     /// the `Text` path, and pre-tinted: `tintColor` does not reach attachments,
-    /// so the bitmap has to carry the colour itself.
+    /// so the bitmap has to carry the color itself.
     static func attachmentRun(
         asset: VC.AssetReference,
         attributes: VC.RichText.Attributes?,
