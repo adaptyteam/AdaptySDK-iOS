@@ -91,10 +91,16 @@ public struct AdaptyUICustomElementContext {
     // MARK: - Strings
 
     /// Localized string declared under `id` in the `strings` of the element,
-    /// with tag values substituted and formatting preserved: colour, font,
+    /// with tag values substituted and formatting preserved: color, font,
     /// background, strikethrough, underline, kerning and links.
     ///
     /// For the plain text alone use `String(value.characters)`.
+    ///
+    /// Text with no color in the configuration takes `fallbackColor`, and text
+    /// with neither a font nor a size takes `fallbackFont`. Without them, such
+    /// text is black at 15 pt, which suits the light background of a paywall but
+    /// not a background of the app: pass `.primary` to follow the color scheme
+    /// of the app.
     ///
     /// A link that runs an action of the flow is carried as a URL and runs when
     /// SwiftUI opens it through the `openURL` of the environment. Setting your
@@ -106,7 +112,11 @@ public struct AdaptyUICustomElementContext {
     ///   rendering this into `UILabel` or `UITextView` draws them; SwiftUI
     ///   `Text` drops attachments on every iOS version, so render the string
     ///   with `textView(_:)` when the configuration uses inline images.
-    public func attributedString(_ id: String) -> AttributedString? {
+    public func attributedString(
+        _ id: String,
+        fallbackColor: Color? = nil,
+        fallbackFont: Font? = nil
+    ) -> AttributedString? {
         guard let ref = element.strings?[id] else { return nil }
 
         let (richText, tagValues, productInfo) = assetsViewModel.resolvedText(
@@ -125,7 +135,9 @@ public struct AdaptyUICustomElementContext {
             productInfo: productInfo.resolver,
             colorScheme: colorScheme,
             screen: screen,
-            showsDebugPlaceholders: showsDebugPlaceholders
+            showsDebugPlaceholders: showsDebugPlaceholders,
+            fallbackColor: fallbackColor,
+            fallbackFont: fallbackFont
         )
     }
 

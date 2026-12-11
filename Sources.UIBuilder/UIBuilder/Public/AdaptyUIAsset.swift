@@ -15,7 +15,7 @@ import UIKit
 /// The app passes its own assets in through ``AdaptyUIAssetsResolver``, and a
 /// custom element reads assets back from its context, in this same type.
 ///
-/// A colour is a plain `SwiftUI.Color`; a `UIColor` is passed in as
+/// A color is a plain `SwiftUI.Color`; a `UIColor` is passed in as
 /// `Color(uiColor:)`.
 public enum AdaptyUIAsset: Sendable {
     case image(AdaptyUIImageAsset)

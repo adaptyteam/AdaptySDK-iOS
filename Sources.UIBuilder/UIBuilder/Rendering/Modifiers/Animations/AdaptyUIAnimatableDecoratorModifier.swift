@@ -508,7 +508,7 @@ struct AdaptyUIAnimatableDecoratorModifier: ViewModifier {
     }
 
     /// An inner shadow over content that is not a ShapeStyle, such as an image:
-    /// the shape's own inner shadow, drawn white on black, masks the shadow colour.
+    /// the shape's own inner shadow, drawn white on black, masks the shadow color.
     private func innerShadow(_ shadow: ResolvedShadow, shape: VC.ShapeType) -> some View {
         shadow.color.mask {
             shape.swiftUIShapeFill(AnyShapeStyle(Color.black.shadow(.inner(
