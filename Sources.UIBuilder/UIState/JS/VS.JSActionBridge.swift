@@ -156,10 +156,17 @@ extension VS.JSActionDispatcher: JSActionBridge {
             return nil
         }
 
-        return profileCache.virtualCurrencies?[currency].map { ["available": $0] }
+        guard let available = profileCache.virtualCurrencies?[currency] else {
+            Log.viewState.debug("SDK.getVirtualCurrencyBalance(\(currency)) = undefined")
+            return nil
+        }
+        Log.viewState.debug("SDK.getVirtualCurrencyBalance(\(currency)) = \(available)")
+        return ["available": available]
     }
 
     func getVirtualCurrencyBalances() -> [String: [String: UInt]] {
-        (profileCache.virtualCurrencies ?? [:]).mapValues { ["available": $0] }
+        let available = profileCache.virtualCurrencies ?? [:]
+        Log.viewState.debug("SDK.getVirtualCurrencyBalances() = \(available.sortedLogDescription)")
+        return available.mapValues { ["available": $0] }
     }
 }
