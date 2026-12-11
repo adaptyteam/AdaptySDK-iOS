@@ -46,7 +46,9 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
         #endif
 
         let playbackChanged = self.playback != playback
-        let imageChanged = self.image !== image
+        // The assets cache decodes the file again for another color scheme: the same bytes are the same animation.
+        let sameFile = self.image?.kf.animatedImageData.map { $0 == image.kf.animatedImageData } ?? false
+        let imageChanged = self.image !== image && !sameFile
         self.playback = playback
         repeatCount = playback.loopCount
         loopDelay = playback.loopDelay

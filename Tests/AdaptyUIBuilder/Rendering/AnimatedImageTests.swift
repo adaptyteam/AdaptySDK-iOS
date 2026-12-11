@@ -370,6 +370,30 @@ struct AnimatedImageTests {
         #expect(Self.centerPixel(of: view).isMagenta)
     }
 
+    @Test("The same file decoded again does not restart the animation")
+    func sameFileDoesNotRestart() async throws {
+        let playback = VC.Playback(startDelay: 0, loopDelay: 0, rawLoopCount: 0)
+        let (view, window) = try Self.makePlayer(playback: playback)
+        defer { window.isHidden = true }
+        _ = try await Self.frameOrder(view, until: { $0.contains(1) })
+        let animator = try #require(view.animator)
+
+        // A theme change makes the assets cache decode the file again into a new image.
+        view.configure(image: try #require(UIImage.adaptyImage(data: Self.animatedWebP)), tint: nil, playback: playback)
+        #expect(view.animator === animator)
+        #expect(view.isAnimating)
+
+        // Another file is another animation.
+        view.configure(image: try #require(UIImage.adaptyImage(data: Self.otherAnimatedWebP())), tint: nil, playback: playback)
+        #expect(view.animator !== animator)
+    }
+
+    private static func otherAnimatedWebP() -> Data {
+        var data = animatedWebP
+        data.append(contentsOf: [0, 0])
+        return data
+    }
+
     private static func writeAnimatedFile() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("anim-\(UUID().uuidString).webp")
