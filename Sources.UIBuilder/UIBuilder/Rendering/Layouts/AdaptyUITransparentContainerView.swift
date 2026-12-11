@@ -36,18 +36,20 @@ struct AdaptyUITransparentContainerView: View {
             + globalProxy.safeAreaInsets.bottom
 
         ScrollView {
-            AdaptyUIElementView(
-                element,
-                screenHolderBuilder: { EmptyView() }
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            .id(ScrollAnchor.footerTop)
-            .onGeometrySizeChange { footerSize = $0 }
-            .padding(.top, additionalTopPadding > 0.0 ? additionalTopPadding : nil)
-            .keyboardBottomPadding()
-            .scrollProgressTracker(kind: .footer, coordinateSpaceName: "adapty.container.transparent", viewportHeight: globalProxy.size.height)
+            VStack(spacing: 0) {
+                AdaptyUIElementView(
+                    element,
+                    screenHolderBuilder: { EmptyView() }
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .id(ScrollAnchor.footerTop)
+                .onGeometrySizeChange { footerSize = $0 }
+                .padding(.top, additionalTopPadding > 0.0 ? additionalTopPadding : nil)
+                .keyboardBottomPadding()
+                .scrollProgressTracker(kind: .footer, coordinateSpaceName: "adapty.container.transparent", viewportHeight: globalProxy.size.height)
 
-            Color.clear.frame(height: 0).id(ScrollAnchor.footerBottom)
+                Color.clear.frame(height: 0).id(ScrollAnchor.footerBottom)
+            }
         }
         .scrollIndicators(.hidden)
         // The scroll axis has no height for the content, whatever the stacks in it
