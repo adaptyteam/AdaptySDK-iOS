@@ -27,7 +27,7 @@ public extension KeyedDecodingContainer {
     }
 
     func decodeArrayIfPresent(forKey k: Key, omittingNullValues: Bool = false) throws -> [any Sendable]? {
-        guard contains(k) else { return nil }
+        guard contains(k), try !decodeNil(forKey: k) else { return nil }
         return try decodeArray(forKey: k, omittingNullValues: omittingNullValues)
     }
 
@@ -37,7 +37,7 @@ public extension KeyedDecodingContainer {
     }
 
     func decodeDictionaryIfPresent(forKey k: Key, omittingNullValues: Bool = false) throws -> [String: any Sendable]? {
-        guard contains(k) else { return nil }
+        guard contains(k), try !decodeNil(forKey: k) else { return nil }
         return try decodeDictionary(forKey: k, omittingNullValues: omittingNullValues)
     }
 
