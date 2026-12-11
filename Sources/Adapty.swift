@@ -250,6 +250,11 @@ extension Adapty {
 
         log.verbose("start identify \(next.userId) ")
 
+        // Another identified user takes over; an anonymous user who identifies keeps the profile.
+        if let currentCustomerId = self.userId?.customerId, currentCustomerId != newCustomerUserId {
+            ProfileUpdates.shared.reset()
+        }
+
         let task = createNewProfileOnServer(next.userId, newAppAccountToken)
         sharedProfileManager = .creating(
             next: next,
@@ -276,6 +281,7 @@ extension Adapty {
         }
 
         profileStorage.clearProfile()
+        ProfileUpdates.shared.reset()
 
         let newAnonymousUserId = AdaptyUserId(
             profileId: profileStorage.profileId,

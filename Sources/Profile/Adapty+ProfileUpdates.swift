@@ -50,6 +50,11 @@ final class ProfileUpdates: @unchecked Sendable {
         }
     }
 
+
+    func reset() {
+        lock.withLock { _latest = nil }
+    }
+
     @AdaptyActor
     func send(_ profile: AdaptyProfile) {
         Adapty.callDelegate { $0.didLoadLatestProfile(profile) }

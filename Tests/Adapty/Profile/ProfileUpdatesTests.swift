@@ -34,6 +34,14 @@ struct ProfileUpdatesTests {
         #expect(await iterator.next()?.profileId == "c")
     }
 
+    @Test("A reset forgets the latest profile, so a new subscriber does not start with it")
+    func resetForgetsLatest() throws {
+        let updates = ProfileUpdates()
+        updates.send(try profile("a"))
+        updates.reset()
+        #expect(updates.latest == nil)
+    }
+
     private func profile(_ id: String) throws -> AdaptyProfile {
         try Json(data: Data(#"{"profile_id": "\#(id)", "segment_hash": "segment"}"#.utf8)).decode(AdaptyProfile.self)
     }
