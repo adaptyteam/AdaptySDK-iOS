@@ -43,10 +43,10 @@ package final class AdaptyUIState: ObservableObject {
             .store(in: &cancellables)
     }
 
-    func startOnce() {
+    func startOnce(startPayload: [String: any Sendable]? = nil) {
         guard !started else { return }
         started = true
-        jsState.setEnvironmentConstants(configuration)
+        jsState.setEnvironmentConstants(configuration, startPayload)
         jsState.evaluateScripts(configuration.scripts)
     }
 

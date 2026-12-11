@@ -48,6 +48,7 @@ $requests:
       custom_tags: { $ref: "#/$defs/AdaptyUI.CustomTagsValues" }
       custom_timers: { $ref: "#/$defs/AdaptyUI.CustomTimersValues" }
       custom_assets: { $ref: "#/$defs/AdaptyUI.CustomAssets" }
+      start_payload: { type: object }
       product_purchase_parameters:
         {
           $ref: "#/$defs/AdaptyUI.ProductPurchaseParameters",

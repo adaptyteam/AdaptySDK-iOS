@@ -45,7 +45,8 @@ public extension AdaptyPlugin {
             tagResolver: request.customTags,
             timerResolver: request.customTimers,
             assetsResolver: request.customAssets?.assetsResolver(),
-            systemRequestsHandler: systemRequestsHandler
+            systemRequestsHandler: systemRequestsHandler,
+            startPayload: request.startPayload
         )
 
         // Platform views resolve their instance id only when the wrapper builds
