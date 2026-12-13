@@ -11,6 +11,7 @@ import Foundation
 
 @MainActor
 public extension AdaptyUIBuilder {
+    @available(*, deprecated, renamed: "getFlowConfiguration(forSchema:localeId:products:tagResolver:timerResolver:assetsResolver:customElementsResolver:)")
     static func getPaywallConfiguration(
         forSchema schema: AdaptyUISchema,
         localeId: LocaleId,
@@ -20,6 +21,31 @@ public extension AdaptyUIBuilder {
         assetsResolver: AdaptyUIAssetsResolver?,
         customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil
     ) async throws -> FlowConfiguration {
+        try await getFlowConfiguration(
+            forSchema: schema,
+            localeId: localeId,
+            products: products,
+            tagResolver: tagResolver,
+            timerResolver: timerResolver,
+            assetsResolver: assetsResolver,
+            customElementsResolver: customElementsResolver
+        )
+    }
+
+    static func getFlowConfiguration(
+        forSchema schema: AdaptyUISchema,
+        localeId: LocaleId,
+        products: [ProductResolver],
+        tagResolver: AdaptyUITagResolver?,
+        timerResolver: AdaptyUITimerResolver?,
+        assetsResolver: AdaptyUIAssetsResolver?,
+        customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil
+    ) async throws -> FlowConfiguration {
+        // Mirrors the placement path in `Adapty.getUIConfiguration`: the images of the
+        // localization `localeId` resolves to are prefetched, then the configuration is
+        // built from the same `localeId`, so both pick the same localization.
+        sendImageUrlsToObserver(schema, forLocalId: localeId)
+
         let viewConfiguration = try schema.extractUIConfiguration(
             id: UUID().uuidString,
             withLocaleId: localeId,
