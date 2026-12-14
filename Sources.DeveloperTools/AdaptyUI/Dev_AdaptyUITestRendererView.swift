@@ -47,7 +47,8 @@ public extension AdaptyUI {
             systemRequestsHandler: AdaptyUISystemRequestsHandler?,
             rtlOverride: Bool?,
             mockResponseDelay: TimeInterval = 1.5,
-            startPayload: [String: any Sendable]? = nil
+            startPayload: [String: any Sendable]? = nil,
+            virtualCurrencies: [String: UInt]? = nil
         ) {
             self.logId = logId
             self.observerModeResolver = observerModeResolver
@@ -94,7 +95,7 @@ public extension AdaptyUI {
                 logId: logId,
                 actionHandler: actionHandler,
                 viewConfiguration: viewConfiguration,
-                profile: nil,
+                profile: virtualCurrencies.map { VC.ProfileVariables(virtualCurrencies: $0) },
                 isInspectable: true
             )
             stateViewModel = AdaptyUIStateViewModel(
@@ -182,6 +183,7 @@ public struct Dev_AdaptyUIRendererView: View {
         rtlOverride: Bool? = nil,
         mockResponseDelay: TimeInterval = 1.5,
         startPayload: [String: any Sendable]? = nil,
+        virtualCurrencies: [String: UInt]? = nil,
         didAppear: @escaping () -> Void,
         didDisappear: @escaping () -> Void,
         didPerformAction: @escaping (AdaptyUIBuilder.Action) -> Void,
@@ -217,7 +219,8 @@ public struct Dev_AdaptyUIRendererView: View {
                 systemRequestsHandler: systemRequestsHandler,
                 rtlOverride: rtlOverride,
                 mockResponseDelay: mockResponseDelay,
-                startPayload: startPayload
+                startPayload: startPayload,
+                virtualCurrencies: virtualCurrencies
             )
         )
 
