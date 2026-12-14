@@ -21,6 +21,7 @@ package final class AdaptyUIStateHolder: ObservableObject {
     private let isInspectable: Bool
     private var cancellables = Set<AnyCancellable>()
     private var lastProducts: [VC.FlowConstants.ProductConstants]?
+    private var lastStartPayload: [String: any Sendable]?
 
     package init(
         logId: String,
@@ -53,8 +54,9 @@ package final class AdaptyUIStateHolder: ObservableObject {
             .store(in: &cancellables)
     }
 
-    package func start() {
-        current.startOnce()
+    package func start(startPayload: [String: any Sendable]? = nil) {
+        self.lastStartPayload = startPayload
+        current.startOnce(startPayload: startPayload)
     }
 
     /// Caches the new profile variables; on a change redraws
@@ -76,8 +78,9 @@ package final class AdaptyUIStateHolder: ObservableObject {
         current.setProductsConstants(eveentId: logId + ".set", products)
     }
 
-    package func prepareForReuse() {
+    package func prepareForReuse(startPayload: [String: any Sendable]? = nil) {
         Log.ui.verbose("#\(logId)# prepareForReuse")
+        if let startPayload { self.lastStartPayload = startPayload }
         actionHandler.clearPendingCallbacks()
         cancellables.removeAll()
         current = AdaptyUIState(
@@ -88,7 +91,7 @@ package final class AdaptyUIStateHolder: ObservableObject {
             isInspectable: isInspectable
         )
         subscribeToCurrent()
-        current.startOnce()
+        current.startOnce(startPayload: self.lastStartPayload)
         objectWillChange.send()
         if let lastProducts {
             current.setProductsConstants(eveentId: logId + ".prepareForReuse", lastProducts)

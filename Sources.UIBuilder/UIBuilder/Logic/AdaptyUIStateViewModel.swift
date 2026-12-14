@@ -226,9 +226,9 @@ package final class AdaptyUIStateViewModel: ObservableObject {
         }
     }
 
-    package func prepareForReuse() {
+    package func prepareForReuse(startPayload: [String: any Sendable]? = nil) {
         Log.ui.verbose("#\(logId)# prepareForReuse")
-        stateHolder.prepareForReuse()
+        stateHolder.prepareForReuse(startPayload: startPayload)
     }
 
     func createBinding<T: JSValueRepresentable & JSValueConvertable>(

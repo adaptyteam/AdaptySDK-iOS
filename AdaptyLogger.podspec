@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'AdaptyLogger'
-  s.version          = '4.8.0'
+  s.version          = '4.9.0-SNAPSHOT'
   s.summary          = 'Adapty Logger for iOS.'
   
   s.description    = <<-DESC

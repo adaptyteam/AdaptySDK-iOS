@@ -67,7 +67,8 @@ public extension AdaptyUI {
             timerResolver: AdaptyTimerResolver?,
             assetsResolver: AdaptyUIAssetsResolver?,
             customElementsResolver: (any AdaptyUICustomElementsResolver)?,
-            systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil
+            systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil,
+            startPayload: [String: any Sendable]? = nil
         ) {
             Log.ui.verbose("#\(logId)# init products: \(products?.count ?? 0), observerModeResolver: \(observerModeResolver != nil)")
 
@@ -167,7 +168,7 @@ public extension AdaptyUI {
                 self?.tryEmitLegacyAutoSelect()
             }
 
-            stateHolder.start()
+            stateHolder.start(startPayload: startPayload)
 
             if let products, !products.isEmpty {
                 stateHolder.setProducts(products.asUIBuilderFlowProducts())
@@ -243,7 +244,10 @@ public extension AdaptyUI {
         /// presented again as a fresh flow. Intended for cross-platform SDKs
         /// that reuse a cached `FlowConfiguration`; otherwise prefer creating
         /// a new one.
-        public func prepareForReuse() {
+        ///
+        /// - Parameter startPayload: replaces the payload the flow script gets
+        ///   in `SDKEnv.startPayload`; `nil` keeps the current one.
+        public func prepareForReuse(startPayload: [String: any Sendable]? = nil) {
             Log.ui.verbose("#\(logId)# prepareForReuse")
             appeared = false
             legacyAutoNotified.removeAll()
@@ -252,7 +256,7 @@ public extension AdaptyUI {
             assetsViewModel.prepareForReuse()
             presentationViewModel.prepareForReuse()
             timerViewModel.prepareForReuse()
-            stateViewModel.prepareForReuse()
+            stateViewModel.prepareForReuse(startPayload: startPayload)
             flowViewModel.prepareForReuse()
         }
     }
