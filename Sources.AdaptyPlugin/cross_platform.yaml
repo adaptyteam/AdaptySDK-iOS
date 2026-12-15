@@ -2364,12 +2364,17 @@ $defs:
   SlotSetV1: #response #event
     x-experimental: true
     type: object
-    description: "All active slots of one embedded view. Ordered by (epoch, version); epoch null means no current host"
+    description: >-
+      All active slots of one embedded view, ordered by (epoch, version): a newer epoch
+      supersedes an older one regardless of version. epoch null is only the pre-host state
+      (subscribe before any host) and orders below every integer epoch; once a host has
+      existed the session never returns to null. A closed host with no replacement
+      publishes slots [] under its own epoch with a bumped version
     required: [view_id, epoch, version, slots]
     properties:
       view_id: { type: string, description: "View Id" }
       epoch:
-        description: "Host incarnation, process-monotonic; null before a host exists"
+        description: "Host incarnation, process-monotonic; null only before the first host"
         anyOf:
           - { type: integer, minimum: 0, maximum: 9007199254740991 }
           - { type: "null" }
