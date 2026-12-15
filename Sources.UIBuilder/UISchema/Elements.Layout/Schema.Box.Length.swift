@@ -13,28 +13,37 @@ extension Schema.Box {
 
 extension Schema.Box.Length: Decodable {
     enum CodingKeys: String, CodingKey {
+        case sizing
         case min
         case max
-        case shrink
-        case fillMax = "fill_max"
+        case legacyShrink = "shrink"
+        case legacyFillMax = "fill_max"
     }
 
     init(from decoder: Decoder) throws {
         if let value = try? decoder.singleValueContainer().decode(Schema.Unit.self) {
             self = .fixed(value)
-        } else {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            if let value = try container.decodeIfPresent(Bool.self, forKey: .fillMax), value {
-                self = .fillMax
-            } else if let value = try container.decodeIfPresent(Schema.Unit.self, forKey: .min) {
-                self = try .flexible(min: value, max: container.decodeIfPresent(Schema.Unit.self, forKey: .max))
-            } else if let value = try container.decodeIfPresent(Schema.Unit.self, forKey: .shrink) {
-                self = try .shrinkable(min: value, max: container.decodeIfPresent(Schema.Unit.self, forKey: .max))
-            } else if let value = try container.decodeIfPresent(Schema.Unit.self, forKey: .max) {
-                self = .flexible(min: nil, max: value)
-            } else {
-                throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: container.codingPath, debugDescription: "don't found unknown properties"))
+            return
+        }
+
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let min = try container.decodeIfPresent(Schema.Unit.self, forKey: .min)
+        let max = try container.decodeIfPresent(Schema.Unit.self, forKey: .max)
+
+        if container.contains(.sizing) {
+            switch try container.decodeIfPresent(String.self, forKey: .sizing) {
+            case "fill": self = .fill(min: min, max: max)
+            case "hug", nil: self = .hug(min: min, max: max)
+            default: self = .unknown(min: min, max: max)
             }
+        } else if try container.decodeIfPresent(Bool.self, forKey: .legacyFillMax) == true {
+            self = .fill(min: min, max: max)
+        } else {
+            let lower = try min ?? container.decodeIfPresent(Schema.Unit.self, forKey: .legacyShrink)
+            guard lower != nil || max != nil else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing box length"))
+            }
+            self = .hug(min: lower, max: max)
         }
     }
 }

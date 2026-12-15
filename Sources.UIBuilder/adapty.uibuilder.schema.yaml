@@ -1129,13 +1129,23 @@ UI:
             oneOf:
                 - title: Fixed length
                   $ref: "#/Entities/Unit"
+                - title: Box sizing
+                  type: object
+                  required: [sizing]
+                  properties:
+                      sizing: { $ref: "#/Entities/AutoSizeMode" }
+                      min: { $ref: "#/Entities/Unit" }
+                      max: { $ref: "#/Entities/Unit" }
+                  unevaluatedProperties: false
                 - title: Fill max
+                  description: 'Legacy. Use {"sizing": "fill"}.'
                   type: object
                   required: [fill_max]
                   properties:
                       fill_max: { type: boolean, const: true }
                   unevaluatedProperties: false
                 - title: Set min, and optional max
+                  description: 'Legacy. Add "sizing": "hug" and keep the existing bounds.'
                   type: object
                   required: [min]
                   properties:
@@ -1143,6 +1153,7 @@ UI:
                       max: { $ref: "#/Entities/Unit" }
                   unevaluatedProperties: false
                 - title: Set shrink, and optional max
+                  description: 'Legacy. Add "sizing": "hug" and rename shrink to min. Keep max if present.'
                   type: object
                   required: [shrink]
                   properties:
@@ -1150,6 +1161,7 @@ UI:
                       max: { $ref: "#/Entities/Unit" }
                   unevaluatedProperties: false
                 - title: Set max only
+                  description: 'Legacy. Add "sizing": "hug" and keep max.'
                   type: object
                   required: [max]
                   properties:
