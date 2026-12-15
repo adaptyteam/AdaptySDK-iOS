@@ -46,7 +46,9 @@ public extension AdaptyUI {
             customElementsResolver: (any AdaptyUICustomElementsResolver)?,
             systemRequestsHandler: AdaptyUISystemRequestsHandler?,
             rtlOverride: Bool?,
-            mockResponseDelay: TimeInterval = 1.5
+            mockResponseDelay: TimeInterval = 1.5,
+            startPayload: [String: any Sendable]? = nil,
+            virtualCurrencies: [String: UInt]? = nil
         ) {
             self.logId = logId
             self.observerModeResolver = observerModeResolver
@@ -93,7 +95,7 @@ public extension AdaptyUI {
                 logId: logId,
                 actionHandler: actionHandler,
                 viewConfiguration: viewConfiguration,
-                profile: nil,
+                profile: virtualCurrencies.map { VC.ProfileVariables(virtualCurrencies: $0) },
                 isInspectable: true
             )
             stateViewModel = AdaptyUIStateViewModel(
@@ -126,7 +128,7 @@ public extension AdaptyUI {
                 stateHolder?.setProducts(previewProducts.asProductConstants())
             }
 
-            stateHolder.start()
+            stateHolder.start(startPayload: startPayload)
             productsViewModel.loadProductsIfNeeded()
         }
 
@@ -180,6 +182,8 @@ public struct Dev_AdaptyUIRendererView: View {
         interfaceOrientationOverride: Dev_InterfaceOrientation? = nil,
         rtlOverride: Bool? = nil,
         mockResponseDelay: TimeInterval = 1.5,
+        startPayload: [String: any Sendable]? = nil,
+        virtualCurrencies: [String: UInt]? = nil,
         didAppear: @escaping () -> Void,
         didDisappear: @escaping () -> Void,
         didPerformAction: @escaping (AdaptyUIBuilder.Action) -> Void,
@@ -214,7 +218,9 @@ public struct Dev_AdaptyUIRendererView: View {
                 customElementsResolver: customElementsResolver,
                 systemRequestsHandler: systemRequestsHandler,
                 rtlOverride: rtlOverride,
-                mockResponseDelay: mockResponseDelay
+                mockResponseDelay: mockResponseDelay,
+                startPayload: startPayload,
+                virtualCurrencies: virtualCurrencies
             )
         )
 
