@@ -26,6 +26,11 @@ public struct AdaptyUICustomElementContext {
     private let colorScheme: ColorScheme
     private let showsDebugPlaceholders: Bool
 
+    /// Whether the flow currently lets this element act: the effective enabled
+    /// state of its place in the flow. Experimental.
+    @_spi(AdaptyCustomElementsHosting)
+    public let isEnabled: Bool
+
     /// Version of the flow state this context was built for. Not exposed: it
     /// exists so that a context built after a state update differs from the
     /// previous one, which is what makes SwiftUI re-evaluate the app view built
@@ -42,6 +47,7 @@ public struct AdaptyUICustomElementContext {
         screen: VS.ScreenInstance,
         colorScheme: ColorScheme,
         showsDebugPlaceholders: Bool,
+        isEnabled: Bool,
         stateRevision: UInt,
         assetsViewModel: AdaptyUIAssetsViewModel,
         stateViewModel: AdaptyUIStateViewModel,
@@ -52,6 +58,7 @@ public struct AdaptyUICustomElementContext {
         self.screen = screen
         self.colorScheme = colorScheme
         self.showsDebugPlaceholders = showsDebugPlaceholders
+        self.isEnabled = isEnabled
         self.stateRevision = stateRevision
         self.assetsViewModel = assetsViewModel
         self.stateViewModel = stateViewModel

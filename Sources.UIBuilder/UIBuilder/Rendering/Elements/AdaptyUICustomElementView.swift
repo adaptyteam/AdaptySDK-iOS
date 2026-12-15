@@ -27,6 +27,8 @@ struct AdaptyUICustomElementView: View {
     private var screen: VS.ScreenInstance
     @Environment(\.adaptyShowsDebugPlaceholders)
     private var showsDebugPlaceholders: Bool
+    @Environment(\.isEnabled)
+    private var isEnabled: Bool
     @EnvironmentObject private var assetsViewModel: AdaptyUIAssetsViewModel
     @EnvironmentObject private var stateViewModel: AdaptyUIStateViewModel
     @EnvironmentObject private var productsViewModel: AdaptyUIProductsViewModel
@@ -34,21 +36,25 @@ struct AdaptyUICustomElementView: View {
     @EnvironmentObject private var customElementsViewModel: AdaptyUICustomElementsViewModel
 
     var body: some View {
-        if let view = customElementsViewModel.view(forType: element.type, id: element.id, context: context) {
+        switch customElementsViewModel.resolveCustomElement(type: element.type, id: element.id, context: context) {
+        case let .ordinary(view):
             // Identity by `custom_id` isolates elements from each other: without
             // it, two custom elements taking the same slot of the tree in turn
             // reuse one local state.
             view.id(element.id)
-        } else {
-            unservedBody
+        case .hosted:
+            // No hosting view yet: the slot shows what an unserved element shows.
+            unservedBody(hosted: true)
+        case .unserved:
+            unservedBody(hosted: false)
         }
     }
 
     @ViewBuilder
-    private var unservedBody: some View {
+    private func unservedBody(hosted: Bool) -> some View {
         if let fallback = element.fallback {
             AdaptyUIElementView(fallback, screenHolderBuilder: { EmptyView() })
-                .onAppear { logUnserved() }
+                .onAppear { logUnserved(hosted: hosted) }
         } else if showsDebugPlaceholders {
             // Colours are fixed rather than inherited: the placeholder has to be
             // readable over whatever the configuration draws behind it.
@@ -59,11 +65,11 @@ struct AdaptyUICustomElementView: View {
                 .padding(.vertical, 6)
                 .background(Color.red.opacity(0.7))
                 .cornerRadius(6)
-                .onAppear { logUnserved() }
+                .onAppear { logUnserved(hosted: hosted) }
         } else {
             Color.clear
                 .frame(width: 0, height: 0)
-                .onAppear { logUnserved() }
+                .onAppear { logUnserved(hosted: hosted) }
         }
     }
 
@@ -73,6 +79,7 @@ struct AdaptyUICustomElementView: View {
             screen: screen,
             colorScheme: colorScheme,
             showsDebugPlaceholders: showsDebugPlaceholders,
+            isEnabled: isEnabled,
             stateRevision: stateViewModel.stateRevision,
             assetsViewModel: assetsViewModel,
             stateViewModel: stateViewModel,
@@ -81,8 +88,12 @@ struct AdaptyUICustomElementView: View {
         )
     }
 
-    private func logUnserved() {
-        Log.ui.warn("custom element \(element.type):\(element.id) is not served by a resolver")
+    private func logUnserved(hosted: Bool) {
+        if hosted {
+            Log.ui.warn("custom element \(element.type):\(element.id) is claimed by a hosted renderer that cannot be hosted yet")
+        } else {
+            Log.ui.warn("custom element \(element.type):\(element.id) is not served by a resolver")
+        }
     }
 }
 

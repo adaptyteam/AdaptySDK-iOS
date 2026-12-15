@@ -9,6 +9,32 @@
 
 import SwiftUI
 
+/// How a custom element occurrence is served: hosted renderer, ordinary view, or not at all.
+enum CustomElementResolution {
+    case hosted(AdaptyHostedFactory)
+    case ordinary(AnyView)
+    case unserved
+
+    /// A hosted composite answers with its own resolution, so a claim survives a composite
+    /// wrapping another composite; any other resolver answers through its public witness.
+    @MainActor
+    static func resolve(
+        _ resolver: (any AdaptyUICustomElementsResolver)?,
+        type: String,
+        id: String,
+        context: AdaptyUICustomElementContext
+    ) -> Self {
+        switch resolver {
+        case nil:
+            .unserved
+        case let hosted as AdaptyUIHostedElements:
+            hosted.resolution(type: type, id: id, context: context)
+        case let resolver?:
+            resolver.view(forType: type, id: id, context: context).map(Self.ordinary) ?? .unserved
+        }
+    }
+}
+
 /// Carries the custom elements resolver to the rendering.
 ///
 /// The resolver passed for a single flow replaces the global one entirely
@@ -29,11 +55,25 @@ package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUIC
         id: String,
         context: AdaptyUICustomElementContext
     ) -> AnyView? {
+        guard case let .ordinary(view) = resolveCustomElement(type: type, id: id, context: context) else { return nil }
+        return view
+    }
+
+    /// Hosted claim of an opt-in composite, else the ordinary view, else unserved.
+    func resolveCustomElement(
+        type: String,
+        id: String,
+        context: AdaptyUICustomElementContext
+    ) -> CustomElementResolution {
         // Resolved on every lookup rather than captured in the initializer: an
         // app that registers the global resolver after the flow configuration
         // is built would otherwise silently get nothing.
-        (customElementsResolver ?? AdaptyUIBuilder.customElementsResolver)?
-            .view(forType: type, id: id, context: context)
+        CustomElementResolution.resolve(
+            customElementsResolver ?? AdaptyUIBuilder.customElementsResolver,
+            type: type,
+            id: id,
+            context: context
+        )
     }
 }
 
