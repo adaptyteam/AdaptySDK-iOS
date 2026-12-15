@@ -38,6 +38,11 @@ package struct AdaptyUIPaywallView_Internal: View {
     package var body: some View {
         GeometryReader { proxy in
             let safeArea = safeAreaOverride ?? proxy.safeAreaInsets
+            let hostWidth = Self.hostWidth(
+                proxyWidth: proxy.size.width,
+                safeArea: safeArea,
+                safeAreaOverridden: safeAreaOverride != nil
+            )
             AdaptyUIFlowRendererView()
                 .withScreenSize(
                     // An override is not taken out of the proxy's size: that size is the whole screen.
@@ -50,6 +55,7 @@ package struct AdaptyUIPaywallView_Internal: View {
                 .withSafeArea(safeArea)
                 .withDebugOverlayEnabled(showDebugOverlay)
                 .withShowsDebugPlaceholders(showsDebugPlaceholders)
+                .withCustomElementsHostWidth(hostWidth)
         }
         .background {
             // Only track live orientation when there is no explicit override.
@@ -60,6 +66,12 @@ package struct AdaptyUIPaywallView_Internal: View {
         .onAppear {
             productsViewModel.loadProductsIfNeeded()
         }
+    }
+
+    /// Width of the flow view, the host width of hosted custom elements. The proxy excludes the
+    /// safe area unless it is overridden, in which case the proxy is the whole view.
+    static func hostWidth(proxyWidth: CGFloat, safeArea: EdgeInsets, safeAreaOverridden: Bool) -> CGFloat {
+        safeAreaOverridden ? proxyWidth : proxyWidth + safeArea.leading + safeArea.trailing
     }
 }
 

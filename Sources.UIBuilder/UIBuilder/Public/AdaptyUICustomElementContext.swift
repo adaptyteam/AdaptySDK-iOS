@@ -66,6 +66,25 @@ public struct AdaptyUICustomElementContext {
         self.tagResolverViewModel = tagResolverViewModel
     }
 
+    /// What a hosted renderer would read differently: a change of it is forwarded as `update`.
+    struct DeliveryKey: Equatable {
+        let screenInstanceId: String
+        let colorScheme: ColorScheme
+        let showsDebugPlaceholders: Bool
+        let isEnabled: Bool
+        let stateRevision: UInt
+    }
+
+    var deliveryKey: DeliveryKey {
+        .init(
+            screenInstanceId: screen.id,
+            colorScheme: colorScheme,
+            showsDebugPlaceholders: showsDebugPlaceholders,
+            isEnabled: isEnabled,
+            stateRevision: stateRevision
+        )
+    }
+
     // MARK: - Assets
 
     /// Asset declared under `id` in the `assets` of the element, or the one the

@@ -46,8 +46,17 @@ enum CustomElementResolution {
 package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUICustomElementsResolver {
     let customElementsResolver: (any AdaptyUICustomElementsResolver)?
 
+    /// Hosted attachments of this flow; deallocating the view model disposes them.
+    let hostedElements = AdaptyUIHostedElementRegistry()
+
     package init(customElementsResolver: (any AdaptyUICustomElementsResolver)?) {
         self.customElementsResolver = customElementsResolver
+    }
+
+    /// Ends every hosted attachment of this flow (`disposed` once each) and refuses new ones.
+    /// Called by a cross-platform host on teardown.
+    package func releaseHostedElements() {
+        hostedElements.release()
     }
 
     package func view(

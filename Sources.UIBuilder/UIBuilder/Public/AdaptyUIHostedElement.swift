@@ -168,15 +168,26 @@ public final class AdaptyUIHostedElements: AdaptyUICustomElementsResolver {
         self.lookup = lookup
     }
 
-    /// Ordinary content for an element the hosted lookup declines; `nil` for a hosted claim
-    /// (no standalone hosting view yet) and for an unserved element.
+    /// For a hosted claim, a standalone hosting view; otherwise the ordinary content, or `nil` for
+    /// an unserved element. UIBuilder does not call this for a composite it is given directly.
+    ///
+    /// A standalone hosting view (e.g. reached through another resolver wrapping this one) is not
+    /// a UIBuilder occurrence: it has no authored fallback, no surrender latch and no host width,
+    /// and its attachment lives exactly as long as the view.
     public func view(
         forType type: String,
         id: String,
         context: AdaptyUICustomElementContext
     ) -> AnyView? {
-        guard case let .ordinary(view) = resolution(type: type, id: id, context: context) else { return nil }
-        return view
+        switch resolution(type: type, id: id, context: context) {
+        case let .hosted(factory):
+            guard #available(iOS 16.0, *) else { return nil }
+            return AnyView(AdaptyUIHostedElementSlot(source: .standalone, factory: factory, context: context, hostWidth: nil))
+        case let .ordinary(view):
+            return view
+        case .unserved:
+            return nil
+        }
     }
 
     /// One lookup: hosted claim, else the next resolver's content, else unserved.

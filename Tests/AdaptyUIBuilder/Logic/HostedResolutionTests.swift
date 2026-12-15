@@ -27,8 +27,10 @@ struct HostedResolutionTests {
             #expect(resolution.kind == .hosted)
             #expect(probe.lookups == 1)
             #expect(ordinary.calls == 0)
-            // The public witness has no hosting view until the host exists.
-            #expect(composite.view(forType: "rating", id: "hero", context: fixture.context) == nil)
+            // The public witness returns a standalone hosting view and still does not call the ordinary resolver.
+            #expect(composite.view(forType: "rating", id: "hero", context: fixture.context) != nil)
+            #expect(ordinary.calls == 0)
+            #expect(probe.factoryInvocations == 0)
 
             // A composite wrapping another composite keeps the inner claim.
             let innerProbe = LookupProbe(claims: true)
