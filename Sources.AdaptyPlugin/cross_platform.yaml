@@ -165,6 +165,116 @@ $requests:
         properties:
           success: { const: true }
 
+  ### Custom elements: experimental wire v1 ###
+  # Experimental, may change in any release. Protocol 1 is chosen through a
+  # native module constant and is not sent. Units are logical: pt on iOS, dp on Android.
+
+  ### subscribeCustomElements ###
+  AdaptyUISubscribeCustomElements.Request: #request
+    x-experimental: true
+    type: object
+    description: "Idempotent per subscription_id; the reply carries the current full set"
+    required: [method, view_id, subscription_id]
+    properties:
+      method: { const: "adapty_ui_subscribe_custom_elements" }
+      view_id: { type: string, description: "View Id" }
+      subscription_id: { type: string, description: "Chosen by the wrapper, fresh per subscription" }
+
+  AdaptyUISubscribeCustomElements.Response: #response
+    x-experimental: true
+    type: object
+    oneOf:
+      - required: [error]
+        properties:
+          error: { $ref: "#/$defs/AdaptyError" }
+      - required: [success]
+        properties:
+          success:
+            type: object
+            required: [subscription_id, snapshot]
+            properties:
+              subscription_id: { type: string }
+              snapshot: { $ref: "#/$defs/SlotSetV1" }
+
+  ### unsubscribeCustomElements ###
+  AdaptyUIUnsubscribeCustomElements.Request: #request
+    x-experimental: true
+    type: object
+    description: "Idempotent"
+    required: [method, subscription_id]
+    properties:
+      method: { const: "adapty_ui_unsubscribe_custom_elements" }
+      subscription_id: { type: string }
+
+  AdaptyUIUnsubscribeCustomElements.Response: #response
+    x-experimental: true
+    type: object
+    oneOf:
+      - required: [error]
+        properties:
+          error: { $ref: "#/$defs/AdaptyError" }
+      - required: [success]
+        properties:
+          success: { const: true }
+
+  ### sendCustomElementMessage ###
+  AdaptyUISendCustomElementMessage.Request: #request
+    x-experimental: true
+    type: object
+    required: [method, view_id, epoch, handle, payload]
+    properties:
+      method: { const: "adapty_ui_send_custom_element_message" }
+      view_id: { type: string, description: "View Id" }
+      epoch: { type: integer, minimum: 0, maximum: 9007199254740991 }
+      handle: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+      payload:
+        type: object
+        description: "Message for the flow script, delivered on behalf of the element"
+        additionalProperties: { $ref: "#/$defs/SlotJSON" }
+
+  AdaptyUISendCustomElementMessage.Response: #response
+    x-experimental: true
+    type: object
+    oneOf:
+      - required: [error]
+        properties:
+          error: { $ref: "#/$defs/AdaptyError" }
+      - required: [success]
+        properties:
+          success:
+            type: object
+            required: [status]
+            properties:
+              status: { $ref: "#/$defs/SlotSendResult" }
+
+  ### surrenderCustomElement ###
+  AdaptyUISurrenderCustomElement.Request: #request
+    x-experimental: true
+    type: object
+    description: "The occurrence falls back to the ordinary resolver or the authored fallback, latched"
+    required: [method, view_id, epoch, handle, reason]
+    properties:
+      method: { const: "adapty_ui_surrender_custom_element" }
+      view_id: { type: string, description: "View Id" }
+      epoch: { type: integer, minimum: 0, maximum: 9007199254740991 }
+      handle: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+      reason: { $ref: "#/$defs/SlotFailure" }
+
+  AdaptyUISurrenderCustomElement.Response: #response
+    x-experimental: true
+    type: object
+    oneOf:
+      - required: [error]
+        properties:
+          error: { $ref: "#/$defs/AdaptyError" }
+      - required: [success]
+        properties:
+          success:
+            type: object
+            required: [applied]
+            properties:
+              applied: { type: boolean, description: "false when the handle is already retired or surrendered" }
+
   ### presentOnboardingView ###
   AdaptyUIPresentOnboardingView.Request: #request
     type: object
@@ -1042,6 +1152,16 @@ $events:
       params:
         type: object
         description: "Null fields of objects are dropped at every depth; nulls inside arrays are kept"
+
+  FlowViewEvent.CustomElementsChanged:
+    x-experimental: true
+    type: object
+    description: "Full slot set for one subscription. Wrapper-internal, not a flow view callback"
+    required: [id, subscription_id, snapshot]
+    properties:
+      id: { const: "flow_view_custom_elements_changed" }
+      subscription_id: { type: string }
+      snapshot: { $ref: "#/$defs/SlotSetV1" }
 
   Event.DidLoadLatestProfile:
     type: object
@@ -2238,6 +2358,179 @@ $defs:
       id: { type: string }
       value: { type: string }
       label: { type: string }
+
+  ### Custom elements: experimental wire v1 ###
+
+  SlotSetV1: #response #event
+    x-experimental: true
+    type: object
+    description: "All active slots of one embedded view. Ordered by (epoch, version); epoch null means no current host"
+    required: [view_id, epoch, version, slots]
+    properties:
+      view_id: { type: string, description: "View Id" }
+      epoch:
+        description: "Host incarnation, process-monotonic; null before a host exists"
+        anyOf:
+          - { type: integer, minimum: 0, maximum: 9007199254740991 }
+          - { type: "null" }
+      version:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+        description: "Host-local, grows with every published change"
+      slots:
+        type: array
+        description: "Handles are unique within the set"
+        items: { $ref: "#/$defs/SlotRecordV1" }
+    if:
+      required: [epoch]
+      properties: { epoch: { type: "null" } }
+    then:
+      properties:
+        version: { const: 0 }
+        slots: { maxItems: 0 }
+
+  SlotRecordV1: #response #event
+    x-experimental: true
+    type: object
+    required: [handle, custom_type, custom_id, content_version, context, offer, visibility]
+    properties:
+      handle:
+        type: string
+        pattern: "^[A-Za-z0-9_-]{1,64}$"
+        description: "Opaque, one per attach; slot marker is <epoch>:<handle>:<token>"
+      custom_type: { type: string }
+      custom_id: { type: string }
+      content_version:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+        description: "Grows when the context changes; offer and visibility changes keep it"
+      context: { $ref: "#/$defs/SlotContextV1" }
+      offer:
+        description: "null while no offer is known"
+        anyOf:
+          - { $ref: "#/$defs/SlotOfferV1" }
+          - { type: "null" }
+      visibility: { $ref: "#/$defs/SlotVisibilityV1" }
+
+  SlotContextV1: #response #event
+    x-experimental: true
+    type: object
+    description: "Declared keys only"
+    required: [payload, strings, bindings, assets, is_enabled]
+    properties:
+      payload:
+        description: "Raw payload string"
+        anyOf:
+          - { type: string }
+          - { type: "null" }
+      strings:
+        type: object
+        description: "Localized strings, tags substituted; null when unresolved"
+        additionalProperties:
+          anyOf:
+            - { type: string }
+            - { type: "null" }
+      bindings:
+        type: object
+        additionalProperties: { $ref: "#/$defs/SlotJSON" }
+      assets:
+        type: object
+        additionalProperties: { $ref: "#/$defs/SlotAssetV1" }
+      is_enabled: { type: boolean, description: "Effective enabled state of the element" }
+
+  SlotOfferV1: #response #event
+    x-experimental: true
+    type: object
+    required: [token, kind, max_width, width_source, height_policy, direction]
+    properties:
+      token:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+        description: "Renewed when rendering or measurement validity changes"
+      kind: { type: string, enum: [bootstrap, bounded, unbounded] }
+      max_width:
+        description: "Cap in logical units for bounded; null for bootstrap and unbounded"
+        anyOf:
+          - { type: number, minimum: 0 }
+          - { type: "null" }
+      proposed_height:
+        description: "Diagnostic only"
+        anyOf:
+          - { type: number, minimum: 0 }
+          - { type: "null" }
+      width_source: { type: string, enum: [parent, content, unknown] }
+      height_policy: { type: string, enum: [content_advisory] }
+      direction: { type: string, enum: [ltr, rtl] }
+    if:
+      required: [kind]
+      properties: { kind: { const: bounded } }
+    then:
+      properties: { max_width: { type: number } }
+    else:
+      properties: { max_width: { type: "null" } }
+
+  SlotAssetV1: #response #event
+    x-experimental: true
+    description: "null: declared but missing; unsupported: an asset kind wire v1 cannot carry"
+    oneOf:
+      - type: object
+        required: [type, value]
+        properties:
+          type: { const: color }
+          value: { type: string, description: "#RRGGBBAA" }
+      - type: object
+        required: [type, url]
+        properties:
+          type: { const: image }
+          url: { type: string }
+      - type: object
+        required: [type]
+        properties:
+          type: { const: unsupported }
+      - type: "null"
+
+  SlotVisibilityV1: #response #event
+    x-experimental: true
+    type: object
+    required: [visible, interactive]
+    properties:
+      visible: { type: boolean, description: "Presented with a positive clip area" }
+      interactive: { type: boolean, description: "Visible, on the active screen, enabled and accepting input" }
+
+  SlotSendResult: #response
+    x-experimental: true
+    type: string
+    description: "accepted: native took the message for dispatch, not proof that the script ran"
+    enum:
+      - accepted
+      - detached
+      - disabled
+      - unavailable
+      - invalid
+      - timed_out
+      - queue_full
+
+  SlotFailure: #request
+    x-experimental: true
+    type: string
+    enum:
+      - unsupported_content
+      - renderer_failed
+      - renderer_unavailable
+
+  SlotJSON: #response #event
+    x-experimental: true
+    description: "Any JSON value with finite numbers; integers above 2^53-1 lose precision in JS"
+    anyOf:
+      - { type: "null" }
+      - { type: boolean }
+      - { type: number }
+      - { type: string }
+      - { type: array, items: { $ref: "#/$defs/SlotJSON" } }
+      - { type: object, additionalProperties: { $ref: "#/$defs/SlotJSON" } }
 
 $assets:
   Color:
