@@ -29,6 +29,7 @@ struct AspectFillLayoutTests {
     }
 
     /// Records what its child answers to exactly `proposal`.
+    @available(iOS 16.0, *)
     struct Root: Layout {
         let proposal: ProposedViewSize
         let measured: Measured
@@ -44,6 +45,7 @@ struct AspectFillLayoutTests {
         }
     }
 
+    @available(iOS 16.0, *)
     static func size(_ proposal: ProposedViewSize) -> CGSize? {
         let measured = Measured()
         let root = Root(proposal: proposal, measured: measured) {
@@ -60,6 +62,7 @@ struct AspectFillLayoutTests {
         return measured.size
     }
 
+    @available(iOS 16.0, *)
     @Test(
         "Aspect fill takes the proposal or keeps the ratio",
         arguments: [

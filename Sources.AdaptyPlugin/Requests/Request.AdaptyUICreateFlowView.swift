@@ -9,6 +9,7 @@
 
 import Adapty
 import AdaptyUI
+import AdaptyCodable
 import AdaptyUIBuilder
 import Foundation
 
@@ -59,6 +60,7 @@ extension Request {
         let customTags: [String: String]?
         let customTimers: [String: Date]?
         let customAssets: [AdaptyUIAsset.Identifiable]?
+        let startPayload: [String: any Sendable]?
 
         enum CodingKeys: String, CodingKey {
             case flow
@@ -70,6 +72,21 @@ extension Request {
             case customTags = "custom_tags"
             case customTimers = "custom_timers"
             case customAssets = "custom_assets"
+            case startPayload = "start_payload"
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            flow = try container.decode(AdaptyFlow.self, forKey: .flow)
+            preferredLocales = try container.decode([String].self, forKey: .preferredLocales)
+            localizationStrategy = try container.decode(AdaptyUILocalizationStrategy.self, forKey: .localizationStrategy)
+            customLayoutId = try container.decodeIfPresent(String.self, forKey: .customLayoutId)
+            loadTimeout = try container.decodeIfPresent(TimeInterval.self, forKey: .loadTimeout)
+            preloadProducts = try container.decodeIfPresent(Bool.self, forKey: .preloadProducts)
+            customTags = try container.decodeIfPresent([String: String].self, forKey: .customTags)
+            customTimers = try container.decodeIfPresent([String: Date].self, forKey: .customTimers)
+            customAssets = try container.decodeIfPresent([AdaptyUIAsset.Identifiable].self, forKey: .customAssets)
+            startPayload = try container.decodeDictionaryIfPresent(forKey: .startPayload)
         }
 
         func execute() async throws -> AdaptyJsonData {
@@ -98,7 +115,8 @@ extension Request {
                 timerResolver: customTimers,
                 assetsResolver: assetsResolver(),
                 observerModeResolver: observerModeResolver,
-                systemRequestsHandler: systemRequestsHandler
+                systemRequestsHandler: systemRequestsHandler,
+                startPayload: startPayload
             )
 
             // The view instance id is known only once the flow view is built;

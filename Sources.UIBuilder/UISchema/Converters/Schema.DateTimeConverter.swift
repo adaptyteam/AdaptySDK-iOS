@@ -8,7 +8,25 @@
 import Foundation
 
 extension Schema {
-    typealias DateTimeConverter = VC.DateTimeConverter
+    enum DateTimeConverter {
+        case dateFormat(String)
+        case style(date: DateFormatter.Style, time: DateFormatter.Style)
+    }
+}
+
+extension Schema.DateTimeConverter: AdaptyUITagValueConverterBuilder {
+    func applyLocale(_ locale: Locale) -> VC.DateTimeConverter {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        switch self {
+        case let .dateFormat(value):
+            formatter.dateFormat = value
+        case let .style(date, time):
+            formatter.dateStyle = date
+            formatter.timeStyle = time
+        }
+        return VC.DateTimeConverter(formatter: formatter)
+    }
 }
 
 extension Schema.DateTimeConverter: Decodable {
@@ -22,13 +40,12 @@ extension Schema.DateTimeConverter: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
         if let value = try container.decodeIfPresent(String.self, forKeys: .format) {
-            self = .format(value)
-            return
+            self = .dateFormat(value)
+        } else {
+            self = try .style(
+                date: container.decodeIfPresent(String.self, forKeys: .date).flatMap(DateFormatter.Style.init) ?? .none,
+                time: container.decodeIfPresent(String.self, forKeys: .time).flatMap(DateFormatter.Style.init) ?? .none
+            )
         }
-
-        self = try .styles(
-            date: container.decodeIfPresent(String.self, forKeys: .date).flatMap(DateFormatter.Style.init) ?? .none,
-            time: container.decodeIfPresent(String.self, forKeys: .time).flatMap(DateFormatter.Style.init) ?? .none
-        )
     }
 }

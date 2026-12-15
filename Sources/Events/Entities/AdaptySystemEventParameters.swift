@@ -172,6 +172,7 @@ enum MethodName: String {
 
     case updateCollectingRefundDataConsent = "update_collecting_refund_data_consent"
     case updateRefundPreference = "update_refund_preference"
+    case getServerRefundSaverSettings = "get_server_refund_saver_settings"
 
     case persistOnboardingVariationId = "persist_onboarding_variation_id"
 }

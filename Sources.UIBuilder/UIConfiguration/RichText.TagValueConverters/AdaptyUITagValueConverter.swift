@@ -8,6 +8,5 @@
 import Foundation
 
 protocol AdaptyUITagValueConverter: Sendable {
-    func toString(_: Any, locale: Locale) -> String?
+    func toString(_: Any) -> String?
 }
-

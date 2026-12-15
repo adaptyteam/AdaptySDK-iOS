@@ -18,6 +18,8 @@ struct AdaptyUITextView: View {
     private var productsViewModel: AdaptyUIProductsViewModel
     @EnvironmentObject
     private var customTagResolverViewModel: AdaptyUITagResolverViewModel
+    @ObservedObject
+    private var remoteImages = AdaptyUIRichTextRemoteImages.shared
 
     private var text: VC.Text
 
@@ -120,8 +122,8 @@ extension AdaptyUIBuilder {
 ///
 /// Shared by the `Text` renderer and by the plain string form used to expose
 /// element strings to custom elements, so both apply the same resolution order:
-/// internal resolver, app tag resolver, tag values of the string reference,
-/// product tags.
+/// internal resolver, virtual currency tags, app tag resolver, tag values of the
+/// string reference, product tags.
 @MainActor
 func richTextTagReplacement(
     tag: String,
@@ -135,9 +137,32 @@ func richTextTagReplacement(
     showsDebugPlaceholders: Bool
 ) throws -> String {
     if let anyValue = internalTagResolver?(tag),
-       let convertedValue = converter?.toString(anyValue, locale: stateViewModel.viewConfiguration.locale)
+       let convertedValue = converter?.toString(anyValue)
     {
         return convertedValue
+    }
+
+    // Virtual currency tags are resolved by the SDK alone: the app's tag resolver is not
+    // asked, and a missing balance goes straight to the string's fallback.
+    if let virtualCurrencyTag = VirtualCurrencyTag(tag) {
+        let value: UInt? = switch virtualCurrencyTag.field {
+        case .available: stateViewModel.stateHolder.profileCache.virtualCurrencieAvailable(for: virtualCurrencyTag.currency)
+        case nil: nil
+        }
+        if let value {
+            return converter?.toString(value) ?? String(value)
+        }
+        let reason = if virtualCurrencyTag.field == nil {
+            "unknown field"
+        } else {
+            "no such virtual currency"
+        }
+        Log.ui.debug("#\(stateViewModel.logId)# tag \(tag) unresolved: \(reason)")
+
+        guard showsDebugPlaceholders else {
+            throw AdaptyUIBuilder.RichTextError.tagReplacementNotFound
+        }
+        return "<tag:\(tag)>"
     }
 
     if let customTagResult = customTagResolver.replacement(for: tag) {
@@ -152,7 +177,7 @@ func richTextTagReplacement(
             stateViewModel.getTagValue(
                 variable,
                 converter: converter,
-                defaultValue: showsDebugPlaceholders ? "<var:\(variable.path.joined(separator: "."))}>" : "",
+                defaultValue: showsDebugPlaceholders ? "<var:\(variable.path.joined(separator: "."))>" : "",
                 screen: screen
             )
         }
@@ -192,7 +217,9 @@ extension [VC.RichText.Item] {
         productInfo: ProductResolver?,
         colorScheme: ColorScheme,
         screen: VS.ScreenInstance,
-        showsDebugPlaceholders: Bool
+        showsDebugPlaceholders: Bool,
+        fallbackColor: Color? = nil,
+        fallbackFont: Font? = nil
     ) throws -> AttributedString {
         try reduce(into: AttributedString()) { partialResult, item in
             switch item {
@@ -204,7 +231,9 @@ extension [VC.RichText.Item] {
                     link: action?.asURL,
                     attributes: attr,
                     assetsCache: assetsCache,
-                    colorScheme: colorScheme
+                    colorScheme: colorScheme,
+                    fallbackColor: fallbackColor,
+                    fallbackFont: fallbackFont
                 )
             case let .tag(value, attr, converter, action):
                 let replacement = try richTextTagReplacement(
@@ -223,7 +252,9 @@ extension [VC.RichText.Item] {
                     link: action?.asURL,
                     attributes: attr,
                     assetsCache: assetsCache,
-                    colorScheme: colorScheme
+                    colorScheme: colorScheme,
+                    fallbackColor: fallbackColor,
+                    fallbackFont: fallbackFont
                 )
             case let .image(value, attr):
                 guard let run = AttributedString.attachmentRun(
@@ -342,7 +373,9 @@ extension VC.RichText {
         productInfo: ProductResolver?,
         colorScheme: ColorScheme,
         screen: VS.ScreenInstance,
-        showsDebugPlaceholders: Bool
+        showsDebugPlaceholders: Bool,
+        fallbackColor: Color? = nil,
+        fallbackFont: Font? = nil
     ) -> AttributedString? {
         let resolvedAttributes = assetsCache.resolveDataBinding(defaultAttributes, screen)
 
@@ -358,7 +391,9 @@ extension VC.RichText {
                     productInfo: productInfo,
                     colorScheme: colorScheme,
                     screen: screen,
-                    showsDebugPlaceholders: showsDebugPlaceholders
+                    showsDebugPlaceholders: showsDebugPlaceholders,
+                    fallbackColor: fallbackColor,
+                    fallbackFont: fallbackFont
                 )
         }
 
@@ -429,8 +464,10 @@ extension VC.RichText {
                         showsDebugPlaceholders: showsDebugPlaceholders
                     )
                 {
+                    Log.ui.debug("#\(stateViewModel.logId)# text rendered from its fallback")
                     result = fallbackText
                 } else {
+                    Log.ui.debug("#\(stateViewModel.logId)# text rendered empty: \(fallback == nil ? "no fallback" : "fallback unresolved too")")
                     result = Text("")
                 }
             }
@@ -457,7 +494,9 @@ extension AttributedString {
         link: URL?,
         attributes: VC.RichText.Attributes?,
         assetsCache: AdaptyUIAssetsCache,
-        colorScheme: ColorScheme
+        colorScheme: ColorScheme,
+        fallbackColor: Color? = nil,
+        fallbackFont: Font? = nil
     ) -> AttributedString {
         let foregroundColorAsset = assetsCache.cachedAsset(
             attributes?.txtColor,
@@ -471,15 +510,24 @@ extension AttributedString {
 
         var result = AttributedString(value)
 
-        result.foregroundColor = foregroundColorAsset?.uiColor ?? fontAsset?.defaultColor.uiColor ?? .adaptyDefaultTextColor
-
-        let baseFont = fontAsset?.font ?? .adaptyDefaultFont
-        let defaultSize = baseFont.pointSize
-
-        if let size = attributes?.size, CGFloat(size) != defaultSize {
-            result.font = baseFont.withSize(size)
+        if let color = foregroundColorAsset?.uiColor ?? fontAsset?.defaultColor.uiColor {
+            result.foregroundColor = color
+        } else if let fallbackColor {
+            // Kept as `Color`, not converted to `UIColor`, so `.primary` stays adaptive.
+            result.foregroundColor = fallbackColor
         } else {
-            result.font = baseFont
+            result.foregroundColor = .adaptyDefaultTextColor
+        }
+
+        if fontAsset == nil, attributes?.size == nil, let fallbackFont {
+            result.font = fallbackFont
+        } else {
+            let baseFont = fontAsset?.font ?? .adaptyDefaultFont
+            if let size = attributes?.size, CGFloat(size) != baseFont.pointSize {
+                result.font = baseFont.withSize(size)
+            } else {
+                result.font = baseFont
+            }
         }
 
         if let backgroundColor = assetsCache.cachedAsset(
@@ -513,7 +561,7 @@ extension AttributedString {
     ///
     /// The image is pre-scaled to the cap height of the surrounding font, as on
     /// the `Text` path, and pre-tinted: `tintColor` does not reach attachments,
-    /// so the bitmap has to carry the colour itself.
+    /// so the bitmap has to carry the color itself.
     static func attachmentRun(
         asset: VC.AssetReference,
         attributes: VC.RichText.Attributes?,
@@ -553,13 +601,14 @@ extension AttributedString {
     }
 }
 
+@MainActor
 extension AdaptyUIResolvedImageAsset {
     private var uiImage: UIImage? {
         switch self {
         case let .image(image):
             image
-        case .remote(_, preview: _): // TODO: implement this
-            nil
+        case let .remote(url, preview):
+            AdaptyUIRichTextRemoteImages.shared.image(url) ?? preview
         }
     }
 
@@ -574,6 +623,36 @@ extension AdaptyUIResolvedImageAsset {
         )
 
         return image.imageWith(newSize: size)
+    }
+}
+
+/// Remote images of rich text. `Text` takes an image when it is built, so an image missing from the
+/// memory cache is loaded into `MediaCache`, and the texts are built again when it arrives.
+@MainActor
+final class AdaptyUIRichTextRemoteImages: ObservableObject {
+    static let shared = AdaptyUIRichTextRemoteImages()
+
+    private var loading = Set<URL>()
+
+    /// The image from the memory cache; `nil` starts loading it.
+    func image(_ url: URL) -> UIImage? {
+        if let image = MediaCache.cache.retrieveImageInMemoryCache(forKey: url.cacheKey) {
+            return image
+        }
+        load(url)
+        return nil
+    }
+
+    private func load(_ url: URL) {
+        guard loading.insert(url).inserted else { return }
+        Task {
+            defer { loading.remove(url) }
+            guard (try? await KingfisherManager.shared.retrieveImage(
+                with: url,
+                options: [.targetCache(MediaCache.cache), .downloader(MediaCache.downloader)]
+            )) != nil else { return }
+            objectWillChange.send()
+        }
     }
 }
 

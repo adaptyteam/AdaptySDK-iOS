@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name         = 'AdaptyUIBuilder'
-  s.version          = '4.6.1'
+  s.version          = '4.8.0'
   s.summary      = 'Adapty UI Builder for iOS.'
   
   s.description    = <<-DESC
