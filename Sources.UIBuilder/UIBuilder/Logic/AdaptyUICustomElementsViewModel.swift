@@ -53,8 +53,8 @@ package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUIC
         self.customElementsResolver = customElementsResolver
     }
 
-    /// Ends every hosted attachment of this flow (`disposed` once each) and refuses new ones.
-    /// Called by a cross-platform host on teardown.
+    /// Ends every hosted attachment of this flow (`disposed` once each). Not terminal: hosted
+    /// elements mounted afterwards get fresh attachments. Called by a cross-platform host on teardown.
     package func releaseHostedElements() {
         hostedElements.release()
     }

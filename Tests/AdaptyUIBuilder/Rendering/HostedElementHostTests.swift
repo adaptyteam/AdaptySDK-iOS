@@ -105,14 +105,14 @@ struct HostedElementHostTests {
         let attach = {
             registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
         }
-        let attachment = try #require(attach())
+        let attachment = attach()
         let first = AdaptyUIHostedElementFrameView()
         attachment.show(in: first)
 
         // Dismantled first, made again within the same main-queue turn.
         first.dismantle()
         #expect(attachment.container.superview == nil)
-        let again = try #require(attach())
+        let again = attach()
         #expect(again === attachment)
         let second = AdaptyUIHostedElementFrameView()
         again.show(in: second)
@@ -129,7 +129,7 @@ struct HostedElementHostTests {
         #expect(probe.renderers.count == 2)
     }
 
-    @Test("Releasing the hosted elements disposes once and attaches nothing afterwards")
+    @Test("Releasing the hosted elements disposes each attachment once")
     func explicitReleaseDisposesOnce() async throws {
         try await withGlobalResolver(nil) {
             let harness = try Harness()
@@ -141,13 +141,74 @@ struct HostedElementHostTests {
             #expect(harness.renderer.events == ["attached:1", "disposed"])
             #expect(child.superview == nil)
 
+            // Releasing again or removing the released occurrence sends nothing more.
             harness.configuration.customElementsViewModel.releaseHostedElements()
             harness.model.shown = false
             await harness.settle()
-            harness.model.shown = true
-            await harness.settle()
             #expect(harness.renderers.count == 1)
             #expect(harness.renderer.events == ["attached:1", "disposed"])
+        }
+    }
+
+    @Test("Release is not terminal: an element mounted later gets a fresh attachment")
+    func releaseIsNotTerminal() async throws {
+        try await withGlobalResolver(nil) {
+            let harness = try Harness()
+            try await harness.waitUntil { harness.renderers.count == 1 }
+            let released = harness.attachment
+
+            harness.configuration.customElementsViewModel.releaseHostedElements()
+            await harness.settle()
+            // The still-mounted slot is not re-attached by itself.
+            #expect(harness.renderers.count == 1)
+
+            harness.model.shown = false
+            await harness.settle()
+            harness.model.shown = true
+            try await harness.waitUntil { harness.renderers.count == 2 }
+            #expect(harness.renderers[0].events == ["attached:1", "disposed"])
+            #expect(harness.renderers[1].events == ["attached:1"])
+            #expect(harness.attachment !== released)
+            #expect(harness.attachment.container.window != nil)
+
+            // The fresh attachment still ends with the occurrence.
+            harness.model.shown = false
+            try await harness.waitUntil { harness.renderers[1].events.last == "disposed" }
+            #expect(harness.renderers[1].events == ["attached:1", "disposed"])
+        }
+    }
+
+    @Test("Two hosted elements taking one position in turn never share an attachment")
+    func alternatingElementsAtOnePositionKeepOwnAttachments() async throws {
+        try await withGlobalResolver(nil) {
+            let harness = try Harness()
+            try await harness.waitUntil { harness.renderers.count == 1 }
+            let hero = harness.renderers[0]
+            #expect(hero.ids == ["hero"])
+
+            // Another custom_id at the same structural position.
+            harness.model.second = true
+            try await harness.waitUntil { harness.renderers.count == 2 && hero.events.last == "disposed" }
+            let side = harness.renderers[1]
+            #expect(side.ids == ["side"])
+            #expect(side.events == ["attached:1"])
+            #expect(hero.events == ["attached:1", "disposed"])
+            #expect(hero.ids == ["hero"])
+            #expect(harness.attachment.container.window != nil)
+
+            // Back to the first element: a new attach, the second one ends once.
+            harness.model.second = false
+            try await harness.waitUntil { harness.renderers.count == 3 && side.events.last == "disposed" }
+            #expect(side.events == ["attached:1", "disposed"])
+            #expect(side.ids == ["side"])
+            #expect(harness.renderers[2].ids == ["hero"])
+
+            // A new screen instance at the same position is a new occurrence too.
+            harness.model.otherScreen = true
+            try await harness.waitUntil { harness.renderers.count == 4 && harness.renderers[2].events.last == "disposed" }
+            #expect(harness.renderers[2].events == ["attached:1", "disposed"])
+            #expect(harness.renderers[3].events == ["attached:1"])
+            #expect(harness.renderers.allSatisfy { $0.events.filter { $0 == "disposed" }.count <= 1 })
         }
     }
 
@@ -159,13 +220,12 @@ struct HostedElementHostTests {
         do {
             let viewModel = AdaptyUICustomElementsViewModel(customElementsResolver: nil)
             weakViewModel = viewModel
-            let attachment = viewModel.hostedElements.attach(
+            _ = viewModel.hostedElements.attach(
                 fixture.occurrence,
                 factory: probe.factory,
                 context: fixture.context(),
                 hostWidth: nil
             )
-            #expect(attachment != nil)
             #expect(probe.renderers.single?.events == ["attached:1"])
         }
         #expect(weakViewModel == nil)
@@ -354,11 +414,17 @@ private func pollUntil(
     let deadline = ContinuousClock.now + timeout
     while !condition() {
         guard ContinuousClock.now < deadline else {
-            Issue.record("condition not met within \(timeout)", sourceLocation: sourceLocation)
-            return
+            // Thrown so that a test does not go on to index into state that never arrived.
+            throw PollTimeout(timeout: timeout, sourceLocation: sourceLocation)
         }
         try await Task.sleep(for: .milliseconds(10))
     }
+}
+
+private struct PollTimeout: Error, CustomStringConvertible {
+    let timeout: Duration
+    let sourceLocation: SourceLocation
+    var description: String { "condition not met within \(timeout) at \(sourceLocation)" }
 }
 
 @MainActor
@@ -375,6 +441,8 @@ private final class HarnessModel: ObservableObject {
     @Published var shown = true
     @Published var identity = 0
     @Published var alternate = false
+    @Published var second = false
+    @Published var otherScreen = false
     @Published var hostWidth: CGFloat? = 320
     @Published var isEnabled = true
 }
@@ -383,6 +451,8 @@ private final class HarnessModel: ObservableObject {
 private final class RecordingRenderer: AdaptyHostedElementRenderer {
     private(set) var events: [String] = []
     private(set) var enabled: [Bool] = []
+    /// `id` from the payload of every delivered context.
+    private(set) var ids: [String] = []
     private(set) var slot: (any AdaptySlotAttachment)?
 
     func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext, visibility: AdaptySlotVisibility) {
@@ -411,6 +481,7 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
         let value = (context.variableJSONValue(byKey: "value") as? NSNumber).map { "\($0.intValue)" } ?? "nil"
         events.append("\(event):\(value)")
         enabled.append(context.isEnabled)
+        ids.append(context.payloadDictionary?["id"] as? String ?? "?")
     }
 }
 
@@ -514,14 +585,14 @@ private struct HarnessRoot: View {
                     AdaptyUICustomElementView(fixture.element)
                         .padding(0)
                 } else {
-                    AdaptyUICustomElementView(fixture.element)
+                    AdaptyUICustomElementView(model.second ? fixture.secondElement : fixture.element)
                         .id(model.identity)
                 }
             }
         }
         .frame(width: 320, height: 200, alignment: .topLeading)
         .disabled(!model.isEnabled)
-        .withScreenInstance(fixture.screen)
+        .withScreenInstance(model.otherScreen ? fixture.otherScreen : fixture.screen)
         .withCustomElementsHostWidth(model.hostWidth)
         .environmentObjects(
             stateViewModel: configuration.stateViewModel,
@@ -553,7 +624,10 @@ private struct StandaloneRoot: View {
 private struct Fixture {
     let configuration: AdaptyUIBuilder.FlowConfiguration
     let element: VC.CustomElement
+    /// Same type and binding, another `custom_id`.
+    let secondElement: VC.CustomElement
     let screen: VS.ScreenInstance
+    let otherScreen: VS.ScreenInstance
 
     var occurrence: HostedElementOccurrence {
         HostedElementOccurrence(screenInstanceId: screen.id, customType: element.type, customId: element.id)
@@ -589,22 +663,34 @@ private struct Fixture {
             assetsResolver: nil,
             customElementsResolver: resolver
         )
-        element = VC.CustomElement(
-            id: "hero",
-            type: "rating",
-            assets: nil,
-            strings: nil,
-            bindings: ["value": Self.variable],
-            payload: nil,
-            fallback: nil
-        )
-        screen = try VS.ScreenInstance(
+        element = Self.element(id: "hero")
+        secondElement = Self.element(id: "side")
+        let mainScreen = try #require(viewConfiguration.screens["main"])
+        screen = VS.ScreenInstance(
             id: "screen-instance",
             navigatorId: "root",
-            configuration: #require(viewConfiguration.screens["main"]),
+            configuration: mainScreen,
+            contextPath: ["Screens", "main"]
+        )
+        otherScreen = VS.ScreenInstance(
+            id: "screen-instance-2",
+            navigatorId: "root",
+            configuration: mainScreen,
             contextPath: ["Screens", "main"]
         )
         try setBound(1)
+    }
+
+    private static func element(id: String) -> VC.CustomElement {
+        VC.CustomElement(
+            id: id,
+            type: "rating",
+            assets: nil,
+            strings: nil,
+            bindings: ["value": variable],
+            payload: "{\"id\":\"\(id)\"}",
+            fallback: nil
+        )
     }
 
     func setBound(_ value: Double) throws {

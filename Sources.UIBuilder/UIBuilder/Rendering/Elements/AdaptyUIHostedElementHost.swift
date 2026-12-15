@@ -12,6 +12,7 @@ import UIKit
 // binding lease. Inside a flow the attachment outlives transient view lifetime (window detach,
 // SwiftUI re-creating the representable); it ends when the occurrence leaves the rendered
 // configuration, on `releaseHostedElements()`, or when the owning view model is deallocated.
+// Release is not terminal: an element mounted afterwards gets a fresh attachment.
 
 /// One occurrence of a custom element in a flow: a screen instance and the element in it.
 /// Two elements with the same type and id in one screen instance share an occurrence.
@@ -49,7 +50,6 @@ final class AdaptyUIHostedElementRegistry {
     /// Kept apart from the registry so that `deinit` can dispose the attachments.
     private final class Store: @unchecked Sendable {
         var attachments: [HostedElementOccurrence: HostedSlotAttachment] = [:]
-        var isReleased = false
 
         @MainActor
         func disposeAll() {
@@ -70,17 +70,14 @@ final class AdaptyUIHostedElementRegistry {
         }
     }
 
-    var isReleased: Bool { store.isReleased }
-
     /// The live attachment of `occurrence`, adopted again, or a new one: the factory runs and the
-    /// renderer gets `attached`. `nil` once released.
+    /// renderer gets `attached`.
     func attach(
         _ occurrence: HostedElementOccurrence,
         factory: AdaptyHostedFactory,
         context: AdaptyUICustomElementContext,
         hostWidth: CGFloat?
-    ) -> HostedSlotAttachment? {
-        guard !store.isReleased else { return nil }
+    ) -> HostedSlotAttachment {
         if let existing = store.attachments[occurrence] {
             existing.hostWidth = hostWidth
             existing.deliver(context)
@@ -97,10 +94,9 @@ final class AdaptyUIHostedElementRegistry {
         return attachment
     }
 
-    /// Ends every attachment; later attaches are refused. For the cross-platform host's teardown.
+    /// Ends every attachment (`disposed` once each). Not terminal: a slot mounted afterwards gets
+    /// a fresh attachment; a slot still mounted keeps its ended one. For the cross-platform host's teardown.
     func release() {
-        guard !store.isReleased else { return }
-        store.isReleased = true
         store.disposeAll()
     }
 
@@ -426,25 +422,35 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
 
     func makeUIView(context _: Context) -> AdaptyUIHostedElementFrameView {
         let frameView = AdaptyUIHostedElementFrameView()
-        let attachment: HostedSlotAttachment? = switch source {
+        attach(into: frameView)
+        return frameView
+    }
+
+    func updateUIView(_ frameView: AdaptyUIHostedElementFrameView, context _: Context) {
+        // Another occurrence at this position (the slot is keyed by occurrence, so this is a
+        // guard): the old one is let go and this one attaches; contexts never cross.
+        if case let .occurrence(_, occurrence) = source, frameView.attachment?.occurrence != occurrence {
+            frameView.dismantle()
+            attach(into: frameView)
+            return
+        }
+        guard let attachment = frameView.attachment else { return }
+        attachment.hostWidth = hostWidth
+        attachment.deliver(elementContext)
+    }
+
+    private func attach(into frameView: AdaptyUIHostedElementFrameView) {
+        let attachment = switch source {
         case let .occurrence(registry, occurrence):
             registry.attach(occurrence, factory: factory, context: elementContext, hostWidth: hostWidth)
         case .standalone:
             HostedSlotAttachment(occurrence: nil, registry: nil, renderer: factory(), hostWidth: hostWidth)
         }
-        guard let attachment else { return frameView }
         // A standalone attachment is new here: this delivers `attached`.
         if case .standalone = source { attachment.deliver(elementContext) }
         attachment.show(in: frameView)
         attachment.sizing = sizing
         sizing.attachment = attachment
-        return frameView
-    }
-
-    func updateUIView(_ frameView: AdaptyUIHostedElementFrameView, context _: Context) {
-        guard let attachment = frameView.attachment else { return }
-        attachment.hostWidth = hostWidth
-        attachment.deliver(elementContext)
     }
 
     /// The frame view takes the allocation of the slot layout.

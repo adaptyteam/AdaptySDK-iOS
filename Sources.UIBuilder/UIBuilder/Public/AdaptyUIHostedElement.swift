@@ -120,6 +120,8 @@ public protocol AdaptySlotAttachment: AnyObject {
     func retire()
 }
 
+/// `attached` and `update` may be called synchronously inside a SwiftUI view update: do not
+/// publish SwiftUI or Combine state synchronously from them.
 @_spi(AdaptyCustomElementsHosting)
 @MainActor
 public protocol AdaptyHostedElementRenderer: AnyObject {

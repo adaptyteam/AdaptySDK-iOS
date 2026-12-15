@@ -48,15 +48,16 @@ struct AdaptyUICustomElementView: View {
             view.id(element.id)
         case let .hosted(factory):
             // Task 3d: authored fallback until the first frame, surrender.
+            let occurrence = HostedElementOccurrence(screenInstanceId: screen.id, customType: element.type, customId: element.id)
             AdaptyUIHostedElementSlot(
-                source: .occurrence(
-                    customElementsViewModel.hostedElements,
-                    HostedElementOccurrence(screenInstanceId: screen.id, customType: element.type, customId: element.id)
-                ),
+                source: .occurrence(customElementsViewModel.hostedElements, occurrence),
                 factory: factory,
                 context: context,
                 hostWidth: hostWidth
             )
+            // Keyed by occurrence for the same reason as above: another element or screen
+            // instance taking this position gets its own slot, sizing and attachment.
+            .id(occurrence)
         case .unserved:
             unservedBody
         }
