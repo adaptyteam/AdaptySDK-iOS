@@ -17,8 +17,8 @@ import UIKit
 /// reads slot sets from the decoded change events, binds through the host's session and answers
 /// offers with measured sizes. Flows are real UIBuilder renders whose script records custom element
 /// messages. The router is this runtime's own (the process router is not swapped, so this suite does
-/// not race `CustomElementRoutingTests`); one test swaps the global resolver (as the hosted UIBuilder
-/// suites do), the strict token flag is set only around synchronous submits.
+/// not race `CustomElementRoutingTests`); the global resolver is never touched (the fallback flow has
+/// its own ordinary resolver); the strict token flag is set only around synchronous submits.
 @Suite("Reference renderer integration through the plugin session", .serialized)
 @MainActor
 struct ReferenceRendererIntegrationTests {
@@ -172,15 +172,11 @@ struct ReferenceRendererIntegrationTests {
     @Test("A renderer surrender through the plugin shows the authored fallback once, in the same update")
     func surrenderShowsFallbackOnce() async throws {
         let markers = MarkerLog()
-        let fallbackResolver = FallbackResolver(markers: markers)
-        let saved = AdaptyUIBuilder.customElementsResolver
-        AdaptyUIBuilder.setCustomElementsResolver(fallbackResolver)
-        // Restore only our own: hosted UIBuilder suites swap the global resolver too.
-        defer { if (AdaptyUIBuilder.customElementsResolver as AnyObject?) === fallbackResolver { AdaptyUIBuilder.setCustomElementsResolver(saved) } }
         let runtime = Runtime()
         defer { runtime.restore() }
 
-        let host = try await FlowHost.make(runtime, title: "Reviews", withFallback: true)
+        // The fallback resolver is the flow's own: nothing reads the process-wide global resolver.
+        let host = try await FlowHost.make(runtime, title: "Reviews", fallback: FallbackResolver(markers: markers))
         let renderer = ReferenceRenderer(runtime, host: host, subscriptionId: "s1")
         try await renderer.subscribe()
         try await host.waitForSteadyState(renderer)
@@ -189,9 +185,7 @@ struct ReferenceRendererIntegrationTests {
         let key = try #require(renderer.slots.values.first?.key)
         let made = markers.made["cta:r", default: 0]
 
-        // The wrapper's error boundary path. Hosted UIBuilder suites swap the global resolver across
-        // suspensions: ours is installed again and the hand-over checked within one main-actor turn.
-        AdaptyUIBuilder.setCustomElementsResolver(fallbackResolver)
+        // The wrapper's error boundary path; the hand-over is checked within the surrender's main-actor turn.
         #expect(try renderer.surrenderNow(key) == true)
         #expect(attachment.surrenderReason == .rendererFailed)
         host.layoutIfNeeded()
@@ -576,14 +570,20 @@ private final class FlowHost {
     globalThis.receipts = (globalThis.receipts || []).concat([event.element.id + ':' + event.payload.probe]); } }
     """
 
-    static func make(_ runtime: Runtime, title: String, withFallback: Bool = false) async throws -> FlowHost {
+    /// With `fallback`, the flow gets the authored `cta` fallback and a per-flow composite: the
+    /// session's own lookup (its declared types, its renderer) with `fallback` as the ordinary
+    /// resolver, so the fallback never depends on the process-wide global resolver.
+    static func make(_ runtime: Runtime, title: String, fallback: FallbackResolver? = nil) async throws -> FlowHost {
         let setup = AdaptyPluginFlowSetup(sessions: runtime.sessions)
         let ticket = setup.begin(viewId: viewId, types: types, protocol: SlotWire.protocolVersion)
-        #expect(setup.session != nil)
+        let session = try #require(setup.session as? HostedElementSession)
         let loaded = try #require(try await setup.load(
             ticket: ticket,
             isHostCurrent: { true },
-            load: { resolver in try Self.load(title: title, withFallback: withFallback, resolver: resolver) },
+            load: { resolver in
+                let flowResolver = fallback.map { AdaptyUIHostedElements(ordinary: $0, lookup: session.lookup) } ?? resolver
+                return try Self.load(title: title, withFallback: fallback != nil, resolver: flowResolver)
+            },
             release: { $0.configuration.customElementsViewModel.releaseHostedElements() }
         ))
         return try FlowHost(setup: setup, loaded: loaded)
@@ -820,8 +820,7 @@ private struct MarkerView: UIViewRepresentable {
     func updateUIView(_: UIButton, context _: Context) {}
 }
 
-/// Global resolver serving only `cta`, the authored fallback; the session's composite has no
-/// ordinary resolver, so it reaches this one at lookup time.
+/// Ordinary resolver of the fallback flow, serving only `cta`, the authored fallback.
 @MainActor
 private final class FallbackResolver: AdaptyUICustomElementsResolver {
     let markers: MarkerLog
