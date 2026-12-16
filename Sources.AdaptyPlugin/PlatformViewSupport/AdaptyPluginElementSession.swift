@@ -142,6 +142,8 @@ final class HostedElementSessions: PluginElementSessions {
     private final class Route {
         let viewId: String
         var session: HostedElementSession?
+        /// Epoch of the newest session opened on this route: a close publishes under it.
+        var lastOpenedEpoch: Int64?
         var published: SlotSetV1
         var dirty = false
 
@@ -200,6 +202,7 @@ final class HostedElementSessions: PluginElementSessions {
         let predecessor = route.session
         // The route moves to the new session before the predecessor ends: its close publishes nothing.
         route.session = session
+        route.lastOpenedEpoch = session.epoch
         markDirty(route)
         predecessor?.end(.fenced)
         return session
@@ -306,7 +309,7 @@ final class HostedElementSessions: PluginElementSessions {
     private func publish(_ route: Route) {
         route.dirty = false
         let last = route.published
-        guard let epoch = route.session?.epoch ?? last.epoch else { return }
+        guard let epoch = route.session?.epoch ?? route.lastOpenedEpoch else { return }
         let slots = route.session?.records() ?? []
         if last.epoch == epoch, last.slots == slots { return }
         let version = last.epoch == epoch ? last.version + 1 : 1

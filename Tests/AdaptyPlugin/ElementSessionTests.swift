@@ -28,6 +28,29 @@ struct ElementSessionTests {
         #expect(harness.frames.posted == 0)
     }
 
+    @Test("a host opened and closed between two frames publishes its empty set under its own epoch")
+    func closeBeforeFirstPublicationUsesItsOwnEpoch() throws {
+        let harness = try Harness()
+        let log = EmitLog()
+        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
+
+        let a = try harness.open("v")
+        harness.frames.tick()
+        try harness.attach(a)
+        harness.frames.tick()
+        #expect(log.sets.map(\.epoch) == [1, 1])
+
+        // B opens and closes before the next frame; A is fenced meanwhile.
+        let b = try harness.open("v")
+        b.close()
+        harness.frames.tick()
+        let last = try #require(log.sets.last)
+        #expect(last.epoch == 2, "the close is published under B's epoch, not A's")
+        #expect(last.slots.isEmpty)
+        #expect(last.supersedes(log.sets[0]))
+        #expect(log.sets.count == 3)
+    }
+
     @Test("an older (epoch, version) never replaces a newer one")
     func reorderedSnapshotsNeverRollBack() throws {
         let harness = try Harness()
