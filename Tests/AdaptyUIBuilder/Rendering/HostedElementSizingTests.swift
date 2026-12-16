@@ -291,12 +291,6 @@ struct HostedElementSizingTests {
         #expect(harness.model.idealWidth == 181)
         #expect(harness.model.lastSampleOffer?.token == 2)
 
-        // A token unknown to the window confirms nothing either.
-        harness.sample(CGSize(width: 150, height: 30), token: 99)
-        #expect(harness.model.frame == CGSize(width: 150, height: 30))
-        #expect(harness.model.idealWidth == 181)
-        #expect(harness.model.lastSampleOffer == nil)
-
         // An unbounded token pushed out of the last-16 window no longer confirms.
         for width in stride(from: CGFloat(10), through: 170, by: 10) { harness.select(width) }
         #expect(harness.model.offerWindow.count == 16)
@@ -311,6 +305,12 @@ struct HostedElementSizingTests {
         harness.select(100)
         harness.sample(CGSize(width: 175, height: 30), token: unbounded)
         #expect(harness.model.idealWidth == 175)
+
+        // A token unknown to the window confirms nothing either (last: it raises the applied token).
+        harness.sample(CGSize(width: 150, height: 30), token: 99)
+        #expect(harness.model.frame == CGSize(width: 150, height: 30))
+        #expect(harness.model.idealWidth == 175)
+        #expect(harness.model.lastSampleOffer == nil)
     }
 
     @Test("A superseded sample is ignored (per-binding serial)")
@@ -489,6 +489,56 @@ struct HostedElementSizingTests {
         #expect(harness.model.frame == nil)
         harness.sample(CGSize(width: 200, height: 30), token: 2)
         #expect(harness.model.frame == CGSize(width: 200, height: 30))
+        // Strict keeps rejecting a stale token after a newer one was applied.
+        harness.sample(CGSize(width: 100, height: 30), token: 1)
+        #expect(harness.model.frame == CGSize(width: 200, height: 30))
+    }
+
+    // Task 10f: monotonic token acceptance.
+
+    @Test("A late sample for a token older than the applied one is rejected")
+    func lateSampleForOlderTokenIsRejected() {
+        let harness = ModelHarness()
+        harness.select(nil)
+        harness.select(160)
+        #expect(harness.offers.map(\.token) == [1, 2])
+        harness.sample(CGSize(width: 160, height: 148), token: 2)
+        let invalidations = harness.invalidations
+        harness.sample(CGSize(width: 240, height: 131.33), token: 1)
+        #expect(harness.model.frame == CGSize(width: 160, height: 148))
+        #expect(harness.model.lastSampleOffer?.token == 2)
+        #expect(harness.invalidations == invalidations)
+    }
+
+    @Test("Old-token samples are accepted while no newer token was applied")
+    func oldTokenAcceptedUntilNewerApplied() {
+        let harness = ModelHarness()
+        harness.select(nil)
+        harness.select(160)
+        harness.sample(CGSize(width: 200, height: 40), token: 1)
+        harness.sample(CGSize(width: 210, height: 50), token: 1)
+        #expect(harness.model.frame == CGSize(width: 210, height: 50))
+    }
+
+    @Test("A new binding resets the applied token")
+    func clearFrameResetsAppliedToken() {
+        let harness = ModelHarness()
+        harness.select(nil)
+        harness.select(160)
+        harness.sample(CGSize(width: 160, height: 40), token: 2)
+        harness.model.clearFrame()
+        harness.sample(CGSize(width: 200, height: 40), token: 1)
+        #expect(harness.model.frame == CGSize(width: 200, height: 40))
+    }
+
+    @Test("An equal-token re-sample is accepted")
+    func equalTokenResampleAccepted() {
+        let harness = ModelHarness()
+        harness.select(nil)
+        harness.select(160)
+        harness.sample(CGSize(width: 160, height: 40), token: 2)
+        harness.sample(CGSize(width: 160, height: 60), token: 2)
+        #expect(harness.model.frame == CGSize(width: 160, height: 60))
     }
 }
 

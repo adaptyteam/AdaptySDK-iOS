@@ -618,8 +618,8 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
             attachment.leaseDidMount(self)
         }
 
-        /// Any sample of the live lease updates the frame; only a token in the offer window
-        /// can confirm the ideal width (Rev 11 §5.3).
+        /// A sample of the live lease updates the frame unless its token is older than the newest applied
+        /// one; only a token in the offer window can confirm the ideal width (Rev 11 §5.3).
         func submitMeasuredSize(_ points: CGSize, forOffer token: Int64) {
             guard isLive,
                   points.width.isFinite, points.height.isFinite,
@@ -640,8 +640,8 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
 // MARK: - Sizing (Rev 11 §4–5)
 
 enum HostedSizingExperiments {
-    /// Off by default (Rev 11): any sample of the live lease updates the frame, whatever its token.
-    /// On, only samples for the latest published token are accepted.
+    /// Off by default (Rev 11, Task 10f): a sample of the live lease updates the frame unless its token
+    /// is older than the newest applied one. On, only samples for the latest published token are accepted.
     @MainActor static var strictTokenAcceptance = false
 }
 
@@ -750,6 +750,8 @@ final class HostedSlotSizingModel {
     private(set) var idealWidth: CGFloat?
     /// Serial of the last applied sample of the current binding.
     private var lastSerial: Int64 = 0
+    /// Newest offer token applied in the current binding; a lower token is a late sample (Task 10f).
+    private var appliedToken: Int64?
     /// Offer named by the token of the last applied sample; `nil` outside the window.
     private(set) var lastSampleOffer: OfferRecord?
 
@@ -908,6 +910,7 @@ final class HostedSlotSizingModel {
         idealWidth = nil
         lastSampleOffer = nil
         lastSerial = 0
+        appliedToken = nil
         if hadGeometry { invalidate() }
     }
 
@@ -919,6 +922,12 @@ final class HostedSlotSizingModel {
               size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0
         else { return false }
         if HostedSizingExperiments.strictTokenAcceptance, token != currentOffer?.token { return false }
+        // Monotonic token acceptance: a late sample for an older offer never overwrites the frame.
+        if let appliedToken, token < appliedToken {
+            Log.ui.verbose("custom element sample for token \(token) rejected, token \(appliedToken) already applied")
+            return false
+        }
+        appliedToken = token
         lastSerial = serial
         let record = offerWindow.last { $0.token == token }
         lastSampleOffer = record
