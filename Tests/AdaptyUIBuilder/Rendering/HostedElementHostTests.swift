@@ -40,6 +40,48 @@ struct HostedElementHostTests {
         }
     }
 
+    @Test("the container gate takes input only while the element is enabled; drawing stays")
+    func containerGateFollowsEnabled() {
+        let container = AdaptyUIHostedElementContainerView()
+        container.frame = CGRect(x: 0, y: 0, width: 100, height: 40)
+        let field = UITextField()
+        container.addSubview(field)
+        container.isContentShown = true
+        #expect(container.isGateOpen && container.isInputOpen)
+        #expect(container.isUserInteractionEnabled && !container.accessibilityElementsHidden)
+
+        container.isEnabled = false
+        #expect(container.isGateOpen, "a disabled element is still drawn")
+        #expect(!container.isHidden)
+        #expect(!container.isInputOpen)
+        #expect(!container.isUserInteractionEnabled)
+        #expect(container.accessibilityElementsHidden)
+
+        container.isEnabled = true
+        #expect(container.isInputOpen && container.isUserInteractionEnabled && !container.accessibilityElementsHidden)
+
+        // Closed gate wins over enabled.
+        container.isEnabled = false
+        container.isEnabled = true
+        container.isEnded = true
+        #expect(!container.isGateOpen && !container.isInputOpen && container.isHidden)
+    }
+
+    @Test("the delivered context's enabled state reaches the container gate")
+    func deliveredEnabledReachesTheGate() async throws {
+        try await withGlobalResolver(nil) {
+            let harness = try Harness()
+            try await harness.waitUntil { harness.renderers.count == 1 }
+            #expect(harness.attachment.container.isEnabled)
+            harness.model.isEnabled = false
+            try await harness.waitUntil { harness.renderer.enabled.last == false }
+            #expect(!harness.attachment.container.isEnabled)
+            harness.model.isEnabled = true
+            try await harness.waitUntil { harness.renderer.enabled.last == true }
+            #expect(harness.attachment.container.isEnabled)
+        }
+    }
+
     @Test("A temporary window detach and a view re-creation keep the renderer")
     func factoryRunsOncePerAttach() async throws {
         try await withGlobalResolver(nil) {

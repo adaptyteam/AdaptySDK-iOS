@@ -218,7 +218,15 @@ final class AdaptyUIHostedElementContainerView: UIView {
         didSet { if isEnded != oldValue { updateGate() } }
     }
 
+    /// The element's effective enabled state; a disabled element draws but takes no input.
+    var isEnabled = true {
+        didSet { if isEnabled != oldValue { updateGate() } }
+    }
+
+    /// Content is drawn (shown, live, wide enough).
     private(set) var isGateOpen = true
+    /// Touch, focus, keyboard and accessibility reach the subtree: the gate is open and the element is enabled.
+    private(set) var isInputOpen = true
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -253,13 +261,15 @@ final class AdaptyUIHostedElementContainerView: UIView {
     private func updateGate() {
         let scale = max(window?.screen.scale ?? traitCollection.displayScale, 1)
         let open = isContentShown && !isEnded && bounds.width * scale >= 1 - 0.00001
-        guard open != isGateOpen else { return }
+        let inputOpen = open && isEnabled
+        guard open != isGateOpen || inputOpen != isInputOpen else { return }
         isGateOpen = open
-        // The subtree keeps its own flags; hiding the mount point covers drawing, touch and accessibility.
+        isInputOpen = inputOpen
+        // The subtree keeps its own flags; the mount point covers drawing, touch, focus and accessibility.
         isHidden = !open
-        accessibilityElementsHidden = !open
-        isUserInteractionEnabled = open
-        if !open { endEditing(true) }
+        accessibilityElementsHidden = !inputOpen
+        isUserInteractionEnabled = inputOpen
+        if !inputOpen { endEditing(true) }
     }
 
     @available(*, unavailable)
@@ -368,6 +378,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     func deliver(_ context: AdaptyUICustomElementContext) {
         guard !isEnded, let renderer else { return }
         self.context = context
+        container.isEnabled = context.isEnabled
         let key = context.deliveryKey
         guard key != delivered else { return }
         let isFirst = delivered == nil
