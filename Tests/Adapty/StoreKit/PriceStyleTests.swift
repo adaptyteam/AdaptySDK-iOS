@@ -85,6 +85,21 @@ struct PriceStyleTests {
         }
     }
 
+    /// Digits of different numbering systems in one price, or characters that are numbers but not
+    /// decimal digits: the style cannot read them and falls back.
+    @Test("A price it cannot read falls back", arguments: [
+        ("١٢.3 ر.س", "12.3"), // Arabic-Indic digits, then an ASCII one
+        ("3١٢", "312"), // ASCII, then Arabic-Indic
+        ("١٢.३", "12.3"), // Arabic-Indic, then Devanagari
+        ("¥1万", "10000"), // a CJK number that is not a digit
+        ("兆", "1000000000000"), // a CJK number above UInt32, no digit at all
+        ("①1", "11"), // a circled digit
+    ])
+    func unreadable(displayPrice: String, price: String) {
+        let style = Decimal.FormatStyle.Currency(code: "USD", locale: Locale(identifier: "en_US"))
+        #expect(AdaptyPriceStyle(displayPrice: displayPrice, price: Decimal(string: price)!, style: style) == nil)
+    }
+
     /// The text before the first digit and after the last one.
     static func split(_ string: String) -> (prefix: Substring, suffix: Substring) {
         let first = string.firstIndex(where: \.isNumber)!

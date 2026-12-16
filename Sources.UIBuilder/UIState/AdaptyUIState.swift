@@ -13,7 +13,6 @@ package typealias VS = AdaptyUIState
 @MainActor
 package final class AdaptyUIState: ObservableObject {
     let configuration: AdaptyUIConfiguration
-
     private let jsState: VS.JSState
 
     private(set) var started: Bool = false
@@ -23,6 +22,7 @@ package final class AdaptyUIState: ObservableObject {
     init(
         name: String = "AdaptyJSState",
         configuration: AdaptyUIConfiguration,
+        profileCache: ProfileCache,
         actionHandler: AdaptyUIActionHandler? = nil,
         isInspectable: Bool = false
     ) {
@@ -31,6 +31,7 @@ package final class AdaptyUIState: ObservableObject {
         jsState = .init(
             name: name,
             configuration: configuration,
+            profileCache: profileCache,
             actionHandler: actionHandler,
             isInspectable: isInspectable
         )
@@ -42,10 +43,10 @@ package final class AdaptyUIState: ObservableObject {
             .store(in: &cancellables)
     }
 
-    func startOnce() {
+    func startOnce(startPayload: [String: any Sendable]? = nil) {
         guard !started else { return }
         started = true
-        jsState.setEnvironmentConstants(configuration)
+        jsState.setEnvironmentConstants(configuration, startPayload)
         jsState.evaluateScripts(configuration.scripts)
     }
 
@@ -55,6 +56,7 @@ package final class AdaptyUIState: ObservableObject {
     }
 
     func sendSDKEvent(_ event: VS.SDKEvent) {
+        guard started else { return }
         jsState.sendSDKEvent(event)
     }
 
@@ -79,7 +81,7 @@ package final class AdaptyUIState: ObservableObject {
         let jsValue = try jsState.getValue(variable: variable, screenInstance: screenInstance)
         guard let converter, !jsValue.isString else { return String.fromJSValue(jsValue) }
         guard let object = jsValue.toObject() else { return nil }
-        return converter.toString(object, locale: configuration.locale)
+        return converter.toString(object)
     }
 
     func setValue(variable: VC.Variable, value: any JSValueConvertable, screenInstance: VS.ScreenInstance) throws(VS.Error) {
@@ -95,6 +97,6 @@ package final class AdaptyUIState: ObservableObject {
     }
 
     func send(message: AppMessage) throws(VS.Error) {
-         jsState.sendSDKEvent(.appMessage(message: message))
+        jsState.sendSDKEvent(.appMessage(message: message))
     }
 }

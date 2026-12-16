@@ -36,18 +36,20 @@ struct AdaptyUITransparentContainerView: View {
             + globalProxy.safeAreaInsets.bottom
 
         ScrollView {
-            AdaptyUIElementView(
-                element,
-                screenHolderBuilder: { EmptyView() }
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            .id(ScrollAnchor.footerTop)
-            .onGeometrySizeChange { footerSize = $0 }
-            .padding(.top, additionalTopPadding > 0.0 ? additionalTopPadding : nil)
-            .keyboardBottomPadding()
-            .scrollProgressTracker(kind: .footer, coordinateSpaceName: "adapty.container.transparent", viewportHeight: globalProxy.size.height)
+            VStack(spacing: 0) {
+                AdaptyUIElementView(
+                    element,
+                    screenHolderBuilder: { EmptyView() }
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .id(ScrollAnchor.footerTop)
+                .onGeometrySizeChange { footerSize = $0 }
+                .padding(.top, additionalTopPadding > 0.0 ? additionalTopPadding : nil)
+                .keyboardBottomPadding()
+                .scrollProgressTracker(kind: .footer, coordinateSpaceName: "adapty.container.transparent", viewportHeight: globalProxy.size.height)
 
-            Color.clear.frame(height: 0).id(ScrollAnchor.footerBottom)
+                Color.clear.frame(height: 0).id(ScrollAnchor.footerBottom)
+            }
         }
         .scrollIndicators(.hidden)
         // The scroll axis has no height for the content, whatever the stacks in it
@@ -55,6 +57,17 @@ struct AdaptyUITransparentContainerView: View {
         .declaringProposal(.vertical, unspecified: true)
         .scrollToFocusedField(using: scrollProxy, stateViewModel: stateViewModel)
         .onAppear {
+            DispatchQueue.main.async {
+                scrollProxy.scrollTo(ScrollAnchor.footerBottom, anchor: .bottom)
+            }
+        }
+        // The top padding follows the container size, the scroll position does not:
+        // pin the footer to its end again, as on appear. Only the width counts: the
+        // keyboard changes the height alone, and the footer must stay where the
+        // focused field put it after the keyboard goes away. A field still focused
+        // keeps its own position (`scrollToFocusedField`).
+        .onChange(of: globalProxy.size.width) { _ in
+            guard stateViewModel.focusedId == nil else { return }
             DispatchQueue.main.async {
                 scrollProxy.scrollTo(ScrollAnchor.footerBottom, anchor: .bottom)
             }

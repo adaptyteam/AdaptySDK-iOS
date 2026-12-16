@@ -5,9 +5,10 @@
 //  Created by Aleksei Valiano on 14.04.2026.
 //
 
-import AdaptyLogger
 import Foundation
 import JavaScriptCore
+
+fileprivate let logging = Log.js
 
 @objc protocol JSActionBridge: JSExport {
     func log(_ params: JSValue)
@@ -28,6 +29,8 @@ import JavaScriptCore
     func showRequestPermission(_ params: JSValue)
     func sendEvents(_ params: JSValue)
     func sendAnalyticsEvent(_ params: JSValue)
+    func getVirtualCurrencyBalance(_ params: JSValue) -> [String: UInt]?
+    func getVirtualCurrencyBalances() -> [String: [String: UInt]]
 }
 
 extension VS.JSActionDispatcher: JSActionBridge {
@@ -51,7 +54,7 @@ extension VS.JSActionDispatcher: JSActionBridge {
 
     func purchaseProduct(_ params: JSValue) {
         guard params.isObject else {
-            Log.viewState.error(#"SDK.purchaseProduct: parameter must be object"#)
+            logging.error(#"SDK.purchaseProduct: parameter must be object"#)
             return
         }
         purchaseProduct(
@@ -62,7 +65,7 @@ extension VS.JSActionDispatcher: JSActionBridge {
 
     func webPurchaseProduct(_ params: JSValue) {
         guard params.isObject else {
-            Log.viewState.error(#"SDK.webPurchaseProduct: parameter must be object"#)
+            logging.error(#"SDK.webPurchaseProduct: parameter must be object"#)
             return
         }
         webPurchaseProduct(
@@ -99,7 +102,7 @@ extension VS.JSActionDispatcher: JSActionBridge {
 
     func setTimer(_ params: JSValue) {
         guard params.isObject else {
-            Log.viewState.error(#"SDK.setTimer: parameter must be object"#)
+            logging.error(#"SDK.setTimer: parameter must be object"#)
             return
         }
         setTimer(
@@ -114,7 +117,7 @@ extension VS.JSActionDispatcher: JSActionBridge {
 
     func showAlertDialog(_ params: JSValue) {
         guard params.isObject else {
-            Log.viewState.error(#"SDK.showAlertDialog: parameter must be object"#)
+            logging.error(#"SDK.showAlertDialog: parameter must be object"#)
             return
         }
         showAlertDialog(
@@ -125,7 +128,7 @@ extension VS.JSActionDispatcher: JSActionBridge {
 
     func showRequestPermission(_ params: JSValue) {
         guard params.isObject else {
-            Log.viewState.error(#"SDK.showRequestPermission: parameter must be object"#)
+            logging.error(#"SDK.showRequestPermission: parameter must be object"#)
             return
         }
         showRequestPermission(
@@ -140,5 +143,30 @@ extension VS.JSActionDispatcher: JSActionBridge {
 
     func sendAnalyticsEvent(_ params: JSValue) {
         sendAnalyticsEvent(params.isObject ? (params.toDictionary() as? [String: any Sendable]) : nil)
+    }
+
+    func getVirtualCurrencyBalance(_ params: JSValue) -> [String: UInt]? {
+        guard params.isObject else {
+            logging.error(#"SDK.getVirtualCurrencyBalance: parameter must be object"#)
+            return nil
+        }
+
+        guard let value = params.forProperty("currency"), value.isString, let currency = value.toString() else {
+            logging.error(#"SDK.getVirtualCurrencyBalance: required parameter "currency" is missing"#)
+            return nil
+        }
+
+        guard let available = profileCache.virtualCurrencies?[currency] else {
+            Log.viewState.debug("SDK.getVirtualCurrencyBalance(\(currency)) = undefined")
+            return nil
+        }
+        Log.viewState.debug("SDK.getVirtualCurrencyBalance(\(currency)) = \(available)")
+        return ["available": available]
+    }
+
+    func getVirtualCurrencyBalances() -> [String: [String: UInt]] {
+        let available = profileCache.virtualCurrencies ?? [:]
+        Log.viewState.debug("SDK.getVirtualCurrencyBalances() = \(available.sortedLogDescription)")
+        return available.mapValues { ["available": $0] }
     }
 }

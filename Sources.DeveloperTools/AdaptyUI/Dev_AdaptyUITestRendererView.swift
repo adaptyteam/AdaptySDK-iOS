@@ -46,7 +46,9 @@ public extension AdaptyUI {
             customElementsResolver: (any AdaptyUICustomElementsResolver)?,
             systemRequestsHandler: AdaptyUISystemRequestsHandler?,
             rtlOverride: Bool?,
-            mockResponseDelay: TimeInterval = 1.5
+            mockResponseDelay: TimeInterval = 1.5,
+            startPayload: [String: any Sendable]? = nil,
+            virtualCurrencies: [String: UInt]? = nil
         ) {
             self.logId = logId
             self.observerModeResolver = observerModeResolver
@@ -93,6 +95,7 @@ public extension AdaptyUI {
                 logId: logId,
                 actionHandler: actionHandler,
                 viewConfiguration: viewConfiguration,
+                profile: virtualCurrencies.map { VC.ProfileVariables(virtualCurrencies: $0) },
                 isInspectable: true
             )
             stateViewModel = AdaptyUIStateViewModel(
@@ -125,7 +128,7 @@ public extension AdaptyUI {
                 stateHolder?.setProducts(previewProducts.asProductConstants())
             }
 
-            stateHolder.start()
+            stateHolder.start(startPayload: startPayload)
             productsViewModel.loadProductsIfNeeded()
         }
 
@@ -135,6 +138,12 @@ public extension AdaptyUI {
         /// a devtool can exercise the same channel a host app uses.
         public func sendAppMessage(_ arguments: [String: any Sendable]) {
             stateViewModel.sendAppMessage(arguments)
+        }
+
+        public func dev_setVirtualCurrencies(_ virtualCurrencies: [String: UInt]) {
+            stateViewModel.updateProfile(
+                virtualCurrencies: virtualCurrencies
+            )
         }
     }
 }
@@ -166,12 +175,15 @@ public struct Dev_AdaptyUIRendererView: View {
         assetsResolver: AdaptyUIAssetsResolver?,
         customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil,
         systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil,
+        tagResolver: AdaptyUITagResolver? = ["TEST_TAG": "Adapty"],
         showDebugOverlay: Bool = false,
         showsDebugPlaceholders: Bool = true,
         safeAreaOverride: EdgeInsets? = nil,
         interfaceOrientationOverride: Dev_InterfaceOrientation? = nil,
         rtlOverride: Bool? = nil,
         mockResponseDelay: TimeInterval = 1.5,
+        startPayload: [String: any Sendable]? = nil,
+        virtualCurrencies: [String: UInt]? = nil,
         didAppear: @escaping () -> Void,
         didDisappear: @escaping () -> Void,
         didPerformAction: @escaping (AdaptyUIBuilder.Action) -> Void,
@@ -200,13 +212,15 @@ public struct Dev_AdaptyUIRendererView: View {
                 viewConfiguration: wrapped,
                 previewProducts: previewProducts,
                 observerModeResolver: nil,
-                tagResolver: ["TEST_TAG": "Adapty"],
+                tagResolver: tagResolver,
                 timerResolver: nil,
                 assetsResolver: assetsResolver,
                 customElementsResolver: customElementsResolver,
                 systemRequestsHandler: systemRequestsHandler,
                 rtlOverride: rtlOverride,
-                mockResponseDelay: mockResponseDelay
+                mockResponseDelay: mockResponseDelay,
+                startPayload: startPayload,
+                virtualCurrencies: virtualCurrencies
             )
         )
 

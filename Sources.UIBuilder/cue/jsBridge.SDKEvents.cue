@@ -32,8 +32,14 @@ package jsBridge
 #SDKEvent: #ProductsLoadedMessage | 
            #PurchaseMessage | 
            #RestorePurchasesMessage |
-           #ApplicationMessage
-    
+           #ApplicationMessage |
+           #ProfileDidChangeMessage
+
+#ProfileDidChangeMessage: {
+    id!: string
+    name!: "profileDidChange"
+}
+
 #ProductsLoadedMessage: {
     id!: string
     name!: "productsLoaded"

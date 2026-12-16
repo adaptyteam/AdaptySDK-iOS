@@ -32,7 +32,7 @@ package struct AdaptyPriceStyle: Sendable, Equatable {
         let chars = Array(displayPrice)
         guard let first = chars.firstIndex(where: \.isPriceDigit),
               let last = chars.lastIndex(where: \.isPriceDigit),
-              let zero = chars[first].unicodeScalars.first.flatMap({ Unicode.Scalar($0.value - UInt32(chars[first].wholeNumberValue!)) })
+              let zero = chars[first].digitZero
         else { return nil }
 
         // The number: digit groups split by single separators.
@@ -40,6 +40,8 @@ package struct AdaptyPriceStyle: Sendable, Equatable {
         var separators = [Character]()
         for char in chars[first ... last] {
             if char.isPriceDigit {
+                // Digits of two numbering systems are not one number.
+                guard char.digitZero == zero else { return nil }
                 groups[groups.count - 1].append(char)
             } else if groups.last!.isEmpty || !char.isPriceSeparator {
                 return nil
@@ -125,7 +127,15 @@ package struct AdaptyPriceStyle: Sendable, Equatable {
 }
 
 private extension Character {
-    var isPriceDigit: Bool { wholeNumberValue != nil && unicodeScalars.count == 1 }
+    /// The zero of the numbering system of a decimal digit: `0` for `7`, `٠` for `٧`.
+    var digitZero: Unicode.Scalar? {
+        guard unicodeScalars.count == 1, let scalar = unicodeScalars.first,
+              scalar.properties.numericType == .decimal, let value = wholeNumberValue
+        else { return nil }
+        return Unicode.Scalar(scalar.value - UInt32(value))
+    }
+
+    var isPriceDigit: Bool { digitZero != nil }
     var isPriceSeparator: Bool { [".", ",", "'", "\u{2019}", "\u{066B}", "\u{066C}"].contains(self) || isWhitespace }
 }
 

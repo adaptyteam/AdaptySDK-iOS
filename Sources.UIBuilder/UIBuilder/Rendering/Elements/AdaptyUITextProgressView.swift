@@ -47,6 +47,7 @@ struct AdaptyUITextProgressView: View {
                     progress: progress,
                     assetsCache: assetsViewModel.cache,
                     stateViewModel: stateViewModel,
+                    stateRevision: stateViewModel.stateRevision,
                     customTagResolver: customTagResolverViewModel,
                     colorScheme: colorScheme,
                     screen: screen
@@ -89,6 +90,10 @@ private struct AnimatedProgressTextModifier: ViewModifier, @preconcurrency Anima
     let progress: VC.TextProgress
     let assetsCache: AdaptyUIAssetsCache
     let stateViewModel: AdaptyUIStateViewModel
+    /// Tags read the flow state lazily, so without this the modifier looks unchanged
+    /// after a state update (a script variable, virtual currency balances) and SwiftUI
+    /// never re-evaluates its body.
+    let stateRevision: UInt
     let customTagResolver: AdaptyUITagResolverViewModel
     let colorScheme: ColorScheme
     let screen: VS.ScreenInstance

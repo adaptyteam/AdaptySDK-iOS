@@ -15,6 +15,7 @@ extension VS {
         case willRestorePurchases(id: String)
         case didRestorePurchases(id: String, result: RestorePurchasesResult)
         case appMessage(message: VS.AppMessage)
+        case profileDidChange(id: String)
     }
 }
 
@@ -26,6 +27,7 @@ extension VS.SDKEvent {
         case willRestorePurchases
         case didRestorePurchases
         case appMessage
+        case profileDidChange
     }
 
     var debugString: String {
@@ -42,6 +44,8 @@ extension VS.SDKEvent {
             "{\(id)  event: \(Name.didRestorePurchases.rawValue), result:\(result.rawValue) }"
         case let .appMessage(message):
             message.debugString
+        case let .profileDidChange(id):
+            "{\(id) event: \(Name.profileDidChange.rawValue) }"
         }
     }
 }
@@ -87,6 +91,11 @@ extension VS.SDKEvent: JSValueConvertable {
             return object
         case let .appMessage(message):
             return message.toJSValue(in: context)
+        case let .profileDidChange(id):
+            let object = JSValue(newObjectIn: context)!
+            object.setValue(id, forProperty: "id")
+            object.setValue(Name.profileDidChange.rawValue, forProperty: "name")
+            return object
         }
     }
 }

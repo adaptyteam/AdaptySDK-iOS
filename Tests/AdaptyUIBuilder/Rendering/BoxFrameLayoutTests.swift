@@ -39,6 +39,7 @@ struct BoxFrameLayoutTests {
     /// it at the origin with the same proposal and records where it went. It takes
     /// whatever it is offered itself, so an infinite child does not make its own
     /// origin invalid.
+    @available(iOS 16.0, *)
     struct Root: Layout {
         let proposal: ProposedViewSize
         let frames: Frames
@@ -56,6 +57,7 @@ struct BoxFrameLayoutTests {
 
     /// Passes everything through to the child and records where it was placed.
     /// A geometry reader would not do: centred on an infinite box it lands at NaN.
+    @available(iOS 16.0, *)
     struct ChildProbe: Layout {
         let frames: Frames
 
@@ -88,6 +90,7 @@ struct BoxFrameLayoutTests {
         }
     }
 
+    @available(iOS 16.0, *)
     struct Case: CustomStringConvertible {
         let width: Bounds
         let height: Bounds
@@ -126,6 +129,7 @@ struct BoxFrameLayoutTests {
         }
     }
 
+    @available(iOS 16.0, *)
     static func cases(count: Int) -> [Case] {
         var generator = Generator(state: 42)
         return (0 ..< count).map { _ in
@@ -144,6 +148,7 @@ struct BoxFrameLayoutTests {
         }
     }
 
+    @available(iOS 16.0, *)
     static func render(_ view: some View) {
         // Without the safe area the root sits at the origin of the window on every
         // device: unequal top and bottom insets would move it by half their difference.
@@ -161,6 +166,7 @@ struct BoxFrameLayoutTests {
         #endif
     }
 
+    @available(iOS 16.0, *)
     static func frames(_ testCase: Case, custom: Bool) -> Frames {
         let frames = Frames()
         let child = ChildProbe(frames: frames) { testCase.child.view }
@@ -200,6 +206,7 @@ struct BoxFrameLayoutTests {
     /// infinity on each axis, every kind of bound, children that keep their size,
     /// take any offer, have bounds of their own, wrap or keep an aspect ratio,
     /// all nine alignments in both directions.
+    @available(iOS 16.0, *)
     @Test("Box frame places like the native frame")
     func placesLikeTheNativeFrame() {
         var mismatches: [String] = []
@@ -230,6 +237,7 @@ struct BoxFrameLayoutTests {
     /// (`min: 0` on the other one), and across a `fill_max` box, where the native
     /// frame takes the proposal on one axis and hands the child's answer back on
     /// the other.
+    @available(iOS 16.0, *)
     @Test(
         "Box frame places the child with the proposal it measured with",
         arguments: [
@@ -262,6 +270,7 @@ struct BoxFrameLayoutTests {
     /// A `fill_max` box is as long as its parent proposes, even when the content is
     /// longer, and the overflow follows the box's alignment: top keeps the top of
     /// the content at the top of the box, bottom its bottom, center splits it.
+    @available(iOS 16.0, *)
     @Test(
         "fill_max box keeps the proposal and aligns overflowing content",
         arguments: [
@@ -295,6 +304,7 @@ struct BoxFrameLayoutTests {
     /// The same across: a `fill_max` box is as wide as its parent proposes, and a
     /// wider content follows `h_align`. Left-to-right only: under right-to-left the
     /// probe records frames in mirrored coordinates, not where they are drawn.
+    @available(iOS 16.0, *)
     @Test(
         "fill_max box keeps the proposal and aligns overflowing content across",
         arguments: [

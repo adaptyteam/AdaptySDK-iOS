@@ -18,6 +18,10 @@ extension Schema.RichText {
     var isEmpty: Bool {
         items.isEmpty
     }
+
+    func itemsWithApplyLocale(_ locale: Locale) -> [VC.RichText.Item] {
+        items.map { $0.applyLocale(locale) }
+    }
 }
 
 extension Schema.RichText: Decodable {
