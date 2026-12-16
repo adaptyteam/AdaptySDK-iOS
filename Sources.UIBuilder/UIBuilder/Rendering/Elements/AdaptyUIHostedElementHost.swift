@@ -396,6 +396,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     }
 
     /// Placement of the slot layout: the proposal is the target width (Rev 11 §4.3).
+    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
     func select(_ proposal: ProposedViewSize) {
         guard !isEnded else { return }
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
@@ -406,6 +407,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     }
 
     /// Rule 4 of Rev 11; reads the model only.
+    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
     func answer(_ proposal: ProposedViewSize) -> CGSize {
         sizingModel.answer(proposal)
     }
@@ -933,6 +935,7 @@ final class HostedSlotSizingModel {
 
     /// Rule 4: a finite `p` answers `min(F, p, host ceiling)`, `nil` or infinite `I ?? F ?? 0`;
     /// the height is the frame height, at least 1; 0 × 1 without a frame.
+    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
     func answer(_ proposal: ProposedViewSize) -> CGSize {
         guard let frame else { return CGSize(width: 0, height: 1) }
         let height = max(frame.height, 1)
@@ -974,11 +977,13 @@ final class AdaptyUIHostedSlotSizing: ObservableObject {
         }
     }
 
+    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
     func answer(_ proposal: ProposedViewSize) -> CGSize {
         attachment?.answer(proposal) ?? CGSize(width: 0, height: 1)
     }
 
     /// Only the slot view the attachment is shown in selects.
+    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
     func place(_ proposal: ProposedViewSize) {
         guard let attachment, attachment.sizing === self else { return }
         attachment.select(proposal)
