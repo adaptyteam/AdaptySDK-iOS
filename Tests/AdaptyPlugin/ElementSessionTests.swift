@@ -349,12 +349,10 @@ struct ElementSessionTests {
             return
         }
         #expect(claimant == ObjectIdentifier(resolver))
-        // An undeclared type is not claimed (no ordinary or global resolver serves it here).
-        let previous = AdaptyUIBuilder.customElementsResolver
-        #expect(previous == nil)
-        guard case .unserved = resolver.resolution(type: "other", id: "hero", context: harness.fixture.context()) else {
+        // An undeclared type is not claimed by the session; the process-global resolver is not read.
+        #expect(session.lookup("other", "hero") == nil)
+        if case let .hosted(_, other) = resolver.resolution(type: "other", id: "hero", context: harness.fixture.context()), other == claimant {
             Issue.record("an undeclared type was claimed")
-            return
         }
 
         // A real UIBuilder attachment feeds the session with the projected live context.
