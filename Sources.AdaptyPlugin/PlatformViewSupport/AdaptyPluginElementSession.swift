@@ -378,10 +378,8 @@ final class HostedElementSession: PluginElementSession {
             completion(.detached)
             return
         }
-        // The SPI send is async; the attachment's queue settles it exactly once.
-        Task { @MainActor in
-            completion(await attachment.send(payload))
-        }
+        // Enqueued synchronously: the attachment's FIFO sees the caller's order.
+        attachment.send(payload, completion: completion)
     }
 
     func surrender(_ key: SlotKey, reason: AdaptySlotFailure) -> Bool {

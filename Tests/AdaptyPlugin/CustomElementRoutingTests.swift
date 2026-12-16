@@ -154,6 +154,56 @@ struct CustomElementRoutingTests {
         expectJSONEqual(try Fixtures.response("send-accepted.json"), response, "settled reply")
     }
 
+    @Test("the ordered entry reaches the attachment FIFO synchronously, in call order, surrender after send included")
+    func orderedEntryPreservesCallOrder() throws {
+        let harness = try Harness()
+        defer { harness.restore() }
+        let session = try harness.open()
+        let attachment = FakeAttachment()
+        attachment.holds = true
+        _ = try harness.attach(session, attachment)
+
+        var big = try #require(Fixtures.request("send-accepted.json") as? [String: Any])
+        var small = big
+        big["payload"] = ["n": 1, "pad": String(repeating: "x", count: 200_000)]
+        small["payload"] = ["n": 2]
+        var surrender = try #require(Fixtures.request("surrender-applied.json") as? [String: Any])
+        surrender["handle"] = big["handle"]
+        surrender["epoch"] = big["epoch"]
+
+        let replies = Box<[Data]>([])
+        let enqueue = { (method: String, args: [String: Any]) throws in
+            let data = try JSONSerialization.data(withJSONObject: args)
+            let known = AdaptyPlugin.executeCustomElementRequest(method: method, withJson: data) { replies.value.append($0) }
+            #expect(known)
+        }
+        try enqueue(SlotWire.methodSend, big)
+        try enqueue(SlotWire.methodSend, small)
+        // No hop between the call and the enqueue.
+        #expect(attachment.sent.compactMap { $0["n"] as? Int } == [1, 2])
+        try enqueue(SlotWire.methodSurrender, surrender)
+        #expect(attachment.surrenders.count == 1)
+        #expect(attachment.sent.count == 2)
+        #expect(replies.value.count == 1) // the surrender reply; the sends wait for settlement
+        attachment.releaseHeld()
+        #expect(replies.value.count == 3)
+    }
+
+    @Test("the ordered entry answers a malformed request through the failure branch and ignores other methods")
+    func orderedEntryMalformedAndUnknown() throws {
+        let harness = try Harness()
+        defer { harness.restore() }
+        let replies = Box<[Data]>([])
+        let handled = AdaptyPlugin.executeCustomElementRequest(method: SlotWire.methodSend, withJson: Data("{}".utf8)) { replies.value.append($0) }
+        #expect(handled)
+        let first = try #require(replies.value.first)
+        let failure = try #require(JSONSerialization.jsonObject(with: first) as? [String: Any])
+        #expect(failure["error"] != nil)
+        let other = AdaptyPlugin.executeCustomElementRequest(method: "get_paywall", withJson: Data("{}".utf8)) { replies.value.append($0) }
+        #expect(!other)
+        #expect(replies.value.count == 1)
+    }
+
     @Test("surrender routes and returns the fixture shape; a repeat is not applied")
     func surrenderRoutesAndReturnsTheFixtureShape() async throws {
         let harness = try Harness()
@@ -497,8 +547,8 @@ struct CustomElementRoutingTests {
         }
     }
 
-    @Test("a send on a live key followed by a fence in the same turn is detached and never dispatched")
-    func sendThenFenceInTheSameTurnIsDetached() async throws {
+    @Test("a send enqueues before a later fence in the same turn (dispatched); a send after the fence is detached")
+    func sendThenFenceInTheSameTurn() async throws {
         let harness = try Harness()
         defer { harness.restore() }
         let probe = RegistryProbe()
@@ -518,10 +568,14 @@ struct CustomElementRoutingTests {
 
         let result = Box<AdaptySlotSendResult?>(nil)
         session.send(key, payload: ["n": 2]) { result.value = $0 }
+        // Enqueued synchronously (FIFO): a bound, enabled slot dispatched it before the fence.
+        #expect(result.value == .accepted)
+        #expect(probe.dispatched.value == 2)
         _ = try harness.open()
-        try await waitUntil { result.value != nil }
-        #expect(result.value == .detached)
-        #expect(probe.dispatched.value == 1)
+        let late = Box<AdaptySlotSendResult?>(nil)
+        session.send(key, payload: ["n": 3]) { late.value = $0 }
+        #expect(late.value == .detached)
+        #expect(probe.dispatched.value == 2)
     }
 }
 
@@ -643,7 +697,7 @@ private final class FakeAttachment: AdaptySlotAttachment {
     private(set) var sent: [[String: any Sendable]] = []
     private(set) var surrenders: [AdaptySlotFailure] = []
     private(set) var retireCount = 0
-    private var held: [CheckedContinuation<AdaptySlotSendResult, Never>] = []
+    private var held: [@MainActor (AdaptySlotSendResult) -> Void] = []
 
     var heldCount: Int { held.count }
     private var isEnded: Bool { retireCount > 0 || !surrenders.isEmpty }
@@ -652,17 +706,16 @@ private final class FakeAttachment: AdaptySlotAttachment {
         isEnded ? nil : FakeBinding()
     }
 
-    func send(_ payload: [String: any Sendable]) async -> AdaptySlotSendResult {
-        guard !isEnded else { return .detached }
+    func send(_ payload: [String: any Sendable], completion: @escaping @MainActor (AdaptySlotSendResult) -> Void) {
+        guard !isEnded else { return completion(.detached) }
         sent.append(payload)
-        guard holds else { return result }
-        return await withCheckedContinuation { held.append($0) }
+        if holds { held.append(completion) } else { completion(result) }
     }
 
     func releaseHeld() {
-        let continuations = held
+        let completions = held
         held = []
-        continuations.forEach { $0.resume(returning: result) }
+        completions.forEach { $0(result) }
     }
 
     func surrender(_ reason: AdaptySlotFailure) {

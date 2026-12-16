@@ -126,7 +126,7 @@ public protocol AdaptySlotAttachment: AnyObject {
     /// Otherwise it waits in this attachment's FIFO (16 entries, 2 s each) and is dispatched on the
     /// confirmed bind; a disabled element is rejected at once, also before the bind, and a waiting
     /// send settles `disabled` if the element is disabled when the bind comes.
-    func send(_ payload: [String: any Sendable]) async -> AdaptySlotSendResult
+    func send(_ payload: [String: any Sendable], completion: @escaping @MainActor (AdaptySlotSendResult) -> Void)
 
     /// Gives the occurrence up to the next candidate (ordinary resolver, then authored fallback).
     func surrender(_ reason: AdaptySlotFailure)
@@ -134,6 +134,16 @@ public protocol AdaptySlotAttachment: AnyObject {
     /// Ends the attachment without a fallback: pending sends settle `detached`, the binding is
     /// revoked and a later `beginBinding` is a no-op.
     func retire()
+}
+
+@_spi(AdaptyCustomElementsHosting)
+public extension AdaptySlotAttachment {
+    /// The async form of `send(_:completion:)`: enqueued synchronously, settled once.
+    func send(_ payload: [String: any Sendable]) async -> AdaptySlotSendResult {
+        await withCheckedContinuation { continuation in
+            send(payload) { continuation.resume(returning: $0) }
+        }
+    }
 }
 
 /// `attached` and `update` may be called synchronously inside a SwiftUI view update: do not

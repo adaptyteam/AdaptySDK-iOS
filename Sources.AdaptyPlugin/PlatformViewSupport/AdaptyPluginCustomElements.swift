@@ -26,6 +26,46 @@ public extension AdaptyPlugin {
     }
 }
 
+// MARK: - Ordered entry
+
+@_spi(AdaptyCustomElementsHosting)
+public extension AdaptyPlugin {
+    /// The ordered entry of the four custom element methods (subscribe, unsubscribe, send, surrender).
+    /// Decodes and routes synchronously on the main actor, so calls made in order reach the sessions
+    /// (and a send the attachment's FIFO) in that order; unlike `execute`, nothing hops between the
+    /// caller and the enqueue. `completion` runs exactly once: at once, or on a send's settlement.
+    /// Returns `false` for any other method (nothing ran; use `execute`).
+    @MainActor
+    @discardableResult
+    static func executeCustomElementRequest(
+        method: String,
+        withJson jsonData: AdaptyJsonData,
+        completion: @escaping @MainActor (AdaptyJsonData) -> Void
+    ) -> Bool {
+        let router = CustomElementRouter.current
+        func decoded<Request: AdaptyPluginRequest>(_ type: Request.Type, _ route: (Request) -> Void) {
+            do {
+                route(try jsonData.decode(type))
+            } catch {
+                completion(.failure(AdaptyPluginError.decodingFailed(message: "Request params of method:\(Request.method) is invalid", error)))
+            }
+        }
+        switch method {
+        case SlotWire.methodSubscribe:
+            decoded(Request.AdaptyUISubscribeCustomElements.self) { completion(router.subscribe($0.wire)) }
+        case SlotWire.methodUnsubscribe:
+            decoded(Request.AdaptyUIUnsubscribeCustomElements.self) { completion(router.unsubscribe($0.wire)) }
+        case SlotWire.methodSend:
+            decoded(Request.AdaptyUISendCustomElementMessage.self) { router.send($0.wire, reply: completion) }
+        case SlotWire.methodSurrender:
+            decoded(Request.AdaptyUISurrenderCustomElement.self) { completion(router.surrender($0.wire)) }
+        default:
+            return false
+        }
+        return true
+    }
+}
+
 // MARK: - Event
 
 extension FlowViewEvent {
@@ -73,16 +113,22 @@ final class CustomElementRouter {
 
     /// Replies once the attachment settles the send; no current session or a stale key is `detached` at once.
     func send(_ request: SlotSendRequestV1) async -> AdaptyJsonData {
-        let status: AdaptySlotSendResult
-        if let session = sessions.current(viewId: request.viewId) {
-            let payload = request.payload.mapValues(\.plainValue)
-            status = await withCheckedContinuation { continuation in
-                session.send(request.key, payload: payload) { continuation.resume(returning: $0) }
-            }
-        } else {
-            status = .detached
+        await withCheckedContinuation { continuation in
+            send(request) { continuation.resume(returning: $0) }
         }
-        return .success(SlotSendReplyV1(status: status))
+    }
+
+    /// Enqueues the send synchronously (the attachment's FIFO sees the caller's order); `reply` runs
+    /// exactly once, on settlement.
+    func send(_ request: SlotSendRequestV1, reply: @escaping @MainActor (AdaptyJsonData) -> Void) {
+        guard let session = sessions.current(viewId: request.viewId) else {
+            reply(.success(SlotSendReplyV1(status: .detached)))
+            return
+        }
+        let payload = request.payload.mapValues(\.plainValue)
+        session.send(request.key, payload: payload) { status in
+            reply(.success(SlotSendReplyV1(status: status)))
+        }
     }
 
     func surrender(_ request: SlotSurrenderRequestV1) -> AdaptyJsonData {

@@ -463,12 +463,6 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         return lease
     }
 
-    func send(_ payload: [String: any Sendable]) async -> AdaptySlotSendResult {
-        await withCheckedContinuation { continuation in
-            send(payload) { continuation.resume(returning: $0) }
-        }
-    }
-
     /// Settles `completion` exactly once: synchronously unless the send waits for a confirmed bind.
     func send(_ payload: [String: any Sendable], completion: @escaping @MainActor (AdaptySlotSendResult) -> Void) {
         sendQueue.send(payload, completion: completion)

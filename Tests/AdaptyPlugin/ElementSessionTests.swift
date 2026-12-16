@@ -578,10 +578,10 @@ private final class FakeAttachment: AdaptySlotAttachment {
         return FakeBinding()
     }
 
-    func send(_ payload: [String: any Sendable]) async -> AdaptySlotSendResult {
-        guard !isEnded else { return .detached }
+    func send(_ payload: [String: any Sendable], completion: @escaping @MainActor (AdaptySlotSendResult) -> Void) {
+        guard !isEnded else { return completion(.detached) }
         sent.append(payload)
-        return result
+        completion(result)
     }
 
     func surrender(_ reason: AdaptySlotFailure) {
