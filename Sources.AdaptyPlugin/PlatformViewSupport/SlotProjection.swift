@@ -6,6 +6,7 @@
 #if canImport(UIKit)
 
 @_spi(AdaptyCustomElementsHosting) import AdaptyUIBuilder
+import AdaptyLogger
 import SwiftUI
 import UIKit
 
@@ -42,14 +43,20 @@ private struct UIBuilderContextSource: SlotContextSource {
 
     // The context gives no raw kind: an asset kind UIBuilder does not know reads as missing.
     func asset(_ key: String) -> SlotAssetV1 {
-        SlotProjection.asset(context.asset(key))
+        guard let asset = context.asset(key) else {
+            Log.plugin.debug("custom element asset \(key) is unresolved or of a kind UIBuilder does not know; projected as missing")
+            return .missing
+        }
+        return SlotProjection.asset(asset)
     }
 }
 
 /// The plugin's portable projection of native element state; no native object is retained.
 enum SlotProjection {
-    // Engine values nested deeper than this become null (also guards against cycles).
+    // Engine values nested deeper than this become null.
     static let maxDepth = 128
+    // Nodes copied per binding value; the rest become null (a guard against huge shared graphs).
+    static let maxNodes = 10000
 
     @MainActor
     static func context(_ context: AdaptyUICustomElementContext) -> SlotContextV1 {
@@ -80,8 +87,22 @@ enum SlotProjection {
     }
 
     /// Deep copy of an engine value; non-finite numbers and unknown types become null.
-    static func json(_ value: Any?, depth: Int = 0) -> SlotJSON {
-        guard depth <= maxDepth, let value = unwrapped(value) else { return .null }
+    static func json(_ value: Any?) -> SlotJSON {
+        var walk = Walk()
+        return json(value, depth: 0, walk: &walk)
+    }
+
+    /// Containers on the current path (kept alive, so an identity cannot be reused while walking)
+    /// and the nodes left for this value.
+    private struct Walk {
+        var path: [AnyObject] = []
+        var onPath: Set<ObjectIdentifier> = []
+        var budget = SlotProjection.maxNodes
+    }
+
+    private static func json(_ value: Any?, depth: Int, walk: inout Walk) -> SlotJSON {
+        guard depth <= maxDepth, walk.budget > 0, let value = unwrapped(value) else { return .null }
+        walk.budget -= 1
         switch value {
         case is NSNull:
             return .null
@@ -91,19 +112,41 @@ enum SlotProjection {
             if CFGetTypeID(value) == CFBooleanGetTypeID() { return .bool(value.boolValue) }
             let number = value.doubleValue
             return number.isFinite ? .number(number + 0) : .null
-        case let value as [Any]:
-            return .array(value.map { json($0, depth: depth + 1) })
-        case let value as [String: Any]:
-            return .object(value.mapValues { json($0, depth: depth + 1) })
-        case let value as [AnyHashable: Any]:
-            var fields = [String: SlotJSON](minimumCapacity: value.count)
-            for (key, item) in value {
-                fields["\(key.base)"] = json(item, depth: depth + 1)
+        case let items as [Any]:
+            return enter(value, &walk) { walk in
+                var result = [SlotJSON]()
+                result.reserveCapacity(items.count)
+                for item in items {
+                    result.append(json(item, depth: depth + 1, walk: &walk))
+                }
+                return .array(result)
             }
-            return .object(fields)
+        case let items as [AnyHashable: Any]:
+            return enter(value, &walk) { walk in
+                var fields = [String: SlotJSON](minimumCapacity: items.count)
+                for (key, item) in items {
+                    fields[key.base as? String ?? "\(key.base)"] = json(item, depth: depth + 1, walk: &walk)
+                }
+                return .object(fields)
+            }
         default:
             return .null
         }
+    }
+
+    /// A container object already on the path is a back-reference: null. A shared, non-cyclic
+    /// container is copied at each place it appears. Swift value collections cannot form cycles.
+    private static func enter(_ value: Any, _ walk: inout Walk, _ body: (inout Walk) -> SlotJSON) -> SlotJSON {
+        guard type(of: value) is AnyClass else { return body(&walk) }
+        let object = value as AnyObject
+        let id = ObjectIdentifier(object)
+        guard walk.onPath.insert(id).inserted else { return .null }
+        walk.path.append(object)
+        defer {
+            walk.path.removeLast()
+            walk.onPath.remove(id)
+        }
+        return body(&walk)
     }
 
     // An Optional boxed in Any (e.g. an element of [Any?]) is unwrapped.

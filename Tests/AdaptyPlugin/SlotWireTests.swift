@@ -9,6 +9,7 @@
 @_spi(AdaptyCustomElementsHosting) @testable import AdaptyUIBuilder
 import CryptoKit
 import Foundation
+import JavaScriptCore
 import SwiftUI
 import Testing
 import UIKit
@@ -386,7 +387,7 @@ struct SlotWireTests {
         #expect(projected["optionals"] == .array([.null, .number(2)]))
         #expect(projected["int_keys"] == .object(["1": .string("x")]))
         #expect(arrayDepth(projected["deep"]) == SlotProjection.maxDepth + 1)
-        #expect(arrayDepth(projected["cycle"]) == SlotProjection.maxDepth + 1)
+        #expect(projected["cycle"] == .array([.null]))
     }
 
     @Test("assets project to the wire kinds")
@@ -434,7 +435,8 @@ struct SlotWireTests {
         let projected = SlotProjection.context(fixture.context(isEnabled: false))
         #expect(projected == SlotContextV1(
             payload: #"{"variant":"compact"}"#,
-            strings: [:],
+            // An unknown string id resolves to empty rich text in UIBuilder, so it reads as "", not null.
+            strings: ["title": "Reviews", "unknown": ""],
             bindings: ["rating": .number(4), "unset": .null],
             assets: ["accent": .color("#334455FF"), "gone": .missing],
             isEnabled: false
@@ -448,6 +450,57 @@ struct SlotWireTests {
         #expect(occurrence.record.context.bindings["rating"] == .number(5))
         #expect(occurrence.updateContext(SlotProjection.context(fixture.context(isEnabled: true))))
         #expect(occurrence.contentVersion == 3)
+    }
+
+    @Test("a cyclic engine value ends at each back-reference; a shared value is copied", .timeLimit(.minutes(1)))
+    func cyclicEngineValuesEndAtTheBackReference() throws {
+        // x.a = x; x.b = x
+        let twoWay = NSMutableDictionary(dictionary: ["v": 1])
+        twoWay["a"] = twoWay
+        twoWay["b"] = twoWay
+        defer { twoWay.removeAllObjects() }
+        #expect(SlotProjection.json(twoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
+
+        // A parent-linked tree with three children, two levels deep.
+        let root = NSMutableDictionary(dictionary: ["name": "root"])
+        let children = NSMutableArray()
+        for index in 0 ..< 3 {
+            let child = NSMutableDictionary(dictionary: ["name": "c\(index)", "parent": root])
+            child["children"] = NSMutableArray(array: (0 ..< 3).map { _ in NSMutableDictionary(dictionary: ["parent": child, "root": root]) })
+            children.add(child)
+        }
+        root["children"] = children
+        defer { children.removeAllObjects() }
+        let leaf = SlotJSON.object(["parent": .null, "root": .null])
+        #expect(SlotProjection.json(root) == .object([
+            "name": .string("root"),
+            "children": .array((0 ..< 3).map { index in
+                .object(["name": .string("c\(index)"), "parent": .null, "children": .array([leaf, leaf, leaf])])
+            }),
+        ]))
+
+        // The same graphs as JavaScriptCore hands them out (`variableJSONValue` is `toObject()`).
+        let js: JSContext = JSContext()
+        let jsTwoWay = js.evaluateScript("var x = { v: 1 }; x.a = x; x.b = x; x").toObject()
+        #expect(SlotProjection.json(jsTwoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
+        let jsTree = js.evaluateScript("""
+        var r = { kids: [] };
+        for (var i = 0; i < 3; i++) { var k = { up: r, kids: [] }; for (var j = 0; j < 3; j++) k.kids.push({ up: k, top: r }); r.kids.push(k); }
+        r
+        """).toObject()
+        let jsLeaf = SlotJSON.object(["up": .null, "top": .null])
+        #expect(SlotProjection.json(jsTree) == .object(["kids": .array(Array(repeating: .object(["up": .null, "kids": .array([jsLeaf, jsLeaf, jsLeaf])]), count: 3))]))
+
+        // A shared, non-cyclic sub-object is copied at both places.
+        let shared = NSMutableDictionary(dictionary: ["k": 1])
+        #expect(SlotProjection.json(NSDictionary(dictionary: ["l": shared, "r": shared])) == .object(["l": .object(["k": .number(1)]), "r": .object(["k": .number(1)])]))
+
+        // A diamond chain (2^60 paths, no cycle) stops at the node budget: past it every value is a
+        // null leaf, at most one per child of an already copied two-child container.
+        var diamond: NSDictionary = ["end": true]
+        for _ in 0 ..< 60 { diamond = ["l": diamond, "r": diamond] }
+        let bounded = SlotProjection.json(diamond)
+        #expect((SlotProjection.maxNodes ... 3 * SlotProjection.maxNodes).contains(nodeCount(bounded)))
     }
 
     // MARK: - Content version
@@ -588,6 +641,14 @@ private extension SlotWireTests {
 
     func expectJSONEqual(_ expected: Any, _ actual: Any, _ label: String, sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(jsonEqual(expected, actual), "\(label)\nexpected: \(expected)\nactual: \(actual)", sourceLocation: sourceLocation)
+    }
+
+    func nodeCount(_ value: SlotJSON) -> Int {
+        switch value {
+        case let .array(items): 1 + items.map(nodeCount).reduce(0, +)
+        case let .object(fields): 1 + fields.values.map(nodeCount).reduce(0, +)
+        default: 1
+        }
     }
 
     func arrayDepth(_ value: SlotJSON?) -> Int {
@@ -746,7 +807,8 @@ private struct LiveContextFixture {
                 "main": {
                   "content": { "type": "custom", "custom_id": "hero", "custom_type": "rating" }
                 }
-              }
+              },
+              "localizations": [{ "id": "en", "strings": [{ "id": "title", "value": ["Reviews"] }] }]
             }
             """,
             configuration: .init(device: .phone)
@@ -771,7 +833,10 @@ private struct LiveContextFixture {
                 "accent": .color(VC.Color(customId: nil, data: 0x3344_55FF)),
                 "gone": .assetId("no_such_asset"),
             ],
-            strings: nil,
+            strings: [
+                "title": .stringId("title", nil),
+                "unknown": .stringId("no_such_string", nil),
+            ],
             bindings: ["rating": Self.rating, "unset": Self.unset],
             payload: #"{"variant":"compact"}"#,
             fallback: nil
