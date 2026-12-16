@@ -96,17 +96,21 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
     private let element: VC.Element
     /// See `AdaptyUIStackItemAxes`.
     private let stackItemAxes: AdaptyUIStackItemAxes
+    /// Width policy of the box directly around this element, for a hosted custom element.
+    private let widthSource: AdaptySlotWidthSource
     private let screenHolderBuilder: () -> ScreenHolderContent
     private var playAnimations: Binding<[VC.Animation]>
 
     init(
         _ element: VC.Element,
         stackItemAxes: AdaptyUIStackItemAxes = [],
+        widthSource: AdaptySlotWidthSource = .unknown,
         playAnimations: Binding<[VC.Animation]>,
         screenHolderBuilder: @escaping () -> ScreenHolderContent
     ) {
         self.element = element
         self.stackItemAxes = stackItemAxes
+        self.widthSource = widthSource
         self.playAnimations = playAnimations
         self.screenHolderBuilder = screenHolderBuilder
     }
@@ -115,6 +119,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
         switch element {
         case let .box(box, _):
             elementOrEmpty(box.content)
+                .environment(\.adaptyCustomElementWidthSource, box.width.hostedWidthSource)
                 .animatableFrame(
                     box: box,
                     play: playAnimations
@@ -248,7 +253,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
         case let .radialProgress(radialProgress, _):
             AdaptyUIRadialProgressView(radialProgress)
         case let .custom(custom, props):
-            AdaptyUICustomElementView(custom)
+            AdaptyUICustomElementView(custom, widthSource: widthSource)
                 .applyScrollAnchor(props?.focusId)
                 .applyFocusId(props?.focusId)
         case let .unknown(value):
@@ -288,6 +293,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
 
     @Environment(\.adaptyElementPool) private var elementPool
     @Environment(\.adaptyStackItemAxes) private var stackItemAxes
+    @Environment(\.adaptyCustomElementWidthSource) private var customElementWidthSource
     @EnvironmentObject private var eventBus: AdaptyUIEventBus
     @EnvironmentObject private var navigatorViewModel: AdaptyUINavigatorViewModel
     @EnvironmentObject private var stateViewModel: AdaptyUIStateViewModel
@@ -301,6 +307,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
             AdaptyUIElementWithoutPropertiesView(
                 element,
                 stackItemAxes: stackItemAxes,
+                widthSource: customElementWidthSource,
                 playAnimations: $playAnimations,
                 screenHolderBuilder: screenHolderBuilder
             )
@@ -327,6 +334,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
             }
             .padding(element.properties?.padding)
             .environment(\.adaptyStackItemAxes, [])
+            .environment(\.adaptyCustomElementWidthSource, .unknown)
             .modifier(ElementInteractionEnabledModifier(element.properties?.interactionEnabled))
             .modifier(DebugOverlayModifier())
             .onAppear {

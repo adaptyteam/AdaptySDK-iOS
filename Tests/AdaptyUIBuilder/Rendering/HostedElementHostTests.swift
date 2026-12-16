@@ -304,14 +304,14 @@ struct HostedElementHostTests {
             leaseA.submitMeasuredSize(CGSize(width: 120, height: 40), forOffer: 0)
             try await harness.waitUntil { harness.slotSize == CGSize(width: 120, height: 40) }
 
-            // A new child starts without the old frame; the revoked lease cannot bring it back.
+            // A new child starts without the old frame (0 × 1); the revoked lease cannot bring it back.
             let leaseB = try harness.bindMounted(UIView())
             #expect(harness.attachment.frame == nil)
-            try await harness.waitUntil { harness.slotSize == .zero }
+            try await harness.waitUntil { harness.slotSize == CGSize(width: 0, height: 1) }
             leaseA.submitMeasuredSize(CGSize(width: 200, height: 80), forOffer: 0)
             await harness.settle()
             #expect(harness.attachment.frame == nil)
-            #expect(harness.slotSize == .zero)
+            #expect(harness.slotSize == CGSize(width: 0, height: 1))
             leaseB.submitMeasuredSize(CGSize(width: 90, height: 30), forOffer: 0)
             try await harness.waitUntil { harness.slotSize == CGSize(width: 90, height: 30) }
 
@@ -322,7 +322,7 @@ struct HostedElementHostTests {
             try await harness.waitUntil { harness.renderers.count == 2 }
             await harness.settle()
             #expect(harness.attachment.frame == nil)
-            #expect(harness.slotSize == .zero)
+            #expect(harness.slotSize == CGSize(width: 0, height: 1))
         }
     }
 
@@ -465,8 +465,11 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
         record("update", context)
     }
 
-    func offer(_: AdaptySlotOffer) {
-        events.append("offer")
+    /// Offers are kept apart from the lifecycle events (Task 3b sizing has its own suite).
+    private(set) var offers: [AdaptySlotOffer] = []
+
+    func offer(_ offer: AdaptySlotOffer) {
+        offers.append(offer)
     }
 
     func visibilityChanged(_: AdaptySlotVisibility) {

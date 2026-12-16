@@ -42,6 +42,32 @@ extension View {
     }
 }
 
+// MARK: - Width source
+
+private struct AdaptyUICustomElementWidthSourceKey: EnvironmentKey {
+    static let defaultValue = AdaptySlotWidthSource.unknown
+}
+
+extension EnvironmentValues {
+    /// Width policy of the box directly around an element; `AdaptyUIElementView` takes it for
+    /// itself and clears it for everything it renders.
+    var adaptyCustomElementWidthSource: AdaptySlotWidthSource {
+        get { self[AdaptyUICustomElementWidthSourceKey.self] }
+        set { self[AdaptyUICustomElementWidthSourceKey.self] = newValue }
+    }
+}
+
+extension VC.Box.Length? {
+    /// `shrink` hugs the content; any other length comes from the parent; none is unknown.
+    var hostedWidthSource: AdaptySlotWidthSource {
+        switch self {
+        case .shrinkable: .content
+        case .fixed, .flexible, .fillMax: .parent
+        case nil: .unknown
+        }
+    }
+}
+
 // MARK: - Registry
 
 /// Hosted attachments of one flow, keyed by occurrence. Owned by `AdaptyUICustomElementsViewModel`.
@@ -153,13 +179,21 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     private(set) var isDisposed = false
     private var isEnded: Bool { isRetired || isDisposed }
 
-    /// Flow view width in points, `nil` when unknown.
-    var hostWidth: CGFloat?
+    /// Offer state, tokens and geometry of this attach (Rev 11 §4–5); they end with it.
+    private(set) lazy var sizingModel = HostedSlotSizingModel(
+        schedule: { HostedSizingFrameClock.shared.onNextFrame($0) },
+        publish: { [weak self] in self?.publish($0) },
+        invalidate: { [weak self] in self?.sizing?.invalidate() }
+    )
 
-    /// Last size measured through the live lease; cleared when a new child binds.
-    private(set) var frame: CGSize? {
-        didSet { if frame != oldValue { sizing?.invalidate() } }
+    /// Flow view width in points, `nil` when unknown.
+    var hostWidth: CGFloat? {
+        get { sizingModel.hostWidth }
+        set { sizingModel.setHostWidth(newValue) }
     }
+
+    /// Last size measured through the live lease; cleared when a child binds or releases.
+    var frame: CGSize? { sizingModel.frame }
 
     var isShown: Bool { frameView != nil }
 
@@ -172,7 +206,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         self.occurrence = occurrence
         self.registry = registry
         self.renderer = renderer
-        self.hostWidth = hostWidth
+        sizingModel.setHostWidth(hostWidth)
     }
 
     /// The first call delivers `attached`, later calls `update` when the context changed.
@@ -189,9 +223,36 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
                 context: context,
                 visibility: AdaptySlotVisibility(visible: true, interactive: context.isEnabled)
             )
+            // Offers come after `attached`.
+            sizingModel.markReady()
         } else {
             renderer.update(context: context)
         }
+    }
+
+    /// Layout inputs of the slot view showing the attachment; a change renews the offer token.
+    func setLayoutInputs(direction: LayoutDirection, scale: CGFloat, widthSource: AdaptySlotWidthSource) {
+        guard !isEnded else { return }
+        sizingModel.setLayoutInputs(direction: direction, scale: scale, widthSource: widthSource)
+    }
+
+    /// Placement of the slot layout: the proposal is the target width (Rev 11 §4.3).
+    func select(_ proposal: ProposedViewSize) {
+        guard !isEnded else { return }
+        sizingModel.select(
+            width: proposal.width.flatMap { $0.isFinite ? $0 : nil },
+            height: proposal.height.flatMap { $0.isFinite ? $0 : nil }
+        )
+    }
+
+    /// Rule 4 of Rev 11; reads the model only.
+    func answer(_ proposal: ProposedViewSize) -> CGSize {
+        sizingModel.answer(proposal)
+    }
+
+    private func publish(_ offer: AdaptySlotOffer) {
+        guard !isEnded, let renderer else { return }
+        renderer.offer(offer)
     }
 
     /// Moves the container into `frameView`; a frame view showing it before keeps nothing.
@@ -215,7 +276,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         guard !isDisposed else { return }
         isDisposed = true
         revokeBinding(removeChild: true)
-        frame = nil
+        sizingModel.end()
         let renderer = renderer
         self.renderer = nil
         renderer?.disposed()
@@ -227,7 +288,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         guard !isEnded else { return nil }
         // Replacement: the old lease is revoked before the new child binds.
         if let old = binding { revokeBinding(removeChild: old.child !== child) }
-        frame = nil
+        sizingModel.clearFrame()
         let lease = Lease(attachment: self, child: child)
         binding = lease
         return lease
@@ -247,6 +308,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         guard !isEnded else { return }
         isRetired = true
         revokeBinding(removeChild: true)
+        sizingModel.end()
     }
 
     // MARK: Lease
@@ -266,11 +328,12 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     fileprivate func leaseDidRelease(_ lease: Lease) {
         guard binding === lease else { return }
         binding = nil
+        sizingModel.clearFrame()
     }
 
-    fileprivate func lease(_ lease: Lease, measured size: CGSize) {
+    fileprivate func lease(_ lease: Lease, measured size: CGSize, token: Int64, serial: Int64) {
         guard binding === lease, !isEnded else { return }
-        frame = size
+        sizingModel.applySample(serial: serial, size: size, token: token)
     }
 
     /// Holds the attachment weakly: a lease keeps no presentation alive.
@@ -280,6 +343,8 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         let child: UIView
         var isLive = true
         private var isMounted = false
+        /// Order of receipt of this lease's samples.
+        private var sampleSerial: Int64 = 0
 
         init(attachment: HostedSlotAttachment, child: UIView) {
             self.attachment = attachment
@@ -296,13 +361,15 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
             isMounted = true
         }
 
-        // Task 3b: offer provenance, ideal width and pixel comparison.
-        func submitMeasuredSize(_ points: CGSize, forOffer _: Int64) {
+        /// Any sample of the live lease updates the frame; only a token in the offer window
+        /// can confirm the ideal width (Rev 11 §5.3).
+        func submitMeasuredSize(_ points: CGSize, forOffer token: Int64) {
             guard isLive,
                   points.width.isFinite, points.height.isFinite,
                   points.width >= 0, points.height >= 0
             else { return }
-            attachment?.lease(self, measured: points)
+            sampleSerial += 1
+            attachment?.lease(self, measured: points, token: token, serial: sampleSerial)
         }
 
         func releaseBinding() {
@@ -313,14 +380,324 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     }
 }
 
+// MARK: - Sizing (Rev 11 §4–5)
+
+enum HostedSizingExperiments {
+    /// Off by default (Rev 11): any sample of the live lease updates the frame, whatever its token.
+    /// On, only samples for the latest published token are accepted.
+    @MainActor static var strictTokenAcceptance = false
+}
+
+/// One-shot display-frame callbacks shared by all hosted slots.
+@MainActor
+final class HostedSizingFrameClock: NSObject {
+    static let shared = HostedSizingFrameClock()
+    private var link: CADisplayLink?
+    private var callbacks: [@MainActor () -> Void] = []
+
+    func onNextFrame(_ callback: @escaping @MainActor () -> Void) {
+        callbacks.append(callback)
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        self.link = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick(_ sender: CADisplayLink) {
+        sender.invalidate()
+        link = nil
+        let batch = callbacks
+        callbacks = []
+        batch.forEach { $0() }
+    }
+}
+
+/// Sizing authority of one hosted attach, in points compared as physical pixels. `schedule` runs a
+/// block on the next display frame, `publish` hands an offer to the renderer, `invalidate`
+/// re-runs the slot layout outside the current pass.
+///
+/// Selections come from the placement of the slot layout only; they change the model and never
+/// call out. Offers are published from the scheduled flush, at most one per frame, and only when
+/// the published inputs changed after quantization.
+@MainActor
+final class HostedSlotSizingModel {
+    /// Offer state of one attach (Rev 11 §4.2).
+    enum OfferState {
+        /// No selection since this attach: no offer.
+        case unknown
+        /// Every selection since this attach offered zero width.
+        case bootstrap
+        /// A positive finite or an unbounded offer was selected.
+        case selected
+    }
+
+    /// One published offer, kept in the window.
+    struct OfferRecord: Equatable {
+        let token: Int64
+        let kind: AdaptySlotOfferKind
+        let maxWidthPixels: CGFloat?
+    }
+
+    /// Published offers kept to name the offer a sample was rendered with (Rev 11 §5.3).
+    static let windowLimit = 16
+
+    private struct Selection {
+        let width: CGFloat?
+        let height: CGFloat?
+    }
+
+    /// What a publication compares; the proposed height is diagnostic and never publishes by itself.
+    private struct PublishedInputs: Equatable {
+        let kind: AdaptySlotOfferKind
+        let maxWidthPixels: CGFloat?
+        let scale: CGFloat
+        let widthSource: AdaptySlotWidthSource
+        let direction: LayoutDirection
+    }
+
+    private let schedule: @MainActor (@escaping @MainActor () -> Void) -> Void
+    private let publish: @MainActor (AdaptySlotOffer) -> Void
+    private let invalidate: @MainActor () -> Void
+
+    private(set) var state = OfferState.unknown
+    /// Latest raw offer in points; `nil` = unbounded or none.
+    private var rawOffer: CGFloat?
+    private var proposedHeight: CGFloat?
+    /// Latest selection of an attach still unknown while the host width is unknown or zero.
+    private var pendingSelection: Selection?
+
+    /// Flow view width in points, `nil` when unknown.
+    private(set) var hostWidth: CGFloat?
+    private var direction = LayoutDirection.leftToRight
+    private var scale: CGFloat = 1
+    private var widthSource = AdaptySlotWidthSource.unknown
+
+    private var publishedInputs: PublishedInputs?
+    private var nextToken: Int64 = 1
+    private(set) var offerWindow: [OfferRecord] = []
+    /// The last published offer, `nil` while unknown.
+    private(set) var currentOffer: AdaptySlotOffer?
+
+    private var isDirty = false
+    private var isFlushScheduled = false
+    /// Offers wait for `attached`.
+    private var isReady = false
+    private var isEnded = false
+
+    /// `F`: last accepted size of the current binding; `nil` before its first sample.
+    private(set) var frame: CGSize?
+    /// `I`: last frame width confirmed by a token of an unbounded or bootstrap offer.
+    private(set) var idealWidth: CGFloat?
+    /// Serial of the last applied sample of the current binding.
+    private var lastSerial: Int64 = 0
+    /// Offer named by the token of the last applied sample; `nil` outside the window.
+    private(set) var lastSampleOffer: OfferRecord?
+
+    init(
+        schedule: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void,
+        publish: @escaping @MainActor (AdaptySlotOffer) -> Void,
+        invalidate: @escaping @MainActor () -> Void
+    ) {
+        self.schedule = schedule
+        self.publish = publish
+        self.invalidate = invalidate
+    }
+
+    // MARK: Offer
+
+    /// From the placement of the slot layout: width in points, `nil` = unbounded.
+    func select(width: CGFloat?, height: CGFloat?) {
+        guard !isEnded else { return }
+        let selection = Selection(width: width, height: height)
+        // A fresh attach stays unknown until the host width is positive; its latest selection waits.
+        if state == .unknown, hostPixels == nil {
+            pendingSelection = selection
+            markDirty()
+            return
+        }
+        pendingSelection = nil
+        if apply(selection) { markDirty() }
+    }
+
+    /// A change re-runs the layout once (host ceiling of rule 4) and marks a published state dirty.
+    func setHostWidth(_ width: CGFloat?) {
+        guard !isEnded, width != hostWidth else { return }
+        hostWidth = width
+        invalidate()
+        if state != .unknown || pendingSelection != nil { markDirty() }
+    }
+
+    func setLayoutInputs(direction: LayoutDirection, scale: CGFloat, widthSource: AdaptySlotWidthSource) {
+        guard !isEnded else { return }
+        let scale = max(1, scale)
+        guard direction != self.direction || scale != self.scale || widthSource != self.widthSource else { return }
+        if scale != self.scale { invalidate() }
+        self.direction = direction
+        self.scale = scale
+        self.widthSource = widthSource
+        markDirty()
+    }
+
+    /// `attached` was delivered: offers may follow.
+    func markReady() {
+        guard !isReady, !isEnded else { return }
+        isReady = true
+        if isDirty { scheduleFlush() }
+    }
+
+    func end() {
+        isEnded = true
+        pendingSelection = nil
+        frame = nil
+        idealWidth = nil
+        lastSampleOffer = nil
+        offerWindow.removeAll()
+    }
+
+    /// Publishes the pending state when it differs from the published one.
+    func flush() {
+        guard isDirty, !isEnded, isReady else { return }
+        // Width-zero hold: changes accumulate until the host width is positive.
+        guard let hostPixels else { return }
+        if let pending = pendingSelection {
+            pendingSelection = nil
+            apply(pending)
+        }
+        isDirty = false
+        guard state != .unknown else { return }
+        let kind: AdaptySlotOfferKind = switch state {
+        case .bootstrap: .bootstrap
+        default: rawOffer == nil ? .unbounded : .bounded
+        }
+        // Rule 1: min(raw offer, host width) in physical pixels; no numeric max otherwise.
+        let limit = kind == .bounded ? rawOffer.map { min(pixels($0), hostPixels) } : nil
+        let inputs = PublishedInputs(kind: kind, maxWidthPixels: limit, scale: scale, widthSource: widthSource, direction: direction)
+        guard inputs != publishedInputs else { return }
+        publishedInputs = inputs
+        let offer = AdaptySlotOffer(
+            token: nextToken,
+            kind: kind,
+            maxWidthPoints: limit.map { $0 / scale },
+            displayScale: scale,
+            proposedHeightPoints: proposedHeight,
+            widthSource: widthSource,
+            direction: direction
+        )
+        nextToken += 1
+        currentOffer = offer
+        offerWindow.append(OfferRecord(token: offer.token, kind: kind, maxWidthPixels: limit))
+        if offerWindow.count > Self.windowLimit { offerWindow.removeFirst() }
+        publish(offer)
+    }
+
+    /// Host width in physical pixels, rounded down; `nil` while unknown or zero.
+    private var hostPixels: CGFloat? {
+        guard let hostWidth, hostWidth.isFinite else { return nil }
+        let pixels = (hostWidth * scale).rounded(.down)
+        return pixels > 0 ? pixels : nil
+    }
+
+    private func pixels(_ points: CGFloat) -> CGFloat {
+        (points * scale).rounded()
+    }
+
+    /// True when the state or the raw offer changed.
+    @discardableResult
+    private func apply(_ selection: Selection) -> Bool {
+        let previousState = state
+        let previousRaw = rawOffer
+        // A zero offer (below one physical pixel) only bootstraps an unknown attach.
+        if let width = selection.width, width * scale < 1 - 0.00001 {
+            guard state == .unknown else { return false }
+            state = .bootstrap
+            rawOffer = nil
+        } else {
+            state = .selected
+            rawOffer = selection.width
+        }
+        proposedHeight = selection.height
+        return previousState != state || previousRaw != rawOffer
+    }
+
+    private func markDirty() {
+        isDirty = true
+        scheduleFlush()
+    }
+
+    private func scheduleFlush() {
+        guard !isFlushScheduled, isReady, !isEnded else { return }
+        isFlushScheduled = true
+        schedule { [weak self] in
+            guard let self else { return }
+            isFlushScheduled = false
+            flush()
+        }
+    }
+
+    // MARK: Frame
+
+    /// A new binding or a release: the answer is 0 × 1 until a sample arrives.
+    func clearFrame() {
+        let hadGeometry = frame != nil || idealWidth != nil
+        frame = nil
+        idealWidth = nil
+        lastSampleOffer = nil
+        lastSerial = 0
+        if hadGeometry { invalidate() }
+    }
+
+    /// A sample of the live lease; `serial` increases per binding. True when `F` or `I` changed,
+    /// in physical pixels (a provenance-only change re-runs nothing).
+    @discardableResult
+    func applySample(serial: Int64, size: CGSize, token: Int64) -> Bool {
+        guard !isEnded, serial > lastSerial,
+              size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0
+        else { return false }
+        if HostedSizingExperiments.strictTokenAcceptance, token != currentOffer?.token { return false }
+        lastSerial = serial
+        let record = offerWindow.last { $0.token == token }
+        lastSampleOffer = record
+        let confirmsIdeal = record.map { $0.kind != .bounded } ?? false
+        let ideal = confirmsIdeal ? size.width : idealWidth
+        let frameChanged = frame.map { pixels($0.width) != pixels(size.width) || pixels($0.height) != pixels(size.height) } ?? true
+        let idealChanged = ideal.map(pixels) != idealWidth.map(pixels)
+        guard frameChanged || idealChanged else { return false }
+        if frameChanged { frame = size }
+        idealWidth = ideal
+        invalidate()
+        return true
+    }
+
+    /// Rule 4: a finite `p` answers `min(F, p, host ceiling)`, `nil` or infinite `I ?? F ?? 0`;
+    /// the height is the frame height, at least 1; 0 × 1 without a frame.
+    func answer(_ proposal: ProposedViewSize) -> CGSize {
+        guard let frame else { return CGSize(width: 0, height: 1) }
+        let height = max(frame.height, 1)
+        guard let width = proposal.width, width.isFinite else {
+            return CGSize(width: idealWidth ?? frame.width, height: height)
+        }
+        return CGSize(width: min(frame.width, width, hostCeiling(forProposal: width)), height: height)
+    }
+
+    /// The known, positive host width in the pixel policy of rule 1; otherwise the proposal.
+    private func hostCeiling(forProposal width: CGFloat) -> CGFloat {
+        let proposed = pixels(width)
+        return (hostPixels.map { min(proposed, $0) } ?? proposed) / scale
+    }
+}
+
 // MARK: - SwiftUI
 
-/// Sizing state of one slot view. Task 3b replaces the answer with the offer authority
-/// (rule 4, `0 × 1` before the first frame).
+/// Layout seam of one slot view. Offer state and geometry belong to the attachment, so a slot
+/// view that shows another attachment carries nothing over.
 @MainActor
 final class AdaptyUIHostedSlotSizing: ObservableObject {
     @Published private(set) var generation = 0
-    weak var attachment: HostedSlotAttachment?
+    /// A new attachment (attach or re-adoption) re-runs the layout (Rev 11 §4.2).
+    weak var attachment: HostedSlotAttachment? {
+        didSet { if attachment !== oldValue { invalidate() } }
+    }
+
     private var invalidationQueued = false
 
     /// Re-runs the slot layout on the next main-queue turn, outside any layout pass.
@@ -334,8 +711,14 @@ final class AdaptyUIHostedSlotSizing: ObservableObject {
         }
     }
 
-    func answer(_: ProposedViewSize) -> CGSize {
-        attachment?.frame ?? .zero
+    func answer(_ proposal: ProposedViewSize) -> CGSize {
+        attachment?.answer(proposal) ?? CGSize(width: 0, height: 1)
+    }
+
+    /// Only the slot view the attachment is shown in selects.
+    func place(_ proposal: ProposedViewSize) {
+        guard let attachment, attachment.sizing === self else { return }
+        attachment.select(proposal)
     }
 }
 
@@ -376,7 +759,10 @@ struct AdaptyUIHostedElementSlot: View {
     let factory: AdaptyHostedFactory
     let context: AdaptyUICustomElementContext
     let hostWidth: CGFloat?
+    var widthSource: AdaptySlotWidthSource = .unknown
 
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.displayScale) private var displayScale
     @StateObject private var sizing = AdaptyUIHostedSlotSizing()
 
     var body: some View {
@@ -386,13 +772,22 @@ struct AdaptyUIHostedElementSlot: View {
                 factory: factory,
                 elementContext: context,
                 hostWidth: hostWidth,
+                layoutInputs: .init(direction: layoutDirection, scale: displayScale, widthSource: widthSource),
                 sizing: sizing
             )
         }
     }
 }
 
-/// Answers sizing queries from the slot's sizing state.
+/// What a slot view gives the offer besides the width.
+private struct AdaptyUIHostedLayoutInputs {
+    let direction: LayoutDirection
+    let scale: CGFloat
+    let widthSource: AdaptySlotWidthSource
+}
+
+/// Answers sizing queries from the model (no side effects) and selects the offer in placement
+/// only (Rev 11 rules 4–5, §4.3). SwiftUI runs layout on the main thread.
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 private struct AdaptyUIHostedSlotLayout: Layout {
     let sizing: AdaptyUIHostedSlotSizing
@@ -403,7 +798,8 @@ private struct AdaptyUIHostedSlotLayout: Layout {
         MainActor.assumeIsolated { sizing.answer(proposal) }
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        MainActor.assumeIsolated { sizing.place(proposal) }
         subviews.first?.place(
             at: bounds.origin,
             anchor: .topLeading,
@@ -418,6 +814,7 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
     let factory: AdaptyHostedFactory
     let elementContext: AdaptyUICustomElementContext
     let hostWidth: CGFloat?
+    let layoutInputs: AdaptyUIHostedLayoutInputs
     let sizing: AdaptyUIHostedSlotSizing
 
     func makeUIView(context _: Context) -> AdaptyUIHostedElementFrameView {
@@ -436,7 +833,12 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
         }
         guard let attachment = frameView.attachment else { return }
         attachment.hostWidth = hostWidth
+        apply(layoutInputs, to: attachment)
         attachment.deliver(elementContext)
+    }
+
+    private func apply(_ inputs: AdaptyUIHostedLayoutInputs, to attachment: HostedSlotAttachment) {
+        attachment.setLayoutInputs(direction: inputs.direction, scale: inputs.scale, widthSource: inputs.widthSource)
     }
 
     private func attach(into frameView: AdaptyUIHostedElementFrameView) {
@@ -448,6 +850,7 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
         }
         // A standalone attachment is new here: this delivers `attached`.
         if case .standalone = source { attachment.deliver(elementContext) }
+        apply(layoutInputs, to: attachment)
         attachment.show(in: frameView)
         attachment.sizing = sizing
         sizing.attachment = attachment

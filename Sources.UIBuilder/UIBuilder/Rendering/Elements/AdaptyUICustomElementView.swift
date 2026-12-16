@@ -16,9 +16,11 @@ import SwiftUI
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUICustomElementView: View {
     private let element: VC.CustomElement
+    private let widthSource: AdaptySlotWidthSource
 
-    init(_ element: VC.CustomElement) {
+    init(_ element: VC.CustomElement, widthSource: AdaptySlotWidthSource = .unknown) {
         self.element = element
+        self.widthSource = widthSource
     }
 
     @Environment(\.colorScheme)
@@ -53,7 +55,8 @@ struct AdaptyUICustomElementView: View {
                 source: .occurrence(customElementsViewModel.hostedElements, occurrence),
                 factory: factory,
                 context: context,
-                hostWidth: hostWidth
+                hostWidth: hostWidth,
+                widthSource: widthSource
             )
             // Keyed by occurrence for the same reason as above: another element or screen
             // instance taking this position gets its own slot, sizing and attachment.
