@@ -1,0 +1,74 @@
+{
+  "id": "flow_view_custom_elements_changed",
+  "subscription_id": "s1",
+  "snapshot": {
+    "view_id": "v1",
+    "epoch": 1,
+    "version": 6,
+    "slots": [
+      {
+        "handle": "h1",
+        "custom_type": "review_card",
+        "custom_id": "r",
+        "content_version": 1,
+        "context": {
+          "payload": "{\"variant\":\"compact\"}",
+          "strings": {
+            "title": "Reviews"
+          },
+          "bindings": {
+            "rating": 4,
+            "comment": null
+          },
+          "assets": {
+            "accent": {
+              "type": "color",
+              "value": "#334455FF"
+            }
+          },
+          "is_enabled": true
+        },
+        "visibility": {
+          "visible": true,
+          "interactive": true
+        },
+        "offer": {
+          "token": 7,
+          "kind": "bounded",
+          "max_width": 240,
+          "width_source": "parent",
+          "height_policy": "content_advisory",
+          "direction": "ltr"
+        }
+      },
+      {
+        "handle": "h1",
+        "custom_type": "review_card",
+        "custom_id": "q",
+        "content_version": 2,
+        "context": {
+          "payload": "{\"variant\":\"compact\"}",
+          "strings": {
+            "title": "Reviews"
+          },
+          "bindings": {
+            "rating": 4,
+            "comment": null
+          },
+          "assets": {
+            "accent": {
+              "type": "color",
+              "value": "#334455FF"
+            }
+          },
+          "is_enabled": true
+        },
+        "visibility": {
+          "visible": true,
+          "interactive": true
+        },
+        "offer": null
+      }
+    ]
+  }
+}

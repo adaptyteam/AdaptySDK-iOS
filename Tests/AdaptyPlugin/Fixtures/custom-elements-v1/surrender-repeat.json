@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "adapty_ui_surrender_custom_element",
+    "view_id": "v1",
+    "epoch": 1,
+    "handle": "h1",
+    "reason": "renderer_failed"
+  },
+  "response": {
+    "success": {
+      "applied": false
+    }
+  }
+}

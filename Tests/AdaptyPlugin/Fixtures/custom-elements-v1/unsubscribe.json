@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "adapty_ui_unsubscribe_custom_elements",
+    "subscription_id": "s1"
+  },
+  "response": {
+    "success": true
+  }
+}

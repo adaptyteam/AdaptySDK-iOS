@@ -1,0 +1,64 @@
+{
+  "id": "flow_view_custom_elements_changed",
+  "subscription_id": "s1",
+  "snapshot": {
+    "view_id": "v1",
+    "epoch": 1,
+    "version": 2,
+    "slots": [
+      {
+        "handle": "h1",
+        "custom_type": "review_card",
+        "custom_id": "r",
+        "content_version": 1,
+        "context": {
+          "payload": null,
+          "strings": {
+            "title": null,
+            "subtitle": "4.8 of 5"
+          },
+          "bindings": {
+            "comment": null,
+            "count": 9007199254740991,
+            "ratio": 0.25,
+            "nested": {
+              "tags": [
+                "a",
+                null,
+                {
+                  "deep": null
+                }
+              ],
+              "flag": false,
+              "empty": {}
+            }
+          },
+          "assets": {
+            "accent": null,
+            "hero": {
+              "type": "unsupported"
+            },
+            "logo": {
+              "type": "image",
+              "url": "https://example.com/logo.png"
+            }
+          },
+          "is_enabled": false
+        },
+        "visibility": {
+          "visible": true,
+          "interactive": false
+        },
+        "offer": {
+          "token": 9007199254740991,
+          "kind": "bounded",
+          "max_width": 187.5,
+          "proposed_height": null,
+          "width_source": "parent",
+          "height_policy": "content_advisory",
+          "direction": "ltr"
+        }
+      }
+    ]
+  }
+}

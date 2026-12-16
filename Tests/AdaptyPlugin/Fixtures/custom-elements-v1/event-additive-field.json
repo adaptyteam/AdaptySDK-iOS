@@ -1,0 +1,57 @@
+{
+  "id": "flow_view_custom_elements_changed",
+  "subscription_id": "s1",
+  "snapshot": {
+    "view_id": "v1",
+    "epoch": 1,
+    "version": 5,
+    "slots": [
+      {
+        "handle": "h1",
+        "custom_type": "review_card",
+        "custom_id": "r",
+        "content_version": 1,
+        "context": {
+          "payload": "{\"variant\":\"compact\"}",
+          "strings": {
+            "title": "Reviews"
+          },
+          "bindings": {
+            "rating": 4,
+            "comment": null
+          },
+          "assets": {
+            "accent": {
+              "type": "color",
+              "value": "#334455FF"
+            }
+          },
+          "is_enabled": true,
+          "future_context_field": null
+        },
+        "visibility": {
+          "visible": true,
+          "interactive": true,
+          "future_visibility_field": "focused"
+        },
+        "offer": {
+          "token": 8,
+          "kind": "bounded",
+          "max_width": 240,
+          "width_source": "parent",
+          "height_policy": "content_advisory",
+          "direction": "ltr",
+          "future_offer_field": 12
+        },
+        "future_slot_field": true
+      }
+    ],
+    "future_snapshot_field": {
+      "nested": [
+        1,
+        2
+      ]
+    }
+  },
+  "future_event_field": "x"
+}

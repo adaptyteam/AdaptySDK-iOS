@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "adapty_ui_subscribe_custom_elements",
+    "view_id": "v1",
+    "subscription_id": "s1"
+  },
+  "response": {
+    "success": {
+      "subscription_id": "s1",
+      "snapshot": {
+        "view_id": "v1",
+        "epoch": null,
+        "version": 0,
+        "slots": []
+      }
+    }
+  }
+}
