@@ -87,6 +87,9 @@ final class AdaptyUIHostedElementRegistry {
 
     private let store = Store()
 
+    /// Clock, timers and script hand-off of the sends of attachments created from now on.
+    var sendEnvironment = HostedSendEnvironment.live
+
     deinit {
         let store = store
         if Thread.isMainThread {
@@ -113,7 +116,8 @@ final class AdaptyUIHostedElementRegistry {
             occurrence: occurrence,
             registry: self,
             renderer: factory(),
-            hostWidth: hostWidth
+            hostWidth: hostWidth,
+            sendEnvironment: sendEnvironment
         )
         store.attachments[occurrence] = attachment
         attachment.deliver(context)
@@ -168,6 +172,8 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     private weak var registry: AdaptyUIHostedElementRegistry?
     private var renderer: (any AdaptyHostedElementRenderer)?
     private var delivered: AdaptyUICustomElementContext.DeliveryKey?
+    /// Latest context: the effective enabled state for sends and the source of their attribution.
+    private var context: AdaptyUICustomElementContext?
     private var binding: Lease?
 
     /// Frame view currently showing the container.
@@ -197,21 +203,35 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
 
     var isShown: Bool { frameView != nil }
 
+    private let sendEnvironment: HostedSendEnvironment
+
+    /// The one send queue of this attach (Rev 8 §7, D3).
+    private lazy var sendQueue = HostedSendQueue(
+        environment: sendEnvironment,
+        gate: { [weak self] in self?.sendGate ?? .ended },
+        dispatch: { [weak self] payload in self?.dispatchToScript(payload) ?? .detached }
+    )
+
+    var pendingSendCount: Int { sendQueue.pendingCount }
+
     init(
         occurrence: HostedElementOccurrence?,
         registry: AdaptyUIHostedElementRegistry?,
         renderer: any AdaptyHostedElementRenderer,
-        hostWidth: CGFloat?
+        hostWidth: CGFloat?,
+        sendEnvironment: HostedSendEnvironment = .live
     ) {
         self.occurrence = occurrence
         self.registry = registry
         self.renderer = renderer
+        self.sendEnvironment = sendEnvironment
         sizingModel.setHostWidth(hostWidth)
     }
 
     /// The first call delivers `attached`, later calls `update` when the context changed.
     func deliver(_ context: AdaptyUICustomElementContext) {
         guard !isEnded, let renderer else { return }
+        self.context = context
         let key = context.deliveryKey
         guard key != delivered else { return }
         let isFirst = delivered == nil
@@ -280,6 +300,8 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         let renderer = renderer
         self.renderer = nil
         renderer?.disposed()
+        // After the transition: a completion sees the ended attachment.
+        sendQueue.failAll()
     }
 
     // MARK: AdaptySlotAttachment
@@ -294,9 +316,15 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         return lease
     }
 
-    // Task 3c: one queue per attachment with pre-bind wait and deadlines.
-    func send(_: [String: any Sendable]) async -> AdaptySlotSendResult {
-        isEnded ? .detached : .unavailable
+    func send(_ payload: [String: any Sendable]) async -> AdaptySlotSendResult {
+        await withCheckedContinuation { continuation in
+            send(payload) { continuation.resume(returning: $0) }
+        }
+    }
+
+    /// Settles `completion` exactly once: synchronously unless the send waits for a confirmed bind.
+    func send(_ payload: [String: any Sendable], completion: @escaping @MainActor (AdaptySlotSendResult) -> Void) {
+        sendQueue.send(payload, completion: completion)
     }
 
     // Task 3d: latched surrender to the ordinary resolver / authored fallback.
@@ -309,6 +337,23 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         isRetired = true
         revokeBinding(removeChild: true)
         sizingModel.end()
+        sendQueue.failAll()
+    }
+
+    // MARK: Send
+
+    /// Disabled is checked before the bind (D3): a disabled element's send is rejected, not held.
+    private var sendGate: HostedSendGate {
+        if isEnded { return .ended }
+        guard let context else { return .unbound }
+        if !context.isEnabled { return .disabled }
+        guard let binding, binding.isMounted else { return .unbound }
+        return .ready
+    }
+
+    private func dispatchToScript(_ payload: [String: any Sendable]) -> AdaptySlotSendResult {
+        guard let context else { return .unavailable }
+        return sendEnvironment.dispatch(context, payload)
     }
 
     // MARK: Lease
@@ -323,6 +368,11 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         old.isLive = false
         // A child the renderer has moved elsewhere meanwhile is left alone.
         if removeChild, old.child.superview === container { old.child.removeFromSuperview() }
+    }
+
+    fileprivate func leaseDidMount(_ lease: Lease) {
+        guard binding === lease, !isEnded else { return }
+        sendQueue.drain()
     }
 
     fileprivate func leaseDidRelease(_ lease: Lease) {
@@ -342,7 +392,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         let mountPoint: UIView
         let child: UIView
         var isLive = true
-        private var isMounted = false
+        private(set) var isMounted = false
         /// Order of receipt of this lease's samples.
         private var sampleSerial: Int64 = 0
 
@@ -359,6 +409,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
                 return
             }
             isMounted = true
+            attachment.leaseDidMount(self)
         }
 
         /// Any sample of the live lease updates the frame; only a token in the offer window

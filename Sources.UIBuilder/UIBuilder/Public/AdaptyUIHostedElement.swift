@@ -75,8 +75,19 @@ public struct AdaptySlotVisibility: Equatable, Sendable {
 /// Raw values are the wire names.
 @_spi(AdaptyCustomElementsHosting)
 public enum AdaptySlotSendResult: String, Sendable {
-    case accepted, detached, disabled, unavailable, invalid
+    /// Handed to the flow script (not a proof that the script ran).
+    case accepted
+    /// The attachment ended (retired or disposed) before dispatch.
+    case detached
+    /// The element's effective enabled state (ancestors included) is off, at send or at dispatch.
+    case disabled
+    /// Could not be dispatched for a non-lifecycle reason: the hand-off to the script failed.
+    case unavailable
+    /// The payload is not plain JSON; rejected before dispatch.
+    case invalid
+    /// The 2 s deadline passed before dispatch, checked right before it; never dispatched.
     case timedOut = "timed_out"
+    /// This send would be the 17th waiting one.
     case queueFull = "queue_full"
 }
 
@@ -110,6 +121,11 @@ public protocol AdaptySlotAttachment: AnyObject {
 
     /// Sends `payload` to the flow script, attributed to this element; settles exactly once.
     /// `accepted` means native accepted the message for dispatch, not that the script ran.
+    ///
+    /// Bound (child confirmed by `didMount`) and enabled with nothing waiting: dispatched at once.
+    /// Otherwise it waits in this attachment's FIFO (16 entries, 2 s each) and is dispatched on the
+    /// confirmed bind; a disabled element is rejected at once, also before the bind, and a waiting
+    /// send settles `disabled` if the element is disabled when the bind comes.
     func send(_ payload: [String: any Sendable]) async -> AdaptySlotSendResult
 
     /// Gives the occurrence up to the next candidate (ordinary resolver, then authored fallback).
