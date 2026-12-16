@@ -198,7 +198,7 @@ public final class AdaptyUIHostedElements: AdaptyUICustomElementsResolver {
         context: AdaptyUICustomElementContext
     ) -> AnyView? {
         switch resolution(type: type, id: id, context: context) {
-        case let .hosted(factory):
+        case let .hosted(factory, _):
             guard #available(iOS 16.0, *) else { return nil }
             return AnyView(AdaptyUIHostedElementSlot(source: .standalone, factory: factory, context: context, hostWidth: nil))
         case let .ordinary(view):
@@ -208,22 +208,27 @@ public final class AdaptyUIHostedElements: AdaptyUICustomElementsResolver {
         }
     }
 
-    /// One lookup: hosted claim, else the next resolver's content, else unserved.
+    /// One lookup: hosted claim, else the next resolver's content, else unserved. A composite in
+    /// `surrendered` (latched for this occurrence) is not asked to claim and goes straight to its next resolver.
     func resolution(
         type: String,
         id: String,
-        context: AdaptyUICustomElementContext
+        context: AdaptyUICustomElementContext,
+        surrendered: Set<ObjectIdentifier> = []
     ) -> CustomElementResolution {
         guard !isResolving else { return .unserved }
         isResolving = true
         defer { isResolving = false }
 
-        if let factory = lookup(type, id) { return .hosted(factory) }
+        let claimant = ObjectIdentifier(self)
+        if !surrendered.contains(claimant), let factory = lookup(type, id) {
+            return .hosted(factory, claimant: claimant)
+        }
 
         let next = ordinary ?? AdaptyUIBuilder.customElementsResolver.flatMap {
             ($0 as? AdaptyUIHostedElements) === self ? nil : $0
         }
-        return CustomElementResolution.resolve(next, type: type, id: id, context: context)
+        return CustomElementResolution.resolve(next, type: type, id: id, context: context, surrendered: surrendered)
     }
 }
 

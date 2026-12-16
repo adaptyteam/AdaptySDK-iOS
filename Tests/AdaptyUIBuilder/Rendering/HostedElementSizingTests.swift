@@ -612,9 +612,8 @@ private final class SizingRenderer: AdaptyHostedElementRenderer {
         }
     }
 
-    func visibilityChanged(_: AdaptySlotVisibility) {
-        log.append("visibility")
-    }
+    // Derived visibility follows layout (Task 3d) and is not part of the sizing log.
+    func visibilityChanged(_: AdaptySlotVisibility) {}
 
     func disposed() {
         log.append("disposed")

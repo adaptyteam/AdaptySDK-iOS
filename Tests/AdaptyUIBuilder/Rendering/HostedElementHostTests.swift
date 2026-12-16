@@ -458,7 +458,8 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
     func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext, visibility: AdaptySlotVisibility) {
         self.slot = slot
         record("attached", context)
-        #expect(visibility.interactive == context.isEnabled)
+        // Visibility is derived after layout (Task 3d): before it, never interactive.
+        #expect(!visibility.interactive || context.isEnabled)
     }
 
     func update(context: AdaptyUICustomElementContext) {
@@ -472,8 +473,11 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
         offers.append(offer)
     }
 
-    func visibilityChanged(_: AdaptySlotVisibility) {
-        events.append("visibility")
+    /// Kept apart from the lifecycle events: derived visibility follows layout (fallback suite).
+    private(set) var visibilities: [AdaptySlotVisibility] = []
+
+    func visibilityChanged(_ visibility: AdaptySlotVisibility) {
+        visibilities.append(visibility)
     }
 
     func disposed() {
