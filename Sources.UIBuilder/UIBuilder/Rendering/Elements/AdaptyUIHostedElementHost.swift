@@ -926,6 +926,11 @@ final class HostedSlotSizingModel {
         guard !isEnded, serial > lastSerial,
               size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0
         else { return false }
+        // A token never issued is a renderer bug: it must not become the applied token.
+        guard token < nextToken else {
+            Log.ui.verbose("custom element sample for token \(token) rejected, the newest issued token is \(nextToken - 1)")
+            return false
+        }
         if HostedSizingExperiments.strictTokenAcceptance, token != currentOffer?.token { return false }
         // Monotonic token acceptance: a late sample for an older offer never overwrites the frame.
         if let appliedToken, token < appliedToken {

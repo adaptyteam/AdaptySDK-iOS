@@ -306,11 +306,11 @@ struct HostedElementSizingTests {
         harness.sample(CGSize(width: 175, height: 30), token: unbounded)
         #expect(harness.model.idealWidth == 175)
 
-        // A token unknown to the window confirms nothing either (last: it raises the applied token).
+        // A token that was never issued is rejected outright (M1): nothing changes.
         harness.sample(CGSize(width: 150, height: 30), token: 99)
-        #expect(harness.model.frame == CGSize(width: 150, height: 30))
+        #expect(harness.model.frame == CGSize(width: 175, height: 30))
         #expect(harness.model.idealWidth == 175)
-        #expect(harness.model.lastSampleOffer == nil)
+        #expect(harness.model.lastSampleOffer?.token == unbounded)
     }
 
     @Test("A superseded sample is ignored (per-binding serial)")
@@ -518,6 +518,54 @@ struct HostedElementSizingTests {
         harness.sample(CGSize(width: 200, height: 40), token: 1)
         harness.sample(CGSize(width: 210, height: 50), token: 1)
         #expect(harness.model.frame == CGSize(width: 210, height: 50))
+    }
+
+    @Test("A rejected stale sample neither relayouts nor blocks a following changed sample of the applied token")
+    func changedSampleAfterRejectedStaleSampleIsApplied() {
+        let harness = ModelHarness()
+        harness.select(nil)
+        harness.select(160)
+        harness.sample(CGSize(width: 160, height: 148), token: 2)
+        let invalidations = harness.invalidations
+        harness.sample(CGSize(width: 240, height: 131.33), token: 1)
+        #expect(harness.model.frame == CGSize(width: 160, height: 148))
+        #expect(harness.invalidations == invalidations)
+        harness.sample(CGSize(width: 160, height: 200), token: 2)
+        #expect(harness.model.frame == CGSize(width: 160, height: 200))
+        #expect(harness.model.lastSampleOffer?.token == 2)
+        #expect(harness.invalidations == invalidations + 1)
+    }
+
+    @Test("A rejected stale sample leaves the confirmed ideal width alone")
+    func rejectedStaleSampleKeepsIdealWidth() {
+        let harness = ModelHarness()
+        harness.select(160)
+        harness.select(nil)
+        #expect(harness.offers.map(\.kind) == [.bounded, .unbounded])
+        harness.sample(CGSize(width: 300, height: 40), token: 2)
+        #expect(harness.model.idealWidth == 300)
+        harness.sample(CGSize(width: 150, height: 40), token: 1)
+        #expect(harness.model.idealWidth == 300)
+        #expect(harness.model.frame == CGSize(width: 300, height: 40))
+    }
+
+    @Test("A token that was never issued is rejected and does not become the applied token")
+    func futureTokenIsRejected() {
+        let harness = ModelHarness()
+        harness.select(nil)
+        harness.select(160)
+        #expect(harness.offers.map(\.token) == [1, 2])
+        let invalidations = harness.invalidations
+        harness.sample(CGSize(width: 99, height: 99), token: 1000)
+        harness.sample(CGSize(width: 99, height: 99), token: 3)
+        #expect(harness.model.frame == nil)
+        #expect(harness.model.lastSampleOffer == nil)
+        #expect(harness.invalidations == invalidations)
+        // The correct tokens keep working, the old one included (no applied token yet).
+        harness.sample(CGSize(width: 120, height: 30), token: 1)
+        #expect(harness.model.frame == CGSize(width: 120, height: 30))
+        harness.sample(CGSize(width: 160, height: 30), token: 2)
+        #expect(harness.model.frame == CGSize(width: 160, height: 30))
     }
 
     @Test("A new binding resets the applied token")
