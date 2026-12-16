@@ -67,8 +67,10 @@ struct AdaptyUICustomElementView: View {
                 fallback: element.fallback.map(fallbackView)
             )
             // Keyed by occurrence for the same reason as above: another element or screen
-            // instance taking this position gets its own slot, sizing and attachment.
-            .id(occurrence)
+            // instance taking this position gets its own slot, sizing and attachment. The
+            // claimant is part of the key: after a surrender a nested composite claiming the
+            // occurrence gets a fresh slot instead of the surrendered one's ended attachment.
+            .id(HostedSlotIdentity(occurrence: occurrence, claimant: claimant))
         case .unserved:
             // A surrendered occurrence was served: its fallback is expected, not a configuration gap.
             unservedBody(logsUnserved: surrendered.isEmpty)

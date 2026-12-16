@@ -23,6 +23,13 @@ struct HostedElementOccurrence: Hashable {
     let customId: String
 }
 
+/// SwiftUI identity of a hosted slot: an occurrence as claimed by one composite. After a surrender
+/// the next composite claiming the occurrence gets a fresh slot (sizing, frame view, attachment).
+struct HostedSlotIdentity: Hashable {
+    let occurrence: HostedElementOccurrence
+    let claimant: ObjectIdentifier
+}
+
 // MARK: - Host width
 
 private struct AdaptyUICustomElementsHostWidthKey: EnvironmentKey {
@@ -123,18 +130,19 @@ final class AdaptyUIHostedElementRegistry {
     /// renderer gets `attached`. `claimant` is the composite that claimed the occurrence.
     func attach(
         _ occurrence: HostedElementOccurrence,
-        claimant: ObjectIdentifier? = nil,
+        claimant: ObjectIdentifier,
         factory: AdaptyHostedFactory,
         context: AdaptyUICustomElementContext,
         hostWidth: CGFloat?
     ) -> HostedSlotAttachment {
         if let existing = store.attachments[occurrence] {
-            if existing.surrenderReason == nil {
+            if existing.surrenderReason == nil, existing.claimant == claimant {
                 existing.hostWidth = hostWidth
                 existing.deliver(context)
                 return existing
             }
-            // Surrendered and not ended yet: the next claimant of the occurrence attaches afresh.
+            // Surrendered and not ended yet, or claimed by another composite now: the claimant
+            // of the occurrence attaches afresh.
             end(existing)
         }
         let attachment = HostedSlotAttachment(
@@ -1036,7 +1044,7 @@ final class AdaptyUIHostedElementFrameView: UIView {
 enum AdaptyUIHostedSlotSource {
     /// A UIBuilder occurrence: the registry keeps the attachment across view re-creation.
     /// `claimant` is the composite that claimed it (the surrender latch key).
-    case occurrence(AdaptyUIHostedElementRegistry, HostedElementOccurrence, claimant: ObjectIdentifier? = nil)
+    case occurrence(AdaptyUIHostedElementRegistry, HostedElementOccurrence, claimant: ObjectIdentifier)
     /// The composite's public witness: the attachment lives as long as the view.
     case standalone
 }
@@ -1151,7 +1159,8 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
     func updateUIView(_ frameView: AdaptyUIHostedElementFrameView, context _: Context) {
         // Another occurrence at this position (the slot is keyed by occurrence, so this is a
         // guard): the old one is let go and this one attaches; contexts never cross.
-        if case let .occurrence(_, occurrence, _) = source, frameView.attachment?.occurrence != occurrence {
+        if case let .occurrence(_, occurrence, claimant) = source,
+           frameView.attachment?.occurrence != occurrence || frameView.attachment?.claimant != claimant {
             frameView.dismantle()
             attach(into: frameView)
             return

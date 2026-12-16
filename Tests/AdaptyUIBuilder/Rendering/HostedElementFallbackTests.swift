@@ -356,24 +356,97 @@ struct HostedElementFallbackTests {
 
     @Test("A surrendered attachment shown by no frame still ends: disposed once, one turn later")
     func surrenderedAttachmentEndsWithoutFrame() async throws {
-        let harness = try Harness(ordinaryServesRating: false)
-        try await harness.waitUntil { harness.probe.renderers.count == 1 }
-        let registry = harness.configuration.customElementsViewModel.hostedElements
-        let occurrence = HostedElementOccurrence(screenInstanceId: "elsewhere", customType: "rating", customId: "hero")
-        let claimant = ObjectIdentifier(harness)
-        let attachment = registry.attach(
-            occurrence,
-            claimant: claimant,
-            factory: harness.probe.factory(for: "hero"),
-            context: harness.fixture.context(for: harness.fixture.hero),
-            hostWidth: 320
-        )
-        let renderer = try #require(harness.probe.renderers.last)
-        attachment.surrender(.rendererFailed)
-        #expect(registry.surrenderedClaimants(of: occurrence) == [claimant])
-        #expect(renderer.events == ["attached"])
-        try await pollUntil { renderer.events == ["attached", "disposed"] }
-        #expect(registry.peek(occurrence) == nil)
+        try await withGlobalResolver(nil) {
+            let harness = try Harness(ordinaryServesRating: false)
+            try await harness.waitUntil { harness.probe.renderers.count == 1 }
+            let registry = harness.configuration.customElementsViewModel.hostedElements
+            let occurrence = HostedElementOccurrence(screenInstanceId: "elsewhere", customType: "rating", customId: "hero")
+            let claimant = ObjectIdentifier(harness)
+            let attachment = registry.attach(
+                occurrence,
+                claimant: claimant,
+                factory: harness.probe.factory(for: "hero"),
+                context: harness.fixture.context(for: harness.fixture.hero),
+                hostWidth: 320
+            )
+            let renderer = try #require(harness.probe.renderers.last)
+            attachment.surrender(.rendererFailed)
+            #expect(registry.surrenderedClaimants(of: occurrence) == [claimant])
+            #expect(renderer.events == ["attached"])
+            try await pollUntil { renderer.events == ["attached", "disposed"] }
+            #expect(registry.peek(occurrence) == nil)
+        }
+    }
+
+    enum OuterSurrender: String, CaseIterable, CustomTestStringConvertible {
+        /// The outer renderer fails in `attached` (`renderer_failed`).
+        case failure
+        /// No usable frame 3 s after the first visibility (`renderer_unavailable`).
+        case deadline
+        /// A ready outer slot loses its runtime (`renderer_unavailable` from the plugin).
+        case readyLoss
+
+        var testDescription: String { rawValue }
+    }
+
+    @Test("After the outer composite surrenders, a nested composite claims the occurrence on a fresh slot", arguments: OuterSurrender.allCases)
+    func nestedCompositeClaimsAfterOuterSurrender(_ surrender: OuterSurrender) async throws {
+        try await withGlobalResolver(nil) {
+            let harness = try Harness(ordinaryServesRating: false, failingIds: surrender == .failure ? ["hero"] : [], nested: true)
+            try await harness.waitUntil { harness.probe.renderers.count == 1 }
+            let outer = try #require(harness.probe.renderers.first)
+            let registry = harness.configuration.customElementsViewModel.hostedElements
+            let occurrence = HostedElementOccurrence(screenInstanceId: harness.fixture.screen.id, customType: "rating", customId: "hero")
+
+            switch surrender {
+            case .failure:
+                #expect(outer.attachment.surrenderReason == .rendererFailed)
+                try await harness.waitUntil { harness.innerProbe.renderers.count == 1 }
+            case .deadline:
+                #expect(harness.usable == ["cta:hero"])
+                try await harness.waitUntil { outer.visibilities.last?.visible == true }
+                harness.deadlines.fire()
+                #expect(outer.attachment.surrenderReason == .rendererUnavailable)
+                harness.controller.view.layoutIfNeeded()
+                #expect(harness.innerProbe.renderers.count == 1)
+            case .readyLoss:
+                try harness.bindMounted(ContentButton("content:hero"), to: outer.attachment)
+                    .submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
+                try await harness.waitUntil { harness.usable == ["content:hero"] }
+                outer.attachment.surrender(.rendererUnavailable)
+                harness.controller.view.layoutIfNeeded()
+                #expect(harness.innerProbe.renderers.count == 1)
+            }
+            // The outer one is latched and never claims again; the nested one attached once.
+            #expect(registry.surrenderedClaimants(of: occurrence) == [harness.outerClaimant])
+            let inner = try #require(harness.innerProbe.renderers.single)
+            #expect(inner.attachment !== outer.attachment)
+            #expect(inner.attachment.claimant == harness.innerClaimant)
+            #expect(!inner.attachment.isReady)
+            // Exactly one usable subtree: the fallback until the nested renderer's first usable frame.
+            #expect(harness.usable == ["cta:hero"])
+            #expect(inner.attachment.container.window != nil)
+            try await harness.waitUntil { outer.events == ["attached", "disposed"] }
+
+            // The nested slot has its own deadline from its first visibility.
+            try await harness.waitUntil { inner.visibilities.last?.visible == true }
+            #expect(harness.deadlines.live.count == 1)
+            #expect(harness.usable == ["cta:hero"])
+
+            let content = ContentButton("content:hero")
+            try harness.bindMounted(content, to: inner.attachment).submitMeasuredSize(CGSize(width: 90, height: 40), forOffer: 0)
+            try await harness.waitUntil { harness.usable == ["content:hero"] }
+            #expect(harness.deadlines.live.isEmpty)
+            try await harness.waitUntil { harness.slotSize("hero") == CGSize(width: 90, height: 40) }
+
+            harness.configuration.customElementsViewModel.objectWillChange.send()
+            await harness.settle()
+            #expect(harness.probe.renderers.count == 1)
+            #expect(harness.innerProbe.renderers.count == 1)
+            #expect(inner.events == ["attached"])
+            #expect(harness.usable == ["content:hero"])
+            #expect(registry.surrenderedClaimants(of: occurrence) == [harness.outerClaimant])
+        }
     }
 
     // MARK: Readiness (pure)
@@ -657,6 +730,9 @@ private final class FactoryProbe {
 private final class Harness {
     let fixture: Fixture
     let probe = FactoryProbe()
+    let innerProbe = FactoryProbe()
+    let outerClaimant: ObjectIdentifier
+    let innerClaimant: ObjectIdentifier
     let markers = MarkerLog()
     let model = HarnessModel()
     let deadlines = DeadlineClock()
@@ -666,18 +742,26 @@ private final class Harness {
 
     var configuration: AdaptyUIBuilder.FlowConfiguration { fixture.configuration }
 
-    init(ordinaryServesRating: Bool, failingIds: Set<String> = []) throws {
+    /// With `nested`, the composite's ordinary resolver is another composite claiming `rating`
+    /// through `innerProbe`, whose own ordinary resolver serves the fallback.
+    init(ordinaryServesRating: Bool, failingIds: Set<String> = [], nested: Bool = false) throws {
         let probe = probe
+        let innerProbe = innerProbe
         probe.failingIds = failingIds
-        let composite = AdaptyUIHostedElements(
-            ordinary: OrdinaryResolver(servesRating: ordinaryServesRating, markers: markers)
-        ) { type, id in
+        let ordinary = OrdinaryResolver(servesRating: ordinaryServesRating, markers: markers)
+        let inner = AdaptyUIHostedElements(ordinary: ordinary) { type, id in
+            type == "rating" ? innerProbe.factory(for: id) : nil
+        }
+        let composite = AdaptyUIHostedElements(ordinary: nested ? inner : ordinary) { type, id in
             type == "rating" ? probe.factory(for: id) : nil
         }
+        outerClaimant = ObjectIdentifier(composite)
+        innerClaimant = ObjectIdentifier(inner)
         fixture = try Fixture(resolver: composite)
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         controller = UIHostingController(rootView: HarnessRoot(model: model, fixture: fixture))
         probe.timeline = { [weak self] in self?.timeline.append($0) }
+        innerProbe.timeline = { [weak self] in self?.timeline.append("inner-\($0)") }
         deadlines.onSchedule = { [weak self] in self?.timeline.append("deadline:\($0)") }
         fixture.configuration.customElementsViewModel.hostedElements.deadlineSchedule = deadlines.schedule
         window.rootViewController = controller
@@ -690,7 +774,8 @@ private final class Harness {
     }
 
     func renderer(_ id: String) -> RecordingRenderer? {
-        probe.renderers.last { $0.id == id }
+        (probe.renderers + innerProbe.renderers).last { $0.id == id && !$0.attachment.isEnded }
+            ?? probe.renderers.last { $0.id == id }
     }
 
     @discardableResult
@@ -900,6 +985,10 @@ private struct Fixture {
             tagResolverViewModel: configuration.tagResolverViewModel
         )
     }
+}
+
+private extension Array {
+    var single: Element? { count == 1 ? first : nil }
 }
 
 private extension UIImage {

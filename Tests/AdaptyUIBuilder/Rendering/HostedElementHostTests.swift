@@ -103,7 +103,7 @@ struct HostedElementHostTests {
         let probe = FactoryProbe()
         let registry = AdaptyUIHostedElementRegistry()
         let attach = {
-            registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
+            registry.attach(fixture.occurrence, claimant: ObjectIdentifier(probe), factory: probe.factory, context: fixture.context(), hostWidth: nil)
         }
         let attachment = attach()
         let first = AdaptyUIHostedElementFrameView()
@@ -222,6 +222,7 @@ struct HostedElementHostTests {
             weakViewModel = viewModel
             _ = viewModel.hostedElements.attach(
                 fixture.occurrence,
+                claimant: ObjectIdentifier(probe),
                 factory: probe.factory,
                 context: fixture.context(),
                 hostWidth: nil
