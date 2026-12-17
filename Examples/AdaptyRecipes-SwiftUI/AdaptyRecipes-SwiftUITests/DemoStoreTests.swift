@@ -77,6 +77,21 @@ struct DemoStoreTests {
         #expect(!store.isOfferLoading)
     }
 
+    @Test func callersWaitingTogetherShareOneActivation() async {
+        client.holdsActivation = true
+        let store = makeStore()
+
+        // Restore has no busy guard, so both calls reach the activation.
+        Task { await store.loadIntro() }
+        Task { await store.restorePurchases() }
+        await settle()
+        client.releaseActivation()
+        await settle()
+
+        #expect(client.activatedKeys.count == 1)
+        #expect(store.isFlowPresented)
+    }
+
     @Test func retryAfterFailedActivationStartsListeningToTheProfile() async {
         client.activationError = FakeError()
         let store = makeStore()
@@ -184,6 +199,15 @@ struct DemoStoreTests {
         #expect(store.activeFlow == nil)
     }
 
+    @Test func disappearWhileTheFlowIsShownKeepsIt() async {
+        let store = makeStore()
+        await store.loadIntro()
+
+        store.flowDidDisappear()
+
+        #expect(store.activeFlow != nil)
+    }
+
     @Test func finishedIntroIsNotShownAgainButTheSDKStarts() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
@@ -212,7 +236,6 @@ struct DemoStoreTests {
 
     @Test func offerOpensItsOwnFlow() async {
         let memory = IntroMemory.empty()
-        memory.isIntroFinished = true
         let store = makeStore(memory: memory)
 
         await store.openOffer()
@@ -220,7 +243,7 @@ struct DemoStoreTests {
 
         #expect(client.loadedPlacements == ["home_offer"])
         #expect(store.activeFlow?.isIntro == false)
-        #expect(memory.isIntroFinished)
+        #expect(!memory.isIntroFinished)
     }
 
     @Test func offerWithoutAKeyExplainsWhatIsMissing() async {
@@ -371,7 +394,7 @@ struct DemoStoreTests {
         client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: false))
         await settle()
 
-        let values = try? #require(client.sentMessages.last?["values"] as? [String: any Sendable])
+        let values = client.sentMessages.last?["values"] as? [String: any Sendable]
         #expect(values?["is_premium"] as? Bool == false)
     }
 
@@ -412,6 +435,17 @@ struct DemoStoreTests {
         store.flowDidDisappear()
 
         #expect(store.message != nil)
+    }
+
+    @Test func fatalErrorWithoutAnOpenFlowIsNotShownAfterTheNextOne() async {
+        let store = makeStore()
+        store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
+
+        await store.loadIntro()
+        store.handle(.close)
+        store.flowDidDisappear()
+
+        #expect(store.message == nil)
     }
 
     @Test func fatalErrorInTheIntroBringsItBackOnTheNextLaunch() async {
@@ -466,16 +500,18 @@ struct DemoStoreTests {
 
     // MARK: - Premium content
 
-    @Test func premiumCardsAreLockedOnlyWhenAnOfferCanUnlockThem() {
-        let card = DemoContent.items.first(where: \.isPremium)!
+    @Test func premiumCardsAreLockedOnlyWhenAnOfferCanUnlockThem() throws {
+        let premiumCard = DemoContent.items.first { $0.isPremium }
+        let card = try #require(premiumCard, "DemoContent has no premium card")
 
         #expect(makeStore().isLocked(card))
         #expect(!makeStore(settings: .test(offerPlacementId: "")).isLocked(card))
         #expect(!makeStore(settings: .test(key: "")).isLocked(card))
     }
 
-    @Test func premiumUserSeesNoLocks() async {
-        let card = DemoContent.items.first(where: \.isPremium)!
+    @Test func premiumUserSeesNoLocks() async throws {
+        let premiumCard = DemoContent.items.first { $0.isPremium }
+        let card = try #require(premiumCard, "DemoContent has no premium card")
         let store = makeStore()
         Task { await store.start() }
         await settle()

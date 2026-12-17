@@ -23,7 +23,15 @@ struct LocalizedText: ExpressibleByStringLiteral, Sendable {
         Self.isChinese ? zh : en
     }
 
-    private static let isChinese = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
+    /// The locale the flow must use, so the flow and the app show the same language.
+    static let flowLocale = flowLocale(preferring: Locale.preferredLanguages)
+
+    /// Simplified Chinese when the first preferred language is any Chinese, English otherwise.
+    static func flowLocale(preferring languages: [String]) -> String {
+        languages.first?.hasPrefix("zh") == true ? "zh-Hans" : "en"
+    }
+
+    private static let isChinese = flowLocale == "zh-Hans"
 }
 
 extension Text {

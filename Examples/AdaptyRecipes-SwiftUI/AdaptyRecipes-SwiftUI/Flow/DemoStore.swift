@@ -285,7 +285,7 @@ final class DemoStore: ObservableObject {
 
     func flowReportedError(_ error: AdaptyUIError) {
         log.problem("flow", Self.describe(error))
-        guard error.closesFlow else { return }
+        guard error.closesFlow, isFlowPresented else { return }
         dismissFlow(finishesIntro: false)
         messageAfterFlow = Message(
             title: .init(en: "The flow stopped", zh: "Flow 已停止"),

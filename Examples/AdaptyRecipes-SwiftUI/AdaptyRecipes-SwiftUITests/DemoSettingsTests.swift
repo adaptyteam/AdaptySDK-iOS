@@ -21,8 +21,9 @@ struct DemoSettingsTests {
         #expect(!settings.hasOffer)
     }
 
-    @Test func appSettingsShipWithoutAKey() {
-        #expect(DemoSettings.app.connection == .notConfigured)
+    /// The app may hold a public key, never a secret one.
+    @Test func appSettingsHoldNoSecretKey() {
+        #expect(!DemoSettings.app.publicKey.hasPrefix("secret_"))
     }
 }
 

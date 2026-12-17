@@ -36,6 +36,18 @@ struct DemoContentTests {
 }
 
 struct LocalizedTextTests {
+    /// The app and the flow show the same language: the flow gets the locale the app chose.
+    @Test(arguments: [
+        (["zh-Hans-CN", "en-US"], "zh-Hans"),
+        (["zh-Hant-TW"], "zh-Hans"),
+        (["ja-JP", "zh-Hans-CN"], "en"),
+        (["en-US"], "en"),
+        ([String](), "en"),
+    ])
+    func flowGetsTheLanguageTheAppShows(preferred: [String], flowLocale: String) {
+        #expect(LocalizedText.flowLocale(preferring: preferred) == flowLocale)
+    }
+
     @Test func plainStringIsUsedForBothLanguages() {
         let text: LocalizedText = "Yoga"
 

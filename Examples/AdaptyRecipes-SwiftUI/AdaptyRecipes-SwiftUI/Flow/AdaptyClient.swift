@@ -116,7 +116,7 @@ final class LiveAdaptyClient: AdaptyClient {
         let flow = try await Adapty.getFlow(placementId: placementId)
         let configuration = try await AdaptyUI.getFlowConfiguration(
             forFlow: flow,
-            preferredLocales: Locale.preferredLanguages
+            preferredLocales: [LocalizedText.flowLocale]
         )
         return LoadedFlow(name: flow.name, configuration: configuration) { configuration.sendAppMessage($0) }
     }
