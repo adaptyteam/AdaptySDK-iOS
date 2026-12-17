@@ -226,7 +226,7 @@ private struct ItemLink<Content: View>: View {
 
     var body: some View {
         Group {
-            if item.isPremium, !store.isPremium {
+            if store.isLocked(item) {
                 Button { Task { await store.openOffer() } } label: { content() }
             } else {
                 NavigationLink(value: item.id) { content() }
@@ -241,10 +241,10 @@ private struct LockIcon: View {
     let item: DemoItem
 
     var body: some View {
-        if item.isPremium, !store.isPremium {
+        if store.isLocked(item) {
             Image(systemName: "lock.fill")
                 .foregroundColor(.secondary)
-                .accessibilityLabel("Premium")
+                .accessibilityLabel(LocalizedText(en: "Premium", zh: "高级版").value)
         }
     }
 }

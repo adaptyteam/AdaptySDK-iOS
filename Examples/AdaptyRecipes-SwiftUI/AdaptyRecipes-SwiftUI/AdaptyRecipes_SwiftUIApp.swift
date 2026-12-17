@@ -9,7 +9,7 @@ import SwiftUI
 
 @main
 struct AdaptyRecipes_SwiftUIApp: App {
-    @StateObject private var store = DemoStore()
+    @StateObject private var store = DemoStore.live()
 
     var body: some Scene {
         WindowGroup {

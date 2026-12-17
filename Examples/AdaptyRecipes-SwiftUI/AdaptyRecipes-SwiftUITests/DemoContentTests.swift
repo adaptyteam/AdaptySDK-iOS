@@ -1,0 +1,45 @@
+@testable import AdaptyRecipes_SwiftUI
+import Testing
+
+/// The rules from AGENTS.md that DemoContent has to keep when someone rewrites it.
+struct DemoContentTests {
+    @Test func cardIdsAreUnique() {
+        #expect(Set(DemoContent.items.map(\.id)).count == DemoContent.items.count)
+    }
+
+    @Test func goalIdsAreUnique() {
+        #expect(Set(DemoContent.goals.map(\.id)).count == DemoContent.goals.count)
+    }
+
+    @Test func everyCardBelongsToAGoal() {
+        let goals = Set(DemoContent.goals.map(\.id))
+        #expect(DemoContent.items.allSatisfy { goals.contains($0.goalId) })
+    }
+
+    @Test func everyGoalHasACardForTheShortestTime() {
+        let shortest = FlowContract.MinutesPicker.options.min()!
+        for goal in DemoContent.goals {
+            #expect(DemoContent.items.contains { $0.goalId == goal.id && $0.minutes <= shortest }, "goal \(goal.id)")
+        }
+    }
+
+    @Test func everyGoalHasAFreeCard() {
+        for goal in DemoContent.goals {
+            #expect(DemoContent.items.contains { $0.goalId == goal.id && !$0.isPremium }, "goal \(goal.id)")
+        }
+    }
+
+    @Test func textsAreFilledInBothLanguages() {
+        let texts = DemoContent.items.flatMap { [$0.title] + $0.details + $0.steps } + DemoContent.goals.map(\.title)
+        #expect(texts.allSatisfy { !$0.en.isEmpty && !$0.zh.isEmpty })
+    }
+}
+
+struct LocalizedTextTests {
+    @Test func plainStringIsUsedForBothLanguages() {
+        let text: LocalizedText = "Yoga"
+
+        #expect(text.en == "Yoga")
+        #expect(text.zh == "Yoga")
+    }
+}

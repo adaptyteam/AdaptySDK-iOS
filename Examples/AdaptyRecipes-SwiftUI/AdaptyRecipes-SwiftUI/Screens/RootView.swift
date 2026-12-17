@@ -34,12 +34,14 @@ struct RootView: View {
                 set: { if !$0 { store.closeFlow() } }
             ),
             flowConfiguration: store.activeFlow?.configuration,
+            didDisappear: { store.flowDidDisappear() },
             didPerformAction: { store.handle($0) },
-            didFinishPurchase: { _, result in store.purchaseFinished(result) },
+            didFinishPurchase: { _, result in store.purchaseFinished(DemoStore.PurchaseOutcome(result, accessLevelId: store.settings.accessLevelId)) },
             didFailPurchase: { _, error in store.flowActionFailed("purchase", error) },
-            didFinishRestore: { store.restoreFinished($0) },
+            didFinishRestore: { store.restoreFinished(ProfileSnapshot($0, accessLevelId: store.settings.accessLevelId)) },
             didFailRestore: { store.flowActionFailed("restore", $0) },
-            didReceiveError: { store.flowFailed($0) },
+            didReceiveError: { store.flowReportedError($0) },
+            didFailLoadingProducts: { store.productsFailedToLoad($0) },
             showAlertItem: $store.flowMessage,
             showAlertBuilder: { Alert(title: Text($0.title), message: Text($0.text)) }
         )
@@ -88,7 +90,7 @@ struct IntroErrorView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(.init(en: "Placement ID", zh: "版位 ID")).foregroundColor(.secondary)
-                    Text(verbatim: AppConfig.introPlacementId).font(.title3.monospaced().bold())
+                    Text(verbatim: store.settings.introPlacementId).font(.title3.monospaced().bold())
                 }
 
                 VStack(alignment: .leading, spacing: 10) {

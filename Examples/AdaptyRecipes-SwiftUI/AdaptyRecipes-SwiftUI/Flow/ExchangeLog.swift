@@ -29,14 +29,21 @@ final class ExchangeLog: ObservableObject {
 
     private let limit = 100
 
-    func add(_ kind: ExchangeEntry.Kind, _ name: String, _ values: [String: any Sendable]? = nil) {
+    /// `coalesce` replaces the newest entry when it has the same kind and name, so a value that changes
+    /// many times in a row, like a picker's, takes one line.
+    func add(_ kind: ExchangeEntry.Kind, _ name: String, _ values: [String: any Sendable]? = nil, coalesce: Bool = false) {
         let text = values.flatMap { values in
             values.isEmpty ? nil : values
                 .sorted { $0.key < $1.key }
                 .map { "\($0.key): \($0.value)" }
                 .joined(separator: "\n")
         }
-        insert(ExchangeEntry(kind: kind, name: name, values: text))
+        let entry = ExchangeEntry(kind: kind, name: name, values: text)
+        if coalesce, let newest = entries.first, newest.kind == kind, newest.name == name {
+            entries[0] = entry
+        } else {
+            insert(entry)
+        }
     }
 
     func problem(_ name: String, _ message: String) {

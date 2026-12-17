@@ -33,8 +33,16 @@ struct DemoElementsResolver: AdaptyUICustomElementsResolver {
 struct MinutesPickerElement: View {
     let log: ExchangeLog
     let context: AdaptyUICustomElementContext
+    private let start: MinutesPickerStart
 
-    @State private var minutes = FlowContract.MinutesPicker.initial
+    @State private var minutes: Int
+
+    init(log: ExchangeLog, context: AdaptyUICustomElementContext) {
+        self.log = log
+        self.context = context
+        start = MinutesPickerStart(flowValue: context.variableValue(Double.self, byKey: FlowContract.MinutesPicker.value))
+        _minutes = State(initialValue: start.minutes)
+    }
 
     var body: some View {
         Picker(LocalizedText(en: "Minutes", zh: "分钟").value, selection: $minutes) {
@@ -46,13 +54,32 @@ struct MinutesPickerElement: View {
         }
         .pickerStyle(.wheel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { send(minutes) }
+        .onAppear { if start.sendsOnAppear { send(minutes) } }
         .onChange(of: minutes) { send($0) }
     }
 
     private func send(_ minutes: Int) {
         let message = [FlowContract.MinutesPicker.value: minutes]
         context.sendMessage(message)
-        log.add(.toFlow, FlowContract.MinutesPicker.elementType, message)
+        log.add(.toFlow, FlowContract.MinutesPicker.elementType, message, coalesce: true)
+    }
+}
+
+/// Where the picker starts.
+struct MinutesPickerStart: Equatable {
+    let minutes: Int
+    let sendsOnAppear: Bool
+
+    /// Starts from the flow's value when it has one, so going back to the screen keeps the choice.
+    init(flowValue: Double?) {
+        guard let flowValue else {
+            minutes = FlowContract.MinutesPicker.initial
+            sendsOnAppear = true
+            return
+        }
+        let options = FlowContract.MinutesPicker.options
+        minutes = options.min { abs(Double($0) - flowValue) < abs(Double($1) - flowValue) } ?? FlowContract.MinutesPicker.initial
+        // A value the wheel cannot show is replaced, so the flow and the wheel agree.
+        sendsOnAppear = Double(minutes) != flowValue
     }
 }

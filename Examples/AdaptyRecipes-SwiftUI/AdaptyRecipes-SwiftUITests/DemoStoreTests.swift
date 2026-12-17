@@ -1,0 +1,489 @@
+@testable import AdaptyRecipes_SwiftUI
+import AdaptyUI
+import Foundation
+import Testing
+
+@MainActor
+struct DemoStoreTests {
+    let client = FakeAdaptyClient()
+
+    func makeStore(
+        settings: DemoSettings = .test(),
+        memory: IntroMemory = .empty(),
+        links: LinkOpener = LinkOpener(inApp: { _ in }, external: { _ in })
+    ) -> DemoStore {
+        DemoStore(client: client, settings: settings, memory: memory, links: links)
+    }
+
+    // MARK: - Key
+
+    @Test func keyWithSurroundingSpacesIsUsedTrimmed() async {
+        let key = "public_live_" + String(repeating: "b", count: 30)
+        let store = makeStore(settings: .test(key: "  \(key)\n"))
+
+        #expect(store.connection == .ready)
+        Task { await store.start() }
+        await settle()
+
+        #expect(client.activatedKeys == [key])
+    }
+
+    @Test func emptyKeyNeverActivatesTheSDK() async {
+        let store = makeStore(settings: .test(key: ""))
+
+        await store.start()
+        await store.loadIntro()
+
+        #expect(store.connection == .notConfigured)
+        #expect(client.activatedKeys.isEmpty)
+    }
+
+    // MARK: - Activation
+
+    @Test func activatesOnceWhenStartRetakeAndOfferOverlap() async {
+        client.holdsActivation = true
+        let store = makeStore()
+
+        Task { await store.start() }
+        Task { await store.loadIntro() }
+        Task { await store.openOffer() }
+        await settle()
+        client.releaseActivation()
+        await settle()
+
+        #expect(client.activatedKeys.count == 1)
+        #expect(client.loadedPlacements == ["intro"])
+        #expect(store.isFlowPresented)
+    }
+
+    @Test func failedActivationOnFirstLaunchShowsTheFullScreenError() async {
+        client.activationError = FakeError()
+        let store = makeStore()
+
+        await store.start()
+
+        #expect(store.introState == .failed("fake error"))
+        #expect(client.loadedPlacements.isEmpty)
+    }
+
+    @Test func failedActivationOnTheOfferShowsAnAlert() async {
+        client.activationError = FakeError()
+        let store = makeStore()
+
+        await store.openOffer()
+
+        #expect(store.message != nil)
+        #expect(client.loadedPlacements.isEmpty)
+        #expect(!store.isOfferLoading)
+    }
+
+    @Test func retryAfterFailedActivationStartsListeningToTheProfile() async {
+        client.activationError = FakeError()
+        let store = makeStore()
+        Task { await store.start() }
+        await settle()
+
+        client.activationError = nil
+        Task { await store.loadIntro() }
+        await settle()
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+
+        #expect(client.activatedKeys.count == 2)
+        #expect(store.isPremium)
+    }
+
+    // MARK: - Intro
+
+    @Test func firstLaunchPresentsTheIntro() async {
+        let store = makeStore()
+        #expect(store.introState == .loading)
+
+        Task { await store.start() }
+        await settle()
+
+        #expect(client.loadedPlacements == ["intro"])
+        #expect(store.isFlowPresented)
+    }
+
+    @Test func failedFirstLaunchShowsTheFullScreenError() async {
+        client.flowError = FakeError()
+        let store = makeStore()
+
+        Task { await store.start() }
+        await settle()
+
+        #expect(store.introState == .failed("fake error"))
+    }
+
+    @Test func failedRetakeShowsAnAlertAndKeepsTheMainScreen() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        client.flowError = FakeError()
+        let store = makeStore(memory: memory)
+
+        await store.loadIntro()
+
+        #expect(store.introState == .hidden)
+        #expect(store.message != nil)
+    }
+
+    @Test func skippingTheIntroShowsTheMainScreen() {
+        let store = makeStore()
+
+        store.skipIntro()
+
+        #expect(store.introState == .hidden)
+    }
+
+    @Test func closeWithoutAnOpenFlowChangesNothing() {
+        let memory = IntroMemory.empty()
+        let store = makeStore(memory: memory)
+
+        store.closeFlow()
+        store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
+
+        #expect(!memory.isIntroFinished)
+        #expect(store.introState == .loading)
+    }
+
+    @Test func closingTheIntroRemembersItForTheNextLaunch() async {
+        let memory = IntroMemory.empty()
+        let store = makeStore(memory: memory)
+        await store.loadIntro()
+
+        store.handle(.close)
+
+        #expect(memory.isIntroFinished)
+        #expect(!store.isFlowPresented)
+        #expect(store.introState == .hidden)
+    }
+
+    @Test func offerTappedWhileTheIntroLoadsDoesNotLoadASecondFlow() async {
+        client.holdsFlow = true
+        let store = makeStore()
+
+        Task { await store.loadIntro() }
+        await settle()
+        Task { await store.openOffer() }
+        await settle()
+        client.releaseFlow()
+        await settle()
+
+        #expect(client.loadedPlacements == ["intro"])
+    }
+
+    @Test func closedFlowIsReleasedAfterItDisappears() async {
+        let store = makeStore()
+        await store.loadIntro()
+        store.handle(.close)
+        #expect(store.activeFlow != nil)
+
+        store.flowDidDisappear()
+
+        #expect(store.activeFlow == nil)
+    }
+
+    @Test func finishedIntroIsNotShownAgainButTheSDKStarts() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        memory.answers = QuizAnswers(goalId: "healthy", minutes: 30)
+        let store = makeStore(memory: memory)
+
+        await store.start()
+
+        #expect(store.introState == .hidden)
+        #expect(store.answers == QuizAnswers(goalId: "healthy", minutes: 30))
+        #expect(client.loadedPlacements.isEmpty)
+        #expect(client.activatedKeys.count == 1)
+    }
+
+    @Test func invalidKeyNeverShowsTheIntro() async {
+        let store = makeStore(settings: .test(key: "public_live_short"))
+
+        await store.start()
+
+        #expect(store.connection == .invalidKey)
+        #expect(store.introState == .hidden)
+        #expect(client.activatedKeys.isEmpty)
+    }
+
+    // MARK: - Offer
+
+    @Test func offerOpensItsOwnFlow() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = makeStore(memory: memory)
+
+        await store.openOffer()
+        store.handle(.close)
+
+        #expect(client.loadedPlacements == ["home_offer"])
+        #expect(store.activeFlow?.isIntro == false)
+        #expect(memory.isIntroFinished)
+    }
+
+    @Test func offerWithoutAKeyExplainsWhatIsMissing() async {
+        let store = makeStore(settings: .test(key: ""))
+
+        await store.openOffer()
+
+        #expect(store.message != nil)
+        #expect(client.loadedPlacements.isEmpty)
+    }
+
+    @Test func failedOfferShowsAnAlert() async {
+        client.flowError = FakeError()
+        let store = makeStore()
+
+        await store.openOffer()
+
+        #expect(store.message != nil)
+        #expect(!store.isOfferLoading)
+        #expect(!store.isFlowPresented)
+    }
+
+    // MARK: - Answer to the quiz
+
+    @Test func quizAnswerIsRepliedToAtOnce() async throws {
+        let store = makeStore()
+        await store.loadIntro()
+
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "quick", "minutes": 15]))
+
+        let values = try #require(client.sentMessages.first?["values"] as? [String: any Sendable])
+        #expect(client.sentMessages.first?["type"] as? String == "set_variables")
+        #expect(values["match_count"] as? Int == Selection(answers: QuizAnswers(goalId: "quick", minutes: 15)).items.count)
+        #expect(values["plan_ready"] as? Bool == true)
+        #expect(values["minutes_applied"] as? Bool == true)
+        #expect(values["is_premium"] as? Bool == false)
+        #expect(store.answers == QuizAnswers(goalId: "quick", minutes: 15))
+    }
+
+    @Test func replyTellsTheFlowWhenTheTimeLimitWasDropped() async throws {
+        let store = makeStore()
+        await store.loadIntro()
+
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "family", "minutes": 1]))
+
+        let values = try #require(client.sentMessages.first?["values"] as? [String: any Sendable])
+        #expect(values["minutes_applied"] as? Bool == false)
+    }
+
+    @Test func replyTellsThePremiumUserToSkipThePaywall() async throws {
+        let store = makeStore()
+        Task { await store.start() }
+        await settle()
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+
+        let sentBefore = client.sentMessages.count
+
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "quick", "minutes": 15]))
+
+        #expect(client.sentMessages.count == sentBefore + 1)
+        let values = try #require(client.sentMessages.last?["values"] as? [String: any Sendable])
+        #expect(values["plan_ready"] as? Bool == true)
+        #expect(values["is_premium"] as? Bool == true)
+    }
+
+    @Test func quizAnswersAreKeptForTheNextLaunch() async {
+        let memory = IntroMemory.empty()
+        let store = makeStore(memory: memory)
+        await store.loadIntro()
+
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "family", "minutes": 30]))
+
+        #expect(memory.answers == QuizAnswers(goalId: "family", minutes: 30))
+    }
+
+    @Test func unknownGoalIsReportedInTheLog() async {
+        let store = makeStore()
+        await store.loadIntro()
+
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "sleep"]))
+
+        #expect(store.log.entries.contains { $0.kind == .problem && $0.name == "quiz_completed" })
+    }
+
+    @Test func otherCustomActionsAreOnlyLogged() async {
+        let store = makeStore()
+        await store.loadIntro()
+
+        store.handle(.custom(id: "sign_in", arguments: nil))
+
+        #expect(client.sentMessages.isEmpty)
+        #expect(store.answers == nil)
+        #expect(store.log.entries.first?.name == "sign_in")
+    }
+
+    @Test func premiumBoughtWhileTheFlowIsOpenReachesTheFlow() async {
+        let store = makeStore()
+        await store.loadIntro()
+        await settle()
+
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+
+        #expect(client.sentMessages.contains { ($0["values"] as? [String: any Sendable])?["is_premium"] as? Bool == true })
+    }
+
+    @Test func unchangedPremiumSendsNothing() async {
+        let store = makeStore()
+        await store.loadIntro()
+        await settle()
+        #expect(client.isListeningToProfile)
+
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: false))
+        await settle()
+        #expect(store.profile != nil)
+        #expect(client.sentMessages.isEmpty)
+
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+        let sent = client.sentMessages.count
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+
+        #expect(client.sentMessages.count == sent)
+    }
+
+    @Test func premiumChangeWithTheFlowClosedIsOnlyKept() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = makeStore(memory: memory)
+        await store.start()
+
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+
+        #expect(store.isPremium)
+        #expect(client.sentMessages.isEmpty)
+    }
+
+    @Test func premiumLostWhileTheFlowIsOpenReachesTheFlow() async {
+        let store = makeStore()
+        await store.loadIntro()
+        await settle()
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: false))
+        await settle()
+
+        let values = try? #require(client.sentMessages.last?["values"] as? [String: any Sendable])
+        #expect(values?["is_premium"] as? Bool == false)
+    }
+
+    // MARK: - Errors from the open flow
+
+    @Test func minorFlowErrorKeepsTheFlowOpen() async {
+        let store = makeStore()
+        await store.loadIntro()
+
+        store.flowReportedError(AdaptyUIError.unsupportedURLScheme("ftp://x"))
+
+        #expect(store.isFlowPresented)
+        #expect(store.log.entries.first?.kind == .problem)
+    }
+
+    @Test(arguments: [
+        (AdaptyUIError.adaptyUINotActivated, true),
+        (AdaptyUIError.navigatorNotFound("main"), true),
+        (AdaptyUIError.jsException("x"), false),
+        (AdaptyUIError.invalidActionURL("x"), false),
+        (AdaptyUIError.wrongAssetType("x"), false),
+    ])
+    func onlyErrorsThatBreakTheFlowCloseIt(error: AdaptyUIError, closes: Bool) {
+        #expect(error.closesFlow == closes)
+    }
+
+    @Test func fatalFlowErrorClosesTheFlowAndSaysSo() async {
+        let store = makeStore()
+        await store.loadIntro()
+
+        store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
+
+        #expect(!store.isFlowPresented)
+        #expect(store.introState == .hidden)
+        // An alert shown while the flow is still closing would be dropped.
+        #expect(store.message == nil)
+
+        store.flowDidDisappear()
+
+        #expect(store.message != nil)
+    }
+
+    @Test func fatalErrorInTheIntroBringsItBackOnTheNextLaunch() async {
+        let memory = IntroMemory.empty()
+        let store = makeStore(memory: memory)
+        await store.loadIntro()
+
+        store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
+
+        #expect(!memory.isIntroFinished)
+    }
+
+    @Test func productLoadFailureIsLoggedOncePerFlowAndRetried() async {
+        let store = makeStore()
+        await store.loadIntro()
+
+        let first = store.productsFailedToLoad(FakeError())
+        let second = store.productsFailedToLoad(FakeError())
+
+        #expect(first && second)
+        #expect(store.log.entries.filter { $0.kind == .problem }.count == 1)
+    }
+
+    @Test func productLoadFailureIsLoggedAgainForTheNextFlow() async {
+        let store = makeStore()
+        await store.loadIntro()
+        _ = store.productsFailedToLoad(FakeError())
+        store.handle(.close)
+        store.flowDidDisappear()
+
+        await store.openOffer()
+        _ = store.productsFailedToLoad(FakeError())
+
+        #expect(store.log.entries.filter { $0.kind == .problem }.count == 2)
+    }
+
+    // MARK: - Links
+
+    @Test func inAppLinkOpensInsideTheApp() async throws {
+        let url = try #require(URL(string: "https://example.com/terms"))
+        var inApp: [URL] = []
+        var external: [URL] = []
+        let store = makeStore(links: LinkOpener(inApp: { inApp.append($0) }, external: { external.append($0) }))
+
+        store.handle(.openURL(url: url, in: .inAppBrowser))
+        #expect(inApp == [url])
+        #expect(external.isEmpty)
+
+        store.handle(.openURL(url: url, in: .externalBrowser))
+        #expect(external == [url])
+    }
+
+    // MARK: - Premium content
+
+    @Test func premiumCardsAreLockedOnlyWhenAnOfferCanUnlockThem() {
+        let card = DemoContent.items.first(where: \.isPremium)!
+
+        #expect(makeStore().isLocked(card))
+        #expect(!makeStore(settings: .test(offerPlacementId: "")).isLocked(card))
+        #expect(!makeStore(settings: .test(key: "")).isLocked(card))
+    }
+
+    @Test func premiumUserSeesNoLocks() async {
+        let card = DemoContent.items.first(where: \.isPremium)!
+        let store = makeStore()
+        Task { await store.start() }
+        await settle()
+
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+
+        #expect(!store.isLocked(card))
+        #expect(!store.showsOffer)
+    }
+}

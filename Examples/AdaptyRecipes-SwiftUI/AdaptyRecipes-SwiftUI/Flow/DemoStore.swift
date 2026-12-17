@@ -5,19 +5,17 @@
 //  Loads the flows, answers their messages and keeps what the screens show.
 //
 
-import Adapty
 import AdaptyUI
 import SwiftUI
-import UIKit
+
+/// Opens a link from a flow: inside the app, or in the browser.
+struct LinkOpener {
+    let inApp: @MainActor (URL) -> Void
+    let external: @MainActor (URL) -> Void
+}
 
 @MainActor
 final class DemoStore: ObservableObject {
-    enum Connection {
-        case notConfigured
-        case invalidKey
-        case ready
-    }
-
     enum IntroState: Equatable {
         case hidden
         case loading
@@ -25,8 +23,9 @@ final class DemoStore: ObservableObject {
     }
 
     struct ActiveFlow {
-        let configuration: AdaptyUI.FlowConfiguration
+        let flow: LoadedFlow
         let isIntro: Bool
+        var configuration: AdaptyUI.FlowConfiguration? { flow.configuration }
     }
 
     struct Message: Identifiable {
@@ -35,96 +34,141 @@ final class DemoStore: ObservableObject {
         let text: String
     }
 
-    let log = ExchangeLog()
-    let connection: Connection
+    enum PurchaseOutcome {
+        case success(ProfileSnapshot)
+        case pending
+        case cancelled
+    }
+
+    let log: ExchangeLog
+    let settings: DemoSettings
+    var connection: DemoSettings.Connection { settings.connection }
 
     @Published private(set) var introState: IntroState = .hidden
     @Published private(set) var isFlowPresented = false
     /// Stays after the flow closes: the SDK still needs it during the closing animation.
     @Published private(set) var activeFlow: ActiveFlow?
-    @Published private(set) var isOfferLoading = false
-    @Published private(set) var profile: AdaptyProfile?
+    /// The placement whose flow is loading, if any. Only one flow loads at a time.
+    @Published private(set) var loadingPlacementId: String?
+    @Published private(set) var profile: ProfileSnapshot?
     @Published private(set) var answers: QuizAnswers?
     @Published var message: Message?
     /// An alert on top of the open flow.
     @Published var flowMessage: Message?
 
+    private let client: AdaptyClient
     private let memory: IntroMemory
-    private var isActivated = false
-    private var replyTask: Task<Void, Never>?
+    private let links: LinkOpener
+    /// Shared by everything that needs the SDK, so it activates once.
+    private var activation: Task<String?, Never>?
+    private var profileListener: Task<Void, Never>?
+    private var hasLoggedProductsFailure = false
+    /// Waits until the flow is gone: SwiftUI drops an alert shown while a full screen cover is closing.
+    private var messageAfterFlow: Message?
 
-    init() {
-        connection = Self.checkConnection()
-        memory = IntroMemory()
-        answers = connection == .ready ? memory.answers : nil
-        if connection == .ready, !memory.isIntroFinished {
-            introState = .loading
+    init(client: AdaptyClient, settings: DemoSettings, memory: IntroMemory, log: ExchangeLog = ExchangeLog(), links: LinkOpener) {
+        self.client = client
+        self.settings = settings
+        self.memory = memory
+        self.log = log
+        self.links = links
+        if settings.connection == .ready {
+            answers = memory.answers
+            if !memory.isIntroFinished { introState = .loading }
         }
     }
 
     var selection: Selection { Selection(answers: answers) }
     var hasAnswers: Bool { answers != nil }
-    var isPremium: Bool { profile?.accessLevels[AppConfig.accessLevelId]?.isActive ?? false }
-    var showsOffer: Bool { connection == .ready && !AppConfig.offerPlacementId.isEmpty && !isPremium }
+    var isPremium: Bool { profile?.isPremium ?? false }
+    var isOfferLoading: Bool { loadingPlacementId == settings.offerPlacementId }
+    var showsOffer: Bool { canShowOffer && !isPremium }
+
+    /// A premium card is locked only while the offer can unlock it.
+    func isLocked(_ item: DemoItem) -> Bool {
+        item.isPremium && !isPremium && canShowOffer
+    }
+
+    private var canShowOffer: Bool { connection == .ready && settings.hasOffer }
+    private var isBusy: Bool { isFlowPresented || loadingPlacementId != nil }
 
     // MARK: - Start
 
     func start() async {
-        guard connection == .ready, !isActivated else { return }
-
-        guard await activate() else { return }
+        guard connection == .ready else { return }
         if introState == .loading {
             await loadIntro()
-        }
-        // The stream also delivers the profile after purchases.
-        for await profile in Adapty.profileUpdates {
-            self.profile = profile
+        } else {
+            _ = await activate()
         }
     }
 
-    private func activate() async -> Bool {
-        guard !isActivated else { return true }
-        do {
-            let configuration = AdaptyConfiguration
-                .builder(withAPIKey: AppConfig.adaptyPublicKey)
-                .with(serverCluster: AppConfig.useChinaCluster ? .cn : .default)
-                .with(logLevel: .info)
-                .build()
+    /// Returns nil once the SDK is active, or the reason it is not.
+    private func activate() async -> String? {
+        if let activation { return await activation.value }
 
-            try await Adapty.activate(with: configuration)
-            try await AdaptyUI.activate()
-            AdaptyUI.setCustomElementsResolver(DemoElementsResolver(log: log))
-            isActivated = true
-            log.add(.note, "Adapty SDK \(Adapty.SDKVersion)")
-            return true
-        } catch {
-            fail("activate", error)
-            return false
+        let client = client
+        let settings = settings
+        let task = Task { () -> String? in
+            do {
+                try await client.activate(settings)
+                return nil
+            } catch {
+                return Self.describe(error)
+            }
+        }
+        activation = task
+
+        let failure = await task.value
+        if let failure {
+            log.problem("activate", failure)
+            activation = nil
+        } else {
+            log.add(.note, "Adapty SDK activated")
+            listenToProfile()
+        }
+        return failure
+    }
+
+    private func listenToProfile() {
+        guard profileListener == nil else { return }
+        let updates = client.profileUpdates()
+        profileListener = Task { [weak self] in
+            for await profile in updates {
+                self?.profileChanged(profile)
+            }
         }
     }
 
-    private static func checkConnection() -> Connection {
-        let key = AppConfig.adaptyPublicKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if key.isEmpty { return .notConfigured }
-        // The SDK stops a debug build if the key has another format.
-        return key.hasPrefix("public_live_") && key.count >= 41 ? .ready : .invalidKey
+    /// A purchase or a restore can change premium while a flow is open: the result screen reads it.
+    private func profileChanged(_ newProfile: ProfileSnapshot) {
+        let wasPremium = isPremium
+        profile = newProfile
+        guard isFlowPresented, isPremium != wasPremium, let flow = activeFlow?.flow else { return }
+        let values: [String: any Sendable] = [FlowContract.PlanReady.isPremium: isPremium]
+        flow.sendAppMessage(["type": "set_variables", "values": values])
+        log.add(.toFlow, "set_variables", values)
     }
 
     // MARK: - Intro
 
     /// Loads the flow from the server every time, so a new published version shows up without a restart.
     func loadIntro() async {
-        guard connection == .ready, !isFlowPresented else { return }
+        guard connection == .ready, !isBusy else { return }
+        let isRetake = memory.isIntroFinished
         introState = .loading
-        guard await activate() else { return }
+        loadingPlacementId = settings.introPlacementId
+        defer { loadingPlacementId = nil }
+
+        if let failure = await activate() {
+            introFailed(failure, isRetake: isRetake)
+            return
+        }
         do {
-            activeFlow = try await ActiveFlow(
-                configuration: loadFlow(placementId: AppConfig.introPlacementId),
-                isIntro: true
-            )
-            isFlowPresented = true
+            present(try await loadFlow(placementId: settings.introPlacementId), isIntro: true)
         } catch {
-            fail(AppConfig.introPlacementId, error)
+            log.problem(settings.introPlacementId, Self.describe(error))
+            introFailed(Self.describe(error), isRetake: isRetake)
         }
     }
 
@@ -132,10 +176,17 @@ final class DemoStore: ObservableObject {
         introState = .hidden
     }
 
-    private func fail(_ name: String, _ error: any Error) {
-        let text = Self.describe(error)
-        log.problem(name, text)
-        introState = .failed(text)
+    /// On the first launch the error replaces the splash. On a retake the main screen stays.
+    private func introFailed(_ reason: String, isRetake: Bool) {
+        guard isRetake else {
+            introState = .failed(reason)
+            return
+        }
+        introState = .hidden
+        message = Message(
+            title: .init(en: "Could not load the quiz", zh: "无法加载问卷"),
+            text: Self.seeDataExchange(placementId: settings.introPlacementId)
+        )
     }
 
     // MARK: - Offer
@@ -151,58 +202,47 @@ final class DemoStore: ObservableObject {
             )
             return
         }
-        guard !AppConfig.offerPlacementId.isEmpty else {
-            message = Message(
-                title: .init(en: "No offer placement", zh: "未设置优惠版位"),
-                text: LocalizedText(
-                    en: "Add offerPlacementId to AppConfig.swift.",
-                    zh: "请在 AppConfig.swift 中填写 offerPlacementId。"
-                ).value
-            )
-            return
-        }
-        guard !isOfferLoading, !isFlowPresented else { return }
+        guard settings.hasOffer, !isBusy else { return }
+        loadingPlacementId = settings.offerPlacementId
+        defer { loadingPlacementId = nil }
 
-        isOfferLoading = true
-        defer { isOfferLoading = false }
         do {
-            activeFlow = try await ActiveFlow(
-                configuration: loadFlow(placementId: AppConfig.offerPlacementId),
-                isIntro: false
-            )
-            isFlowPresented = true
+            if let failure = await activate() { throw ActivationFailure(reason: failure) }
+            present(try await loadFlow(placementId: settings.offerPlacementId), isIntro: false)
         } catch {
-            log.problem(AppConfig.offerPlacementId, Self.describe(error))
+            log.problem(settings.offerPlacementId, Self.describe(error))
             message = Message(
                 title: .init(en: "Could not load the offer", zh: "无法加载优惠"),
-                text: LocalizedText(
-                    en: "Check the placement \(AppConfig.offerPlacementId). The details are in Profile > Data exchange.",
-                    zh: "请检查版位 \(AppConfig.offerPlacementId)。详情见“我的 > 数据交换”。"
-                ).value
+                text: Self.seeDataExchange(placementId: settings.offerPlacementId)
             )
         }
     }
 
-    private func loadFlow(placementId: String) async throws -> AdaptyUI.FlowConfiguration {
-        let flow = try await Adapty.getFlow(placementId: placementId)
-        let configuration = try await AdaptyUI.getFlowConfiguration(
-            forFlow: flow,
-            preferredLocales: Locale.preferredLanguages
-        )
+    // MARK: - The open flow
+
+    private func loadFlow(placementId: String) async throws -> LoadedFlow {
+        let flow = try await client.loadFlow(placementId: placementId)
         log.add(.note, "Flow loaded", ["placement": placementId, "flow": flow.name])
-        return configuration
+        return flow
     }
 
-    // MARK: - Messages from the open flow
+    private func present(_ flow: LoadedFlow, isIntro: Bool) {
+        activeFlow = ActiveFlow(flow: flow, isIntro: isIntro)
+        hasLoggedProductsFailure = false
+        isFlowPresented = true
+    }
 
     func handle(_ action: AdaptyUI.Action) {
         switch action {
         case .close:
             log.add(.fromFlow, "close")
             closeFlow()
-        case let .openURL(url, _):
+        case let .openURL(url, presentation):
             log.add(.fromFlow, "open_url", ["url": url.absoluteString])
-            UIApplication.shared.open(url)
+            switch presentation {
+            case .inAppBrowser: links.inApp(url)
+            case .externalBrowser: links.external(url)
+            }
         case let .custom(id, arguments):
             log.add(.fromFlow, id, arguments)
             if id == FlowContract.QuizCompleted.actionId {
@@ -211,8 +251,10 @@ final class DemoStore: ObservableObject {
         }
     }
 
+    /// Answers at once: the flow applies a value sent during its own actions once they finish.
     private func finishQuiz(_ newAnswers: QuizAnswers) {
-        if Selection(answers: newAnswers).goal == nil {
+        let selection = Selection(answers: newAnswers)
+        if selection.goal == nil {
             let known = DemoContent.goals.map(\.id).joined(separator: ", ")
             log.problem(
                 FlowContract.QuizCompleted.actionId,
@@ -222,24 +264,47 @@ final class DemoStore: ObservableObject {
         answers = newAnswers
         memory.answers = newAnswers
 
-        let values: [String: any Sendable] = [
-            FlowContract.PlanReady.matchCount: Selection(answers: newAnswers).items.count,
-            FlowContract.PlanReady.isReady: true,
-        ]
-        let configuration = activeFlow?.configuration
-        replyTask?.cancel()
-        replyTask = Task {
-            try? await Task.sleep(for: FlowContract.PlanReady.delay)
-            guard !Task.isCancelled else { return }
-            configuration?.sendAppMessage(["type": "set_variables", "values": values])
-            log.add(.toFlow, "set_variables", values)
+        let values = FlowContract.PlanReady.values(for: selection, isPremium: isPremium)
+        activeFlow?.flow.sendAppMessage(["type": "set_variables", "values": values])
+        log.add(.toFlow, "set_variables", values)
+    }
+
+    /// The flow asked to close, or the user finished it.
+    func closeFlow() {
+        dismissFlow(finishesIntro: true)
+    }
+
+    func flowDidDisappear() {
+        guard !isFlowPresented else { return }
+        activeFlow = nil
+        if let messageAfterFlow {
+            message = messageAfterFlow
+            self.messageAfterFlow = nil
         }
     }
 
-    func closeFlow() {
+    func flowReportedError(_ error: AdaptyUIError) {
+        log.problem("flow", Self.describe(error))
+        guard error.closesFlow else { return }
+        dismissFlow(finishesIntro: false)
+        messageAfterFlow = Message(
+            title: .init(en: "The flow stopped", zh: "Flow 已停止"),
+            text: LocalizedText(en: "The details are in Profile > Data exchange.", zh: "详情见“我的 > 数据交换”。").value
+        )
+    }
+
+    /// Asks the SDK to try again, and writes the problem once per flow.
+    func productsFailedToLoad(_ error: any Error) -> Bool {
+        if !hasLoggedProductsFailure {
+            hasLoggedProductsFailure = true
+            log.problem("products", Self.describe(error))
+        }
+        return true
+    }
+
+    private func dismissFlow(finishesIntro: Bool) {
         guard isFlowPresented else { return }
-        replyTask?.cancel()
-        if activeFlow?.isIntro == true {
+        if finishesIntro, activeFlow?.isIntro == true {
             memory.isIntroFinished = true
         }
         // The splash stays under the flow until now, so the main screen does not flash while the flow opens.
@@ -247,20 +312,22 @@ final class DemoStore: ObservableObject {
         isFlowPresented = false
     }
 
-    func purchaseFinished(_ result: AdaptyPurchaseResult) {
-        switch result {
-        case let .success(profile, _):
+    // MARK: - Purchases
+
+    func purchaseFinished(_ outcome: PurchaseOutcome) {
+        switch outcome {
+        case let .success(profile):
             log.add(.fromFlow, "purchase", ["result": "success"])
             self.profile = profile
             closeFlow()
         case .pending:
             log.add(.fromFlow, "purchase", ["result": "pending"])
-        case .userCancelled:
+        case .cancelled:
             log.add(.fromFlow, "purchase", ["result": "cancelled"])
         }
     }
 
-    func restoreFinished(_ profile: AdaptyProfile) {
+    func restoreFinished(_ profile: ProfileSnapshot) {
         self.profile = profile
         log.add(.fromFlow, "restore", ["premium": isPremium])
         if isPremium {
@@ -275,19 +342,11 @@ final class DemoStore: ObservableObject {
         flowMessage = Message(title: .init(en: "Something went wrong", zh: "出错了"), text: Self.describe(error))
     }
 
-    func flowFailed(_ error: any Error) {
-        log.problem("flow", Self.describe(error))
-        replyTask?.cancel()
-        isFlowPresented = false
-        introState = .hidden
-    }
-
-    // MARK: - Profile
-
     func restorePurchases() async {
         guard connection == .ready else { return }
         do {
-            profile = try await Adapty.restorePurchases()
+            if let failure = await activate() { throw ActivationFailure(reason: failure) }
+            profile = try await client.restorePurchases()
             log.add(.note, "restore", ["premium": isPremium])
             if !isPremium { message = Self.nothingToRestore }
         } catch {
@@ -296,33 +355,53 @@ final class DemoStore: ObservableObject {
         }
     }
 
+    // MARK: - Texts
+
     private static let nothingToRestore = Message(
         title: .init(en: "Nothing to restore", zh: "没有可恢复的购买"),
         text: LocalizedText(en: "There is no active subscription.", zh: "没有有效的订阅。").value
     )
 
+    private static func seeDataExchange(placementId: String) -> String {
+        LocalizedText(
+            en: "Check the placement \(placementId). The details are in Profile > Data exchange.",
+            zh: "请检查版位 \(placementId)。详情见“我的 > 数据交换”。"
+        ).value
+    }
+
     private static func describe(_ error: any Error) -> String {
-        (error as? AdaptyError)?.description ?? error.localizedDescription
+        String(describing: error)
+    }
+
+    private struct ActivationFailure: Error, CustomStringConvertible {
+        let reason: String
+        var description: String { reason }
     }
 }
 
-/// Remembers the finished intro for each key and placement.
-/// After you change the key, the app shows the intro again.
-private struct IntroMemory {
-    private let prefix = "demo.\(AppConfig.adaptyPublicKey.suffix(12)).\(AppConfig.introPlacementId)"
-
-    var isIntroFinished: Bool {
-        get { UserDefaults.standard.bool(forKey: prefix + ".finished") }
-        nonmutating set { UserDefaults.standard.set(newValue, forKey: prefix + ".finished") }
+extension AdaptyUIError {
+    /// Whether the flow can no longer be used. Other errors leave a working flow on screen.
+    var closesFlow: Bool {
+        switch self {
+        case .platformNotSupported, .adaptyNotActivated, .adaptyUINotActivated, .activateOnce, .webKit, .navigatorNotFound:
+            true
+        case .wrongComponentType, .wrongAssetType, .jsException, .invalidActionURL, .unsupportedURLScheme:
+            false
+        }
     }
+}
 
-    var answers: QuizAnswers? {
-        get {
-            UserDefaults.standard.data(forKey: prefix + ".answers")
-                .flatMap { try? JSONDecoder().decode(QuizAnswers.self, from: $0) }
-        }
-        nonmutating set {
-            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: prefix + ".answers")
-        }
+extension DemoStore {
+    /// The store the app runs with: the real SDK and the settings from AppConfig.
+    static func live() -> DemoStore {
+        let log = ExchangeLog()
+        let settings = DemoSettings.app
+        return DemoStore(
+            client: LiveAdaptyClient(accessLevelId: settings.accessLevelId, elementsResolver: DemoElementsResolver(log: log)),
+            settings: settings,
+            memory: IntroMemory(settings: settings),
+            log: log,
+            links: .live
+        )
     }
 }

@@ -8,21 +8,35 @@ Work only in this folder. Do not change the SDK in the parent folders.
 
 | File | What is there |
 |---|---|
-| `AdaptyRecipes-SwiftUI/Config/AppConfig.swift` | Public SDK key, placement IDs, China cluster |
-| `AdaptyRecipes-SwiftUI/Config/DemoContent.swift` | App name, colors, quiz goals, cards |
+| `AdaptyRecipes-SwiftUI/Config/AppConfig.swift` | Public SDK key, placement IDs, access level, China cluster |
+| `AdaptyRecipes-SwiftUI/Config/DemoContent.swift` | App name, emoji, colors, labels, quiz goals, cards |
 
 You do not need to change other files. New Swift files in `AdaptyRecipes-SwiftUI/` join the project automatically.
 
 Use only the **public** SDK key (`public_live_...`). Never put a secret key into the app. Do not commit the key.
 
+The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent` below. Run them after you edit it (see [Build and test](#build-and-test)).
+
 ## Steps
 
+0. Prepare the tools. The user usually did this before the workshop; check with `adapty auth whoami`.
+   - `npm install -g adapty`, then `adapty auth login` (it opens a browser), then `adapty skills install --agent <claude-code|codex|gemini-cli>` with your own name: without `--agent` the command asks a question you cannot answer when several agents are installed. After the skills install, ask the user to restart you so the new skills load, then continue. The skill to use is `flow-generator`.
+   - Find the user's Adapty app: `adapty apps list --json`. If they have none, ask, then `adapty apps create --title "<name>" --platform ios --apple-bundle-id com.adapty.adaptydemoapp`.
 1. Ask the user one question: what is the product, and what do its users want to achieve? Skip it if they already told you.
-2. Edit `DemoContent.swift`: 3 goals, 12 to 24 cards, the name, the colors. Keep at least one card of 10 minutes or less for each goal. Use emoji instead of images.
-3. Build the flow with the Adapty skills and the Adapty CLI, with the contract below. Install or update them first: `npx adapty@latest skills install`, then `adapty auth login`. The skill to use is `flow-generator`.
-4. Show the preview to the user. Publish only after they agree. Wait until the status is `published`.
-5. Create a **flow** placement `intro` and add the flow to it. A placement ID cannot be renamed, so confirm it with the user.
-6. Put the key and the placement ID into `AppConfig.swift`. `adapty apps list --json` shows the public key as `sdk_key`. Build and run.
+2. Edit `DemoContent.swift`: the name, the emoji, the colors, the labels, 3 goals, 12 to 24 cards. Write every text in English and Simplified Chinese. Use emoji instead of images. The rules:
+   - Every goal has at least one free card of 10 minutes or less. The shortest time the user can pick is 10 minutes.
+   - Card and goal IDs are unique. Every card's `goalId` is the `id` of a goal.
+3. Build the flow with `flow-generator` and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Rewrite all the copy for the user's product: the goal question, the time question, the result. Add the paywall only if the user asks for it: first create the products (see [below](#products-and-test-purchases)), then build the paywall screen.
+4. Show the preview to the user. Publish only after they agree: `adapty flows publish --app <APP_ID> <FLOW_ID> --yes`. Then repeat `adapty flows get <FLOW_ID> --app <APP_ID> --json` until `status` is `published`. If it is `publication_failed`, `adapty flows config get <FLOW_ID> --app <APP_ID> --json` shows why.
+5. Create a placement for the flow. A placement ID cannot be renamed, so confirm `intro` with the user first. `segment_ids: []` means all users:
+
+   ```bash
+   adapty placements create --app <APP_ID> --developer-id intro --title "Intro" \
+     --audiences '[{"content_type":"flow","flow_id":"<FLOW_ID>","segment_ids":[],"priority":0}]'
+   ```
+
+   If the placement exists, find its UUID with `adapty placements list --app <APP_ID> --json` and run `adapty placements update <PLACEMENT_UUID>` with the same flags. `--audiences` replaces all the entries of the placement, and replacing an A/B test entry stops that test: ask the user first. A draft flow cannot be added to a placement.
+6. Put the public key and the placement IDs into `AppConfig.swift`. `adapty apps list --json` shows the public key as `sdk_key`. Without an offer flow, set `offerPlacementId` to `""`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
 7. Check the result with the list at the end of this guide.
 
 ## The contract
@@ -30,47 +44,54 @@ Use only the **public** SDK key (`public_live_...`). Never put a secret key into
 Names are case-sensitive. A value with another name or type is ignored without an error.
 
 ```
-Flow --- quiz_completed { goal, minutes } ---> App
-Flow <-- match_count, plan_ready ------------- App
-Flow --- close ------------------------------> App
+Flow --- quiz_completed { goal, minutes } ----------------------------> App
+Flow <-- set_variables { match_count, plan_ready, minutes_applied, is_premium }
+Flow --- close -------------------------------------------------------> App
 ```
+
+The app answers `quiz_completed` at once, before the flow opens the next screen.
 
 ### Variables in the flow
 
-| Variable | Type | Initial value | Set by the app |
+All of them are **Set by the app**.
+
+| Variable | Type | Initial value | What the app puts in it |
 |---|---|---|---|
-| `minutes` | Number | `15` | Yes, if you use the native picker |
-| `match_count` | Number | `0` | Yes |
-| `plan_ready` | Boolean | `false` | Yes |
+| `minutes` | Number | `15` | The value of the native picker, if you use it |
+| `match_count` | Number | `0` | How many cards fit the answers |
+| `plan_ready` | Boolean | `false` | `true` when the answer is sent |
+| `minutes_applied` | Boolean | `true` | `false` if no card fit the time: the count then ignores it |
+| `is_premium` | Boolean | `false` | `true` if the user has the access level of `accessLevelId` |
 
 ### Screens
 
 1. **Goal.** One question with three answers. Use a single choice group `goal`: the custom ID of each answer is the `id` of a goal from `DemoContent.goals`. The IDs must match.
-2. **Time.** Sets `minutes`. Use the native picker (below) or three buttons.
+2. **Time.** Sets `minutes`. Use the native picker (below) or three buttons: 10, 15 and 30 minutes. Add a back button.
    The button that leaves this screen runs two actions in this order:
    1. Custom action `quiz_completed` with two arguments: `goal` = the selected option of the group `goal`, `minutes` = the variable `minutes`
    2. Navigate to the loading screen
-3. **Loading.** The app answers about 1.5 seconds after `quiz_completed`.
-   - An **On app value** trigger on `plan_ready`: if `true`, go to the result screen
-   - A safety exit: **On Screen Appear**, go to the result screen after 5 seconds
-4. **Result.** Shows `match_count`, for example "We found {match_count} recipes". Hide the number while it is `0`.
-5. **Paywall.** Optional. The title and the benefits depend on `goal`. It needs products, see [below](#products-and-test-purchases). Without them, skip this screen: a purchase button without a product blocks publishing.
+3. **Loading.** Usually the answer is already there when this screen appears.
+   - **On Screen Appear**, a condition: if `plan_ready` is `true`, go to the result screen after about 1.2 seconds, so the user sees the screen. Otherwise go to the result screen after 5 seconds: this is the safety exit.
+   - An **On app value** trigger on `plan_ready`: if `true`, go to the result screen after the same 1.2 seconds. It catches an answer that comes late.
+4. **Result.** Shows `match_count`, for example "5 recipes ready in 15 min". Hide the number while it is `0`. Show the time only while `minutes_applied` is `true`. Use the singular when the count is 1.
+   The button on this screen runs a condition: if `is_premium` is `true`, **Close**. Otherwise go to the paywall.
+5. **Paywall.** Optional. The title depends on `goal`; the benefits can too. It needs products, see [below](#products-and-test-purchases). Without them, skip this screen and close the flow from the result: a purchase button without a product blocks publishing. Add links to the user's own Terms of Use and Privacy Policy, each with a tap area of at least 44 points.
 6. The last button, and the close button of the paywall, must run the **Close** action. Without it, the user cannot leave the flow.
 
 ### Native time picker, optional
 
 Add a custom element to the Time screen:
 
-- Type `minutes_picker`, ID `cooking_time`, a fixed height of about 200
-- In its Data section, link `minutes = minutes` (the flow variable on the left). The variable needs **Set by the app**
-- Inside the element, put three buttons that set `minutes`: people see them when the app has no native view
-- Do not navigate on an On app value trigger for `minutes`: the picker sends a value on every move
+- Type `minutes_picker`, a fixed height of about 200. The app finds the element by its type; the ID can be anything.
+- In its Variables section, add the row `minutes` = `minutes` in **both directions**. The app reads the value to show the wheel where the user left it, and sends a new value on every move.
+- Inside the element, put the three buttons that set `minutes`: people see them when the app has no native view.
+- Do not navigate on an On app value trigger for `minutes`: the picker sends a value on every move.
 
-The picker offers 10 to 60 minutes. The text of the screen can show `minutes`, and it changes while the user turns the wheel.
+The picker offers 10 to 60 minutes in steps of 5. The text of the screen can show `minutes`, and it changes while the user turns the wheel.
 
 ### Offer, optional
 
-A second flow in the placement `home_offer`: one screen with a discount and a purchase button. The app opens it from the banner and from locked cards. Without it, set `offerPlacementId` to `""`.
+A second flow in the placement `home_offer`: one screen with a discount, a purchase button and a close button. Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. The app opens it from the banner and from locked cards. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
 
 ## Products and test purchases
 
@@ -84,7 +105,7 @@ For a paywall, create these products in the user's Adapty app. The App Store pro
 | Premium monthly | monthly | `demo.premium.monthly` | $4.99 |
 | Premium yearly, 50% off | annual | `demo.premium.yearly.offer` | $19.99 |
 
-Use the access level `premium`. Show the products to the user and ask before you create them: the store IDs cannot be changed later.
+Use the access level `premium`: in `adapty access-levels list --app <APP_ID> --json`, take its `id` (a UUID), not `sdk_id`. Show the products to the user and ask before you create them: the store IDs cannot be changed later.
 
 ```bash
 adapty products create --app <APP_ID> --access-level-id <PREMIUM_ID> --title "Premium yearly" \
@@ -95,21 +116,29 @@ If the user has real App Store products, use their IDs in Adapty and in the file
 
 To start again without a subscription, open Xcode > Debug > StoreKit > Manage Transactions and delete the purchase.
 
-## Build
+## Build and test
 
 ```bash
 xcodebuild -project AdaptyRecipes-SwiftUI.xcodeproj -scheme AdaptyRecipes-SwiftUI \
   -destination 'generic/platform=iOS Simulator' build
 ```
 
+```bash
+xcodebuild test -project AdaptyRecipes-SwiftUI.xcodeproj -scheme AdaptyRecipes-SwiftUI \
+  -destination 'platform=iOS Simulator,name=<SIMULATOR NAME>'
+```
+
 Xcode 26 or later, iOS 16 or later. To run on a device, the user selects their own team in Xcode.
+
+For an Adapty account on the China data center, set `useChinaCluster` to `true` in `AppConfig.swift`. The CLI works only with the US and EU data centers, so such a user builds the flow in the dashboard by hand, with the contract above.
 
 ## Check the result
 
 - The quiz opens on the first launch
 - Two different goals give two different main screens
-- Profile > Data exchange shows `quiz_completed` with both arguments, then `set_variables`
-- The flow leaves the loading screen before the 5 second safety exit
+- Profile > Data exchange shows `quiz_completed` with both arguments, then `set_variables` with four values
+- The flow leaves the loading screen in about a second, well before the 5 second safety exit
+- On the Time screen, go back and forward: the picker keeps the value
 
 ## If something is wrong
 
@@ -117,7 +146,8 @@ Xcode 26 or later, iOS 16 or later. To run on a device, the user selects their o
 |---|---|
 | "The flow did not load" | The flow is not published, the placement ID differs, or the key is from another Adapty app |
 | The main screen ignores the quiz | Open Profile > Data exchange. No `quiz_completed`: the custom action is missing or has another name. A red line: the `goal` value is not in `DemoContent.goals` |
-| The loading screen always takes 5 seconds | `plan_ready` is not "Set by the app", has another type, or the trigger is on another screen |
-| The old version of the flow | Publishing can take several minutes. Then tap "Retake the quiz": it loads the flow again |
+| The loading screen always takes 5 seconds | `plan_ready` is not "Set by the app", has another type, or the condition is on another screen |
+| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz": it loads the flow again |
 | The paywall has no prices | The app does not run from Xcode, or the product IDs in Adapty differ from `DemoProducts.storekit` |
 | The time picker does not appear | The type is not `minutes_picker`. The preview in the Adapty app and in the builder always shows the fallback |
+| The picker jumps back to 15 | The `minutes` row of the element works in one direction only. It needs both |

@@ -1,0 +1,107 @@
+@testable import AdaptyRecipes_SwiftUI
+import Testing
+
+@MainActor
+struct DemoStorePurchaseTests {
+    let client = FakeAdaptyClient()
+
+    func presentedStore(memory: IntroMemory = .empty()) async -> DemoStore {
+        let store = DemoStore(client: client, settings: .test(), memory: memory, links: LinkOpener(inApp: { _ in }, external: { _ in }))
+        await store.loadIntro()
+        return store
+    }
+
+    @Test func successfulPurchaseUnlocksPremiumAndClosesTheFlow() async {
+        let store = await presentedStore()
+
+        store.purchaseFinished(.success(ProfileSnapshot(profileId: "p", isPremium: true)))
+
+        #expect(store.isPremium)
+        #expect(!store.isFlowPresented)
+    }
+
+    @Test func purchaseInTheIntroRemembersTheIntroAsFinished() async {
+        let memory = IntroMemory.empty()
+        let store = await presentedStore(memory: memory)
+
+        store.purchaseFinished(.success(ProfileSnapshot(profileId: "p", isPremium: true)))
+
+        #expect(memory.isIntroFinished)
+    }
+
+    @Test(arguments: [DemoStore.PurchaseOutcome.pending, .cancelled])
+    func unfinishedPurchaseKeepsTheFlowOpen(outcome: DemoStore.PurchaseOutcome) async {
+        let store = await presentedStore()
+
+        store.purchaseFinished(outcome)
+
+        #expect(store.isFlowPresented)
+        #expect(!store.isPremium)
+    }
+
+    @Test func restoreWithPremiumClosesTheFlow() async {
+        let store = await presentedStore()
+
+        store.restoreFinished(ProfileSnapshot(profileId: "p", isPremium: true))
+
+        #expect(!store.isFlowPresented)
+        #expect(store.flowMessage == nil)
+    }
+
+    @Test func restoreWithoutPremiumSaysSoOverTheFlow() async {
+        let store = await presentedStore()
+
+        store.restoreFinished(ProfileSnapshot(profileId: "p", isPremium: false))
+
+        #expect(store.isFlowPresented)
+        #expect(store.flowMessage != nil)
+    }
+
+    @Test func failedPurchaseShowsAnAlertOverTheFlow() async {
+        let store = await presentedStore()
+
+        store.flowActionFailed("purchase", FakeError())
+
+        #expect(store.isFlowPresented)
+        #expect(store.flowMessage?.text == "fake error")
+        #expect(store.log.entries.first?.kind == .problem)
+    }
+
+    @Test func restoreFromTheProfileScreenUpdatesPremium() async {
+        client.restoreResult = ProfileSnapshot(profileId: "p", isPremium: true)
+        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: LinkOpener(inApp: { _ in }, external: { _ in }))
+
+        await store.restorePurchases()
+
+        #expect(store.isPremium)
+        #expect(store.message == nil)
+    }
+
+    @Test func failedRestoreFromTheProfileScreenSaysSo() async {
+        client.restoreError = FakeError()
+        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: LinkOpener(inApp: { _ in }, external: { _ in }))
+
+        await store.restorePurchases()
+
+        #expect(store.message?.text == "fake error")
+        #expect(store.log.entries.contains { $0.kind == .problem && $0.name == "restore" })
+    }
+
+    @Test func restoreWithoutAKeyDoesNothing() async {
+        let store = DemoStore(client: client, settings: .test(key: ""), memory: .empty(), links: LinkOpener(inApp: { _ in }, external: { _ in }))
+
+        await store.restorePurchases()
+
+        #expect(client.activatedKeys.isEmpty)
+        #expect(store.message == nil)
+    }
+
+    @Test func restoreFromTheProfileScreenWithoutPurchasesSaysSo() async {
+        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: LinkOpener(inApp: { _ in }, external: { _ in }))
+
+        await store.restorePurchases()
+
+        #expect(!store.isPremium)
+        #expect(store.message != nil)
+    }
+}

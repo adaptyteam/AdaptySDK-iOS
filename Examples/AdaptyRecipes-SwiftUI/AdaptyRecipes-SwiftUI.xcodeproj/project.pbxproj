@@ -13,11 +13,23 @@
 
 /* Begin PBXFileReference section */
 		74DD6D5E2C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "AdaptyRecipes-SwiftUI.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D4E5F6071829304A01 /* AdaptyRecipes-SwiftUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "AdaptyRecipes-SwiftUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		74DD6D602C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "AdaptyRecipes-SwiftUI"; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071829304A02 /* AdaptyRecipes-SwiftUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "AdaptyRecipes-SwiftUITests"; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXContainerItemProxy section */
+		A1B2C3D4E5F6071829304A07 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 74DD6D562C2ED9B100DFBE57 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 74DD6D5D2C2ED9B100DFBE57;
+			remoteInfo = "AdaptyRecipes-SwiftUI";
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		74DD6D5B2C2ED9B100DFBE57 /* Frameworks */ = {
@@ -29,6 +41,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D4E5F6071829304A05 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -36,6 +55,7 @@
 			isa = PBXGroup;
 			children = (
 				74DD6D602C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI */,
+				A1B2C3D4E5F6071829304A02 /* AdaptyRecipes-SwiftUITests */,
 				74DD6D5F2C2ED9B100DFBE57 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -44,6 +64,7 @@
 			isa = PBXGroup;
 			children = (
 				74DD6D5E2C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI.app */,
+				A1B2C3D4E5F6071829304A01 /* AdaptyRecipes-SwiftUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -75,6 +96,27 @@
 			productReference = 74DD6D5E2C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A1B2C3D4E5F6071829304A03 /* AdaptyRecipes-SwiftUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D4E5F6071829304A09 /* Build configuration list for PBXNativeTarget "AdaptyRecipes-SwiftUITests" */;
+			buildPhases = (
+				A1B2C3D4E5F6071829304A04 /* Sources */,
+				A1B2C3D4E5F6071829304A05 /* Frameworks */,
+				A1B2C3D4E5F6071829304A06 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A1B2C3D4E5F6071829304A08 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A1B2C3D4E5F6071829304A02 /* AdaptyRecipes-SwiftUITests */,
+			);
+			name = "AdaptyRecipes-SwiftUITests";
+			productName = "AdaptyRecipes-SwiftUITests";
+			productReference = A1B2C3D4E5F6071829304A01 /* AdaptyRecipes-SwiftUITests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -87,6 +129,10 @@
 				TargetAttributes = {
 					74DD6D5D2C2ED9B100DFBE57 = {
 						CreatedOnToolsVersion = 15.2;
+					};
+					A1B2C3D4E5F6071829304A03 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 74DD6D5D2C2ED9B100DFBE57;
 					};
 				};
 			};
@@ -108,12 +154,20 @@
 			projectRoot = "";
 			targets = (
 				74DD6D5D2C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI */,
+				A1B2C3D4E5F6071829304A03 /* AdaptyRecipes-SwiftUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		74DD6D5C2C2ED9B100DFBE57 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F6071829304A06 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -130,7 +184,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D4E5F6071829304A04 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A1B2C3D4E5F6071829304A08 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 74DD6D5D2C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI */;
+			targetProxy = A1B2C3D4E5F6071829304A07 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		74DD6D6B2C2ED9B200DFBE57 /* Debug */ = {
@@ -315,6 +384,44 @@
 			};
 			name = Release;
 		};
+		A1B2C3D4E5F6071829304A0A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.adapty.adaptydemoapp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AdaptyRecipes-SwiftUI.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AdaptyRecipes-SwiftUI";
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F6071829304A0B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.adapty.adaptydemoapp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AdaptyRecipes-SwiftUI.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AdaptyRecipes-SwiftUI";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -332,6 +439,15 @@
 			buildConfigurations = (
 				74DD6D6E2C2ED9B200DFBE57 /* Debug */,
 				74DD6D6F2C2ED9B200DFBE57 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A1B2C3D4E5F6071829304A09 /* Build configuration list for PBXNativeTarget "AdaptyRecipes-SwiftUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1B2C3D4E5F6071829304A0A /* Debug */,
+				A1B2C3D4E5F6071829304A0B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

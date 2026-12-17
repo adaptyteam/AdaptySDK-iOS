@@ -34,16 +34,25 @@ enum FlowContract {
         }
     }
 
-    /// App -> flow. The answer to `quiz_completed`. In the flow, both variables are "Set by the app".
+    /// App -> flow. The answer to `quiz_completed`. In the flow, these variables are "Set by the app".
     enum PlanReady {
         /// Number: how many cards fit the answers.
         static let matchCount = "match_count"
         /// Boolean: the loading screen waits for it with an "On app value" trigger.
         static let isReady = "plan_ready"
+        /// Boolean: false when no card fit the time, so the count ignores the time limit.
+        static let minutesApplied = "minutes_applied"
+        /// Boolean: a premium user skips the paywall at the end of the quiz.
+        static let isPremium = "is_premium"
 
-        /// The trigger works only on the screen that is already open.
-        /// The pause lets the flow open the loading screen first.
-        static let delay: Duration = .milliseconds(1500)
+        static func values(for selection: Selection, isPremium: Bool) -> [String: any Sendable] {
+            [
+                matchCount: selection.items.count,
+                isReady: true,
+                minutesApplied: selection.minutes != nil,
+                self.isPremium: isPremium,
+            ]
+        }
     }
 
     /// A native view inside the flow. It sends `minutes` to the flow on every change.
