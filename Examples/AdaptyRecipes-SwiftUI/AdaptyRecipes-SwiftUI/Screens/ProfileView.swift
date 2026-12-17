@@ -54,6 +54,11 @@ struct ProfileView: View {
                         Button {
                             UIPasteboard.general.string = profileId
                             isIdCopied = true
+                            UIAccessibility.post(notification: .announcement, argument: LocalizedText(en: "Copied", zh: "已复制").value)
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
+                                isIdCopied = false
+                            }
                         } label: {
                             Text(verbatim: profileId).font(.footnote.monospaced())
                         }

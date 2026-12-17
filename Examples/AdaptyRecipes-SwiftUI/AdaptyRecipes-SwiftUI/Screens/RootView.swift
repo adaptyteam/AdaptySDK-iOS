@@ -18,14 +18,16 @@ struct RootView: View {
                 ProfileView()
                     .tabItem { Label(LocalizedText(en: "Profile", zh: "我的").value, systemImage: "person.fill") }
             }
+            // The splash and the error cover the tabs: VoiceOver must not reach what is under them.
+            .accessibilityHidden(store.introState != .hidden)
 
             switch store.introState {
             case .hidden:
                 EmptyView()
             case .loading:
-                SplashView()
+                SplashView().accessibilityAddTraits(.isModal)
             case let .failed(error):
-                IntroErrorView(error: error)
+                IntroErrorView(error: error).accessibilityAddTraits(.isModal)
             }
         }
         .flow(

@@ -15,6 +15,7 @@ struct ExchangeLogView: View {
                     .font(.title3.bold())
                     .foregroundColor(entry.kind.color)
                     .frame(width: 28)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.kind.title).font(.subheadline).foregroundColor(.secondary)
                     Text(verbatim: entry.name).font(.body.monospaced().bold())

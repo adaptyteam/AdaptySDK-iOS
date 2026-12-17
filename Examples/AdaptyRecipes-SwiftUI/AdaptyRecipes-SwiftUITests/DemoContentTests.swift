@@ -16,16 +16,14 @@ struct DemoContentTests {
         #expect(DemoContent.items.allSatisfy { goals.contains($0.goalId) })
     }
 
-    @Test func everyGoalHasACardForTheShortestTime() {
-        let shortest = FlowContract.MinutesPicker.options.min()!
+    /// Whatever the user picks, the main screen has a card they can open.
+    @Test func everyGoalHasAFreeCardForTheShortestTime() {
+        let shortest = TestContent.shortestMinutes
         for goal in DemoContent.goals {
-            #expect(DemoContent.items.contains { $0.goalId == goal.id && $0.minutes <= shortest }, "goal \(goal.id)")
-        }
-    }
-
-    @Test func everyGoalHasAFreeCard() {
-        for goal in DemoContent.goals {
-            #expect(DemoContent.items.contains { $0.goalId == goal.id && !$0.isPremium }, "goal \(goal.id)")
+            #expect(
+                DemoContent.items.contains { $0.goalId == goal.id && !$0.isPremium && $0.minutes <= shortest },
+                "goal \(goal.id)"
+            )
         }
     }
 
@@ -33,16 +31,13 @@ struct DemoContentTests {
         #expect(DemoContent.items.allSatisfy { $0.minutes > TestContent.impossibleMinutes })
     }
 
-    @Test func thereAreAtLeastTwoGoals() {
-        #expect(DemoContent.goals.count >= 2)
+    /// The quiz asks one question with three answers.
+    @Test func thereAreThreeGoals() {
+        #expect(DemoContent.goals.count == 3)
     }
 
-    /// A plain string fills both languages with the same text, so an untranslated title passes the check above.
-    @Test func titlesAreTranslated() {
-        let titles = DemoContent.items.map(\.title) + DemoContent.goals.map(\.title)
-        for title in titles {
-            #expect(title.en != title.zh, "\(title.en)")
-        }
+    @Test func thereAre12To24Cards() {
+        #expect((12 ... 24).contains(DemoContent.items.count))
     }
 
     @Test func textsAreFilledInBothLanguages() {

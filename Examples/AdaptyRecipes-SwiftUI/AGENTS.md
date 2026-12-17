@@ -25,7 +25,10 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
 1. Ask the user one question: what is the product, and what do its users want to achieve? Skip it if they already told you.
 2. Edit `DemoContent.swift`: the name, the emoji, the colors, the labels, 3 goals, 12 to 24 cards. Write every text in English and Simplified Chinese. Use emoji instead of images. The rules:
    - Every goal has at least one free card of 10 minutes or less. The shortest time the user can pick is 10 minutes.
+   - Every card takes at least 1 minute.
+   - Exactly 3 goals and 12 to 24 cards.
    - Card and goal IDs are unique. Every card's `goalId` is the `id` of a goal.
+   - No text is empty in either language.
 3. Build the flow with `flow-generator` and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Rewrite all the copy for the user's product: the goal question, the time question, the result. Add the paywall only if the user asks for it: first create the products (see [below](#products-and-test-purchases)), then build the paywall screen.
 4. Show the preview to the user. Publish only after they agree: `adapty flows publish --app <APP_ID> <FLOW_ID> --yes`. Then repeat `adapty flows get <FLOW_ID> --app <APP_ID> --json` until `status` is `published`. If it is `publication_failed`, `adapty flows config get <FLOW_ID> --app <APP_ID> --json` shows why.
 5. Create a placement for the flow. A placement ID cannot be renamed, so confirm `intro` with the user first. `segment_ids: []` means all users:

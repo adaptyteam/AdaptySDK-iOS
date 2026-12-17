@@ -111,7 +111,7 @@ private struct SelectionCards: View {
                                 LockIcon(item: item)
                             }
                             Spacer(minLength: 8)
-                            Text(item.title).font(.callout.bold()).lineLimit(3)
+                            Text(item.title).font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
                             MinutesText(minutes: item.minutes)
                         }
                         .multilineTextAlignment(.leading)
