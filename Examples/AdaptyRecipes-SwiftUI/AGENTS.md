@@ -4,6 +4,31 @@ This app shows how an Adapty flow and an app talk to each other while the flow i
 
 Work only in this folder. Do not change the SDK in the parent folders.
 
+## What the demo must show
+
+The point of the demo is the conversation between the flow and the app. Whatever the product is, the flow you build must show these five things, in this order:
+
+1. **A quiz without code.** The user picks a goal. Each answer is one of the app's goals.
+2. **A native view inside the flow.** The time question uses the app's native wheel, the custom element `minutes_picker`. A text on the same screen shows the chosen minutes and changes while the user turns the wheel.
+3. **The flow asks, the app answers.** The flow sends the answers to the app and waits on a loading screen. The app counts the matching cards and answers at once, and the flow moves on by itself.
+4. **The answer on screen.** The result screen shows the number the app sent.
+5. **The answers change the product.** The paywall headline depends on the goal, and the app's main screen is built from the answers.
+
+The texts, the colors and the layout are yours: write them for the user's product. Keep the names in [the contract](#the-contract) exactly.
+
+### Rough storyboard
+
+| # | Screen | Must have | Example from the recipe demo |
+|---|---|---|---|
+| 1 | Goal | A question, three answers (the goals), Close | "What is your goal in the kitchen?": Cook fast, Eat healthier, Feed the family |
+| 2 | Time | The native wheel, a text with the minutes, Back, Close, a button that sends the answers | "How much time do you have to cook?", "Recipes up to 25 min", "Find my recipes" |
+| 3 | Loading | Waits for the app's answer | "Looking through the recipes…" |
+| 4 | Result | The number from the app, the time while `minutes_applied` is true, a button to go on | "5 recipes ready in 25 min", "Continue" |
+| 5 | Paywall | A headline for the goal, a yearly and a monthly plan, Subscribe, Close, Restore, Terms of Use, Privacy Policy | "Eat well without planning" |
+| – | Offer, a second flow | A discount, one plan, a purchase button, Close | "50% off yearly Premium" |
+
+**A stage demo.** When the user asks to set up the demo for the stage, or "as it is", keep the recipe content unchanged and build everything: the quiz, the paywall with the products, and the offer.
+
 ## What to change
 
 | File | What is there |
@@ -23,7 +48,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
 0. Prepare the tools. The user usually did this before the workshop; check with `adapty auth whoami`.
    - `npm install -g adapty`, then `adapty auth login` (it opens a browser), then `adapty skills install --agent <claude-code|codex|gemini-cli>` with your own name: without `--agent` the command asks a question you cannot answer when several agents are installed. After the skills install, ask the user to restart you so the new skills load, then continue. The skill to use is `flow-generator`.
    - Find the user's Adapty app: `adapty apps list --json`. If they have none, ask, then `adapty apps create --title "<name>" --platform ios --apple-bundle-id com.adapty.adaptydemoapp`.
-1. Ask the user one question: what is the product, and what do its users want to achieve? Skip it if they already told you.
+1. Ask the user one question: what is the product, and what do its users want to achieve? Skip it if they already told you, or if they want the demo as it is (then skip step 2 too).
 2. Edit `DemoContent.swift`: the name, the emoji, the colors, the labels, 3 goals, 12 to 24 cards. Write every text in English and Simplified Chinese. Use emoji instead of images. The rules:
    - Every goal has at least one free card of 10 minutes or less. The shortest time the user can pick is 10 minutes.
    - Every card takes at least 1 minute.
@@ -31,7 +56,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    - Card and goal IDs are unique. Every card's `goalId` is the `id` of a goal.
    - No text is empty in either language.
    - The launch screen shows `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset/Contents.json`. Put the same color there as in `accentColor`: change only `red`, `green` and `blue`, written as hex strings like `"0x0E"`.
-3. Build the flow with `flow-generator` and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Rewrite all the copy for the user's product: the goal question, the time question, the result. Add the paywall only if the user asks for it: first create the products (see [below](#products-and-test-purchases)), then build the paywall screen.
+3. Build the flow with `flow-generator`, following [What the demo must show](#what-the-demo-must-show) and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Write all the copy for the user's product: the goal question, the time question, the result. Add the paywall and the offer when the user asks for them, or for a stage demo: first create the products (see [below](#products-and-test-purchases)), then build those screens.
 4. Show the preview to the user. Publish only after they agree: `adapty flows publish --app <APP_ID> <FLOW_ID> --yes`. Then repeat `adapty flows get <FLOW_ID> --app <APP_ID> --json` until `status` is `published`. If it is `publication_failed`, `adapty flows config get <FLOW_ID> --app <APP_ID> --json` shows why.
 5. Create a placement for the flow. A placement ID cannot be renamed, so confirm `intro` with the user first. `segment_ids: []` means all users:
 
@@ -62,7 +87,7 @@ All of them are **Set by the app**.
 
 | Variable | Type | Initial value | What the app puts in it |
 |---|---|---|---|
-| `minutes` | Number | `15` | The value of the native picker, if you use it |
+| `minutes` | Number | `15` | The value of the native picker |
 | `match_count` | Number | `0` | How many cards fit the answers |
 | `plan_ready` | Boolean | `false` | `true` when the answer is sent |
 | `minutes_applied` | Boolean | `true` | `false` if no card fit the time: the count then ignores it |
@@ -71,7 +96,7 @@ All of them are **Set by the app**.
 ### Screens
 
 1. **Goal.** A **Close** button in the top corner: on the first launch it skips the quiz, on a retake it leaves it. One question with three answers. Use a single choice group `goal`: the custom ID of each answer is the `id` of a goal from `DemoContent.goals`. The IDs must match.
-2. **Time.** Sets `minutes`. Use the native picker (below) or three buttons: 10, 15 and 30 minutes. Add a back button and the same **Close** button.
+2. **Time.** Sets `minutes` with the native picker (below). A text on the screen shows `minutes`. Add a back button and the same **Close** button.
    The button that leaves this screen runs two actions in this order:
    1. Custom action `quiz_completed` with two arguments: `goal` = the selected option of the group `goal`, `minutes` = the variable `minutes`
    2. Navigate to the loading screen
@@ -83,13 +108,13 @@ All of them are **Set by the app**.
 5. **Paywall.** Optional. The title depends on `goal`; the benefits can too. It needs products, see [below](#products-and-test-purchases). Without them, skip this screen and close the flow from the result: a purchase button without a product blocks publishing. Add links to the user's own Terms of Use and Privacy Policy, each with a tap area of at least 44 points.
 6. The last button, and the close button of the paywall, must run the **Close** action. Without it, the user cannot leave the flow.
 
-### Native time picker, optional
+### Native time picker
 
-Add a custom element to the Time screen:
+The Time screen must use it: it is the native view of [What the demo must show](#what-the-demo-must-show). Add a custom element to the Time screen:
 
 - Type `minutes_picker`, a fixed height of about 200. The app finds the element by its type; the ID can be anything.
 - In its Variables section, add the row `minutes` = `minutes` in **both directions**. The app reads the value to show the wheel where the user left it, and sends a new value on every move.
-- Inside the element, put the three buttons that set `minutes`: people see them when the app has no native view.
+- Inside the element, put three buttons that set `minutes` to 10, 15 and 30: people see them when the app has no native view, for example in the builder's preview.
 - Do not navigate on an On app value trigger for `minutes`: the picker sends a value on every move.
 
 The picker offers 10 to 60 minutes in steps of 5. The text of the screen can show `minutes`, and it changes while the user turns the wheel.

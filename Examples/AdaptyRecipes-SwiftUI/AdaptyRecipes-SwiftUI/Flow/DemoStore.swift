@@ -184,7 +184,7 @@ final class DemoStore: ObservableObject {
         }
         introState = .hidden
         message = Message(
-            title: .init(en: "Could not load the quiz", zh: "无法加载问卷"),
+            title: .init(en: "Could not load the quiz", zh: "无法加载问答"),
             text: Self.seeDataExchange(placementId: settings.introPlacementId)
         )
     }
@@ -222,7 +222,7 @@ final class DemoStore: ObservableObject {
 
     private func loadFlow(placementId: String) async throws -> LoadedFlow {
         let flow = try await client.loadFlow(placementId: placementId)
-        log.add(.note, LocalizedText(en: "Flow loaded", zh: "Flow 已加载").value, ["placement": placementId, "flow": flow.name])
+        log.add(.note, LocalizedText(en: "Flow loaded", zh: "流程已加载").value, ["placement": placementId, "flow": flow.name])
         return flow
     }
 
@@ -288,7 +288,7 @@ final class DemoStore: ObservableObject {
         guard error.closesFlow, isFlowPresented else { return }
         dismissFlow(finishesIntro: false)
         messageAfterFlow = Message(
-            title: .init(en: "The flow stopped", zh: "Flow 已停止"),
+            title: .init(en: "The flow stopped", zh: "流程已停止"),
             text: LocalizedText(en: "The details are in Profile > Data exchange.", zh: "详情见“我的 > 数据交换”。").value
         )
     }

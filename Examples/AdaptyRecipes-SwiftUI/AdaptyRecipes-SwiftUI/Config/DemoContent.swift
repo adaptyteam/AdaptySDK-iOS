@@ -23,7 +23,7 @@ enum DemoContent {
     static let detailsTitle: LocalizedText = .init(en: "Ingredients", zh: "食材")
     static let stepsTitle: LocalizedText = .init(en: "Steps", zh: "步骤")
 
-    static let offerTitle: LocalizedText = .init(en: "Premium, 50% off", zh: "高级版五折")
+    static let offerTitle: LocalizedText = .init(en: "Premium, 50% off", zh: "高级版 5 折")
     static let offerSubtitle: LocalizedText = .init(en: "Unlock all recipes", zh: "解锁全部食谱")
 
     /// The flow sends one of these ids as the `goal` argument.
@@ -108,7 +108,7 @@ enum DemoContent {
         DemoItem(
             id: "pan_pizza", emoji: "🍕", title: .init(en: "Pan pizza", zh: "平底锅披萨"),
             minutes: 25, goalId: "quick", isPremium: true,
-            details: [.init(en: "1 pizza base", zh: "披萨饼底 1 张"), .init(en: "Tomato sauce", zh: "番茄酱"), .init(en: "Mozzarella", zh: "马苏里拉奶酪")],
+            details: [.init(en: "1 pizza base", zh: "披萨饼底 1 张"), .init(en: "Pizza sauce", zh: "披萨酱"), .init(en: "Mozzarella", zh: "马苏里拉奶酪")],
             steps: [
                 .init(en: "Heat the base in a pan.", zh: "饼底放平底锅加热。"),
                 .init(en: "Add the sauce and cheese.", zh: "抹酱并铺上奶酪。"),
@@ -148,17 +148,17 @@ enum DemoContent {
         DemoItem(
             id: "steamed_fish", emoji: "🐟", title: .init(en: "Steamed fish with ginger", zh: "姜丝蒸鱼"),
             minutes: 25, goalId: "healthy",
-            details: [.init(en: "1 white fish", zh: "白鱼 1 条"), .init(en: "Ginger", zh: "姜"), .init(en: "Soy sauce", zh: "蒸鱼豉油")],
+            details: [.init(en: "1 sea bass", zh: "鲈鱼 1 条"), .init(en: "Ginger", zh: "姜"), .init(en: "Soy sauce", zh: "蒸鱼豉油")],
             steps: [
                 .init(en: "Lay the ginger over the fish.", zh: "鱼身铺上姜丝。"),
                 .init(en: "Steam for ten minutes.", zh: "蒸十分钟。"),
-                .init(en: "Pour over hot oil and soy sauce.", zh: "淋热油和豉油。"),
+                .init(en: "Pour over the soy sauce, then hot oil.", zh: "淋上豉油，再浇热油。"),
             ]
         ),
         DemoItem(
             id: "chicken_salad", emoji: "🥬", title: .init(en: "Chicken and quinoa salad", zh: "鸡肉藜麦沙拉"),
             minutes: 30, goalId: "healthy",
-            details: [.init(en: "1 chicken breast", zh: "鸡胸肉 1 块"), .init(en: "100 g quinoa", zh: "藜麦 100 克"), .init(en: "Mixed leaves", zh: "混合生菜")],
+            details: [.init(en: "1 chicken breast", zh: "鸡胸肉 1 块"), .init(en: "100 g quinoa", zh: "藜麦 100 克"), .init(en: "Mixed leaves", zh: "混合沙拉菜")],
             steps: [
                 .init(en: "Cook the quinoa.", zh: "藜麦煮熟。"),
                 .init(en: "Sear and slice the chicken.", zh: "鸡胸肉煎熟切片。"),
@@ -166,7 +166,7 @@ enum DemoContent {
             ]
         ),
         DemoItem(
-            id: "carrot_soup", emoji: "🥕", title: .init(en: "Carrot and ginger soup", zh: "胡萝卜姜汤"),
+            id: "carrot_soup", emoji: "🥕", title: .init(en: "Carrot and ginger soup", zh: "胡萝卜姜味浓汤"),
             minutes: 35, goalId: "healthy",
             details: [.init(en: "500 g carrots", zh: "胡萝卜 500 克"), .init(en: "Ginger", zh: "姜"), .init(en: "Vegetable stock", zh: "蔬菜高汤")],
             steps: [
@@ -196,7 +196,7 @@ enum DemoContent {
             ]
         ),
         DemoItem(
-            id: "pancakes", emoji: "🥞", title: .init(en: "Family pancakes", zh: "全家松饼"),
+            id: "pancakes", emoji: "🥞", title: .init(en: "Family pancakes", zh: "家庭松饼"),
             minutes: 10, goalId: "family",
             details: [.init(en: "200 g flour", zh: "面粉 200 克"), .init(en: "2 eggs", zh: "鸡蛋 2 个"), .init(en: "300 ml milk", zh: "牛奶 300 毫升")],
             steps: [
@@ -218,10 +218,10 @@ enum DemoContent {
         DemoItem(
             id: "spaghetti", emoji: "🍝", title: .init(en: "Spaghetti with meat sauce", zh: "肉酱意面"),
             minutes: 30, goalId: "family",
-            details: [.init(en: "400 g spaghetti", zh: "意面 400 克"), .init(en: "300 g minced beef", zh: "牛肉末 300 克"), .init(en: "Tomato sauce", zh: "番茄酱")],
+            details: [.init(en: "400 g spaghetti", zh: "意面 400 克"), .init(en: "300 g minced beef", zh: "牛肉末 300 克"), .init(en: "Tomato sauce", zh: "番茄酱汁")],
             steps: [
                 .init(en: "Brown the beef.", zh: "牛肉末炒香。"),
-                .init(en: "Add the sauce and simmer.", zh: "加番茄酱小火煮。"),
+                .init(en: "Add the sauce and simmer.", zh: "加番茄酱汁小火煮。"),
                 .init(en: "Serve over the spaghetti.", zh: "浇在意面上。"),
             ]
         ),

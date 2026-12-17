@@ -81,7 +81,7 @@ struct IntroErrorView: View {
         .init(en: "The key is from the same Adapty app.", zh: "公钥来自同一个 Adapty 应用。"),
         .init(
             en: "In mainland China, try useChinaCluster = true.",
-            zh: "在中国大陆，可尝试 useChinaCluster = true。"
+            zh: "如在中国大陆，可尝试设置 useChinaCluster = true。"
         ),
     ]
 
