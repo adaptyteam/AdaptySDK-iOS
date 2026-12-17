@@ -12,11 +12,13 @@ The point of the demo is the conversation between the flow and the app. Whatever
 2. **A native view inside the flow.** The time question uses the app's native wheel, the custom element `minutes_picker`. A text on the same screen shows the chosen minutes and changes while the user turns the wheel.
 3. **The flow asks, the app answers.** The flow sends the answers to the app and waits on a loading screen. The app counts the matching cards and answers at once, and the flow moves on by itself.
 4. **The answer on screen.** The result screen shows the number the app sent.
-5. **The answers change the product.** The paywall headline depends on the goal, and the app's main screen is built from the answers.
+5. **The answers change the product.** The app's main screen is built from the answers. When the flow has a paywall, its headline depends on the goal.
 
 The texts, the colors and the layout are yours: write them for the user's product. Keep the names in [the contract](#the-contract) exactly.
 
 ### Rough storyboard
+
+Rows 1 to 4 are always needed. The paywall and the offer are needed when the user asks for them, or for a stage demo.
 
 | # | Screen | Must have | Example from the recipe demo |
 |---|---|---|---|
@@ -25,9 +27,9 @@ The texts, the colors and the layout are yours: write them for the user's produc
 | 3 | Loading | Waits for the app's answer | "Looking through the recipes…" |
 | 4 | Result | The number from the app, the time while `minutes_applied` is true, a button to go on | "5 recipes ready in 25 min", "Continue" |
 | 5 | Paywall | A headline for the goal, a yearly and a monthly plan, Subscribe, Close, Restore, Terms of Use, Privacy Policy | "Eat well without planning" |
-| – | Offer, a second flow | A discount, one plan, a purchase button, Close | "50% off yearly Premium" |
+| – | Offer, a second flow | A discount, one plan, a purchase button, Close, Restore, Terms of Use, Privacy Policy | "50% off yearly Premium" |
 
-**A stage demo.** When the user asks to set up the demo for the stage, or "as it is", keep the recipe content unchanged and build everything: the quiz, the paywall with the products, and the offer.
+**A stage demo.** When the user asks to set up the demo for the stage, or "as it is", keep the recipe content unchanged and build everything: the quiz, the paywall with the products, and the offer. Write the flow copy for the recipe app, as in the Example column, in `en` and `zh-Hans`.
 
 ## What to change
 
@@ -56,7 +58,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    - Card and goal IDs are unique. Every card's `goalId` is the `id` of a goal.
    - No text is empty in either language.
    - The launch screen shows `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset/Contents.json`. Put the same color there as in `accentColor`: change only `red`, `green` and `blue`, written as hex strings like `"0x0E"`.
-3. Build the flow with `flow-generator`, following [What the demo must show](#what-the-demo-must-show) and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Write all the copy for the user's product: the goal question, the time question, the result. Add the paywall and the offer when the user asks for them, or for a stage demo: first create the products (see [below](#products-and-test-purchases)), then build those screens.
+3. Build the flow with `flow-generator`, following [What the demo must show](#what-the-demo-must-show) and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Write all the copy for the user's product: the goal question, the time question, the result (for a stage demo, for the recipe app). Add the paywall and the offer when the user asks for them, or for a stage demo: first create the products (see [below](#products-and-test-purchases)), then build those screens.
 4. Show the preview to the user. Publish only after they agree: `adapty flows publish --app <APP_ID> <FLOW_ID> --yes`. Then repeat `adapty flows get <FLOW_ID> --app <APP_ID> --json` until `status` is `published`. If it is `publication_failed`, `adapty flows config get <FLOW_ID> --app <APP_ID> --json` shows why.
 5. Create a placement for the flow. A placement ID cannot be renamed, so confirm `intro` with the user first. `segment_ids: []` means all users:
 
@@ -64,6 +66,8 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    adapty placements create --app <APP_ID> --developer-id intro --title "Intro" \
      --audiences '[{"content_type":"flow","flow_id":"<FLOW_ID>","segment_ids":[],"priority":0}]'
    ```
+
+   For the offer flow, publish it the same way and create the placement `home_offer` with its flow ID.
 
    If the placement exists, find its UUID with `adapty placements list --app <APP_ID> --json` and run `adapty placements update <PLACEMENT_UUID>` with the same flags. `--audiences` replaces all the entries of the placement, and replacing an A/B test entry stops that test: ask the user first. A draft flow cannot be added to a placement.
 6. Put the public key and the placement IDs into `AppConfig.swift`. `adapty apps list --json` shows the public key as `sdk_key`. Without an offer flow, set `offerPlacementId` to `""`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
@@ -121,7 +125,7 @@ The picker offers 10 to 60 minutes in steps of 5. The text of the screen can sho
 
 ### Offer, optional
 
-A second flow in the placement `home_offer`: one screen with a discount, a purchase button and a close button. Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. The app opens it from the banner and from locked cards. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
+A second flow in the placement `home_offer`: one screen with a discount, a purchase button, a close button, Restore and links to the user's Terms of Use and Privacy Policy. Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. The app opens it from the banner and from locked cards. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
 
 ## Products and test purchases
 
@@ -135,7 +139,7 @@ For a paywall, create these products in the user's Adapty app. The App Store pro
 | Premium monthly | monthly | `demo.premium.monthly` | $4.99 |
 | Premium yearly, 50% off | annual | `demo.premium.yearly.offer` | $19.99 |
 
-Use the access level `premium`: in `adapty access-levels list --app <APP_ID> --json`, take its `id` (a UUID), not `sdk_id`. Show the products to the user and ask before you create them: the store IDs cannot be changed later.
+Use the access level `premium`: in `adapty access-levels list --app <APP_ID> --json`, take its `id` (a UUID), not `sdk_id`. `AppConfig.accessLevelId` is different: it keeps the `sdk_id`, `premium`. Show the products to the user and ask before you create them: the store IDs cannot be changed later.
 
 ```bash
 adapty products create --app <APP_ID> --access-level-id <PREMIUM_ID> --title "Premium yearly" \

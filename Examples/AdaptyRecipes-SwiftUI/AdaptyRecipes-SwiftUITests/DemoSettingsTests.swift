@@ -21,6 +21,19 @@ struct DemoSettingsTests {
         #expect(!settings.hasOffer)
     }
 
+    @Test func trimsTheAccessLevelId() {
+        let settings = DemoSettings(publicKey: "", introPlacementId: "intro", offerPlacementId: "", accessLevelId: " premium\n", useChinaCluster: false)
+
+        #expect(settings.accessLevelId == "premium")
+    }
+
+    /// The profile lists access levels by their SDK id, such as `premium`, not by the dashboard UUID.
+    @Test func appSettingsUseTheSdkIdOfTheAccessLevel() {
+        let id = DemoSettings.app.accessLevelId
+        #expect(!id.isEmpty)
+        #expect(UUID(uuidString: id) == nil)
+    }
+
     /// The app may hold no key or a public one, never a secret or a malformed one.
     @Test func appSettingsHoldNoKeyOrAPublicOne() {
         #expect(DemoSettings.app.connection != .invalidKey)

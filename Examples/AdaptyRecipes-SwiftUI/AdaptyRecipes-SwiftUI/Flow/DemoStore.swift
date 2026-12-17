@@ -319,6 +319,9 @@ final class DemoStore: ObservableObject {
         case let .success(profile):
             log.add(.fromFlow, "purchase", ["result": "success"])
             self.profile = profile
+            if !profile.isPremium {
+                log.problem("purchase", "The purchase did not unlock the access level \(settings.accessLevelId). Link the product to it in Adapty, or check AppConfig.accessLevelId.")
+            }
             closeFlow()
         case .pending:
             log.add(.fromFlow, "purchase", ["result": "pending"])

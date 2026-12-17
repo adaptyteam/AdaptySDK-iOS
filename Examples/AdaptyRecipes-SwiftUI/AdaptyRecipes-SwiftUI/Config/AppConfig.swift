@@ -16,7 +16,7 @@ enum AppConfig {
     /// Placement with the offer flow. Leave it empty to hide the banner on the main screen.
     static let offerPlacementId = "home_offer"
 
-    /// The access level that unlocks premium content.
+    /// The access level that unlocks premium content: its SDK id, such as `premium`, not the UUID from the dashboard.
     static let accessLevelId = "premium"
 
     /// Set to `true` for users in mainland China: https://adapty.io/docs/china-cluster

@@ -33,7 +33,7 @@ enum DemoContent {
         Goal(id: "family", title: .init(en: "Feed the family", zh: "为全家做饭")),
     ]
 
-    /// Keep at least one card of 10 minutes or less for each goal: the time picker starts at 10.
+    /// Keep at least one card of 10 minutes or less for each goal: the shortest time on the picker is 10.
     static let items: [DemoItem] = [
         DemoItem(
             id: "egg_drop_soup", emoji: "🥣", title: .init(en: "Egg drop soup", zh: "蛋花汤"),
@@ -70,7 +70,7 @@ enum DemoContent {
             minutes: 15, goalId: "quick",
             details: [.init(en: "300 g cooked rice", zh: "米饭 300 克"), .init(en: "150 g shrimp", zh: "虾仁 150 克"), .init(en: "1 egg", zh: "鸡蛋 1 个")],
             steps: [
-                .init(en: "Fry the shrimp for two minutes.", zh: "虾仁煎两分钟。"),
+                .init(en: "Fry the shrimp for two minutes.", zh: "虾仁炒两分钟。"),
                 .init(en: "Add the egg and the rice.", zh: "加入鸡蛋和米饭。"),
                 .init(en: "Stir over high heat and season.", zh: "大火翻炒调味。"),
             ]
@@ -82,7 +82,7 @@ enum DemoContent {
             steps: [
                 .init(en: "Toast the bread.", zh: "面包烤脆。"),
                 .init(en: "Mash the avocado with lemon juice.", zh: "牛油果加柠檬汁压成泥。"),
-                .init(en: "Spread and season.", zh: "抹上并调味。"),
+                .init(en: "Spread and season.", zh: "抹在面包上，调味。"),
             ]
         ),
         DemoItem(
@@ -162,7 +162,7 @@ enum DemoContent {
             steps: [
                 .init(en: "Cook the quinoa.", zh: "藜麦煮熟。"),
                 .init(en: "Sear and slice the chicken.", zh: "鸡胸肉煎熟切片。"),
-                .init(en: "Mix with the leaves and dress.", zh: "与生菜拌匀。"),
+                .init(en: "Mix with the leaves and dress.", zh: "加入沙拉菜，淋上酱汁拌匀。"),
             ]
         ),
         DemoItem(
@@ -211,7 +211,7 @@ enum DemoContent {
             details: [.init(en: "2 cobs of corn", zh: "玉米 2 根"), .init(en: "300 ml milk", zh: "牛奶 300 毫升"), .init(en: "Butter", zh: "黄油")],
             steps: [
                 .init(en: "Cut the kernels off the cobs.", zh: "剥下玉米粒。"),
-                .init(en: "Simmer with milk and butter.", zh: "加牛奶黄油煮开。"),
+                .init(en: "Simmer with milk and butter.", zh: "加牛奶和黄油小火煮。"),
                 .init(en: "Blend half and mix back.", zh: "一半打成糊后倒回。"),
             ]
         ),

@@ -34,6 +34,16 @@ struct DemoContentTests {
         #expect(AccentShade.hex(of: asset) == AccentShade.hex(of: UIColor(DemoContent.accentColor)))
     }
 
+    /// White text sits on the accent color: the big count, the titles, the launch screen.
+    @Test func whiteTextIsReadableOnTheAccent() {
+        #expect(AccentShade.contrast(AccentShade.hex(of: UIColor(DemoContent.accentColor)), 0xFFFFFF) >= 4.5)
+    }
+
+    /// Dark text sits on the offer banner.
+    @Test func darkTextIsReadableOnTheOffer() {
+        #expect(AccentShade.contrast(AccentShade.hex(of: UIColor(DemoContent.offerColor)), 0x000000) >= 4.5)
+    }
+
     @Test func everyCardTakesSomeTime() {
         #expect(DemoContent.items.allSatisfy { $0.minutes > TestContent.impossibleMinutes })
     }

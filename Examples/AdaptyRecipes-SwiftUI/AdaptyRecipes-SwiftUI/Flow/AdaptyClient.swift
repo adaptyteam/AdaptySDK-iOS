@@ -22,7 +22,7 @@ struct DemoSettings: Equatable, Sendable {
         self.publicKey = publicKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.introPlacementId = introPlacementId.trimmingCharacters(in: .whitespacesAndNewlines)
         self.offerPlacementId = offerPlacementId.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.accessLevelId = accessLevelId
+        self.accessLevelId = accessLevelId.trimmingCharacters(in: .whitespacesAndNewlines)
         self.useChinaCluster = useChinaCluster
     }
 

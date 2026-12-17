@@ -20,6 +20,16 @@ struct DemoStorePurchaseTests {
         #expect(!store.isFlowPresented)
     }
 
+    @Test func purchaseThatUnlocksNothingNamesTheAccessLevel() async {
+        let store = await presentedStore()
+
+        store.purchaseFinished(.success(ProfileSnapshot(profileId: "p", isPremium: false)))
+
+        let problem = store.log.entries.first { $0.kind == .problem }
+        #expect(problem?.values?.contains("premium") == true)
+        #expect(!store.isFlowPresented)
+    }
+
     @Test func purchaseInTheIntroRemembersTheIntroAsFinished() async {
         let memory = IntroMemory.empty()
         let store = await presentedStore(memory: memory)

@@ -124,7 +124,7 @@ struct DemoStoreTests {
 
     @Test func errorTextNeverShowsTheKey() async {
         struct KeyInURL: Error, CustomStringConvertible {
-            var description: String { "GET /sdk/in-apps/public_live_sCC5f9Jo.abcdef/flow/ 404" }
+            var description: String { "GET /sdk/in-apps/public_live_FAKEKEY0.abcdef/flow/ 404" }
         }
         client.flowError = KeyInURL()
         let store = makeStore()
@@ -135,9 +135,9 @@ struct DemoStoreTests {
             Issue.record("expected the error screen")
             return
         }
-        #expect(!text.contains("sCC5f9Jo"))
+        #expect(!text.contains("FAKEKEY0"))
         #expect(text.contains("public_live_…"))
-        #expect(!store.log.entries.contains { $0.values?.contains("sCC5f9Jo") == true })
+        #expect(!store.log.entries.contains { $0.values?.contains("FAKEKEY0") == true })
     }
 
     @Test func failedFirstLaunchShowsTheFullScreenError() async {
@@ -164,13 +164,14 @@ struct DemoStoreTests {
 
     @Test func fatalErrorInTheOfferLeavesTheIntroAlone() async {
         let memory = IntroMemory.empty()
-        memory.isIntroFinished = true
         let store = makeStore(memory: memory)
         await store.openOffer()
 
+        #expect(store.isFlowPresented)
+
         store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
 
-        #expect(memory.isIntroFinished)
+        #expect(!memory.isIntroFinished)
         #expect(!store.isFlowPresented)
     }
 
