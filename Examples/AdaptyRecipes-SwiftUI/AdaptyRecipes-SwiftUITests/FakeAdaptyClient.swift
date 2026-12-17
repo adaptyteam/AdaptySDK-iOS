@@ -8,6 +8,11 @@ final class FakeAdaptyClient: AdaptyClient {
     var flowError: Error?
     var restoreResult = ProfileSnapshot(profileId: "profile", isPremium: false)
     var restoreError: Error?
+    var fallbackError: Error?
+    var preloadError: Error?
+
+    /// Every SDK call in order, such as "activate", "fallback", "load intro from server", "preload home_offer".
+    private(set) var events: [String] = []
 
     private(set) var activatedKeys: [String] = []
     private(set) var loadedPlacements: [String] = []
@@ -18,17 +23,21 @@ final class FakeAdaptyClient: AdaptyClient {
     private var heldFlows: [CheckedContinuation<Void, Never>] = []
     var holdsActivation = false
     var holdsFlow = false
+    var holdsFallback = false
+    private var heldFallbacks: [CheckedContinuation<Void, Never>] = []
 
     func activate(_ settings: DemoSettings) async throws {
         activatedKeys.append(settings.publicKey)
+        events.append("activate")
         if holdsActivation {
             await withCheckedContinuation { heldActivations.append($0) }
         }
         if let activationError { throw activationError }
     }
 
-    func loadFlow(placementId: String) async throws -> LoadedFlow {
+    func loadFlow(placementId: String, fromCache: Bool) async throws -> LoadedFlow {
         loadedPlacements.append(placementId)
+        events.append("load \(placementId) from \(fromCache ? "cache" : "server")")
         if holdsFlow {
             await withCheckedContinuation { heldFlows.append($0) }
         }
@@ -36,6 +45,19 @@ final class FakeAdaptyClient: AdaptyClient {
         return LoadedFlow(name: "Flow for \(placementId)", configuration: nil) { [weak self] message in
             self?.sentMessages.append(message)
         }
+    }
+
+    func setFallback(fileURL: URL) async throws {
+        if holdsFallback {
+            await withCheckedContinuation { heldFallbacks.append($0) }
+        }
+        events.append("fallback")
+        if let fallbackError { throw fallbackError }
+    }
+
+    func preloadFlows(placementIds: [String]) async throws {
+        events.append("preload " + placementIds.joined(separator: ","))
+        if let preloadError { throw preloadError }
     }
 
     func restorePurchases() async throws -> ProfileSnapshot {
@@ -59,6 +81,13 @@ final class FakeAdaptyClient: AdaptyClient {
         holdsFlow = false
         heldFlows.forEach { $0.resume() }
         heldFlows.removeAll()
+    }
+
+    /// Lets every held fallback call finish, and stops holding new ones.
+    func releaseFallback() {
+        holdsFallback = false
+        heldFallbacks.forEach { $0.resume() }
+        heldFallbacks.removeAll()
     }
 
     func sendProfile(_ profile: ProfileSnapshot) {

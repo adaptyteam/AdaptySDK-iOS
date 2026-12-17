@@ -70,8 +70,16 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    For the offer flow, publish it the same way and create the placement `home_offer` with its flow ID.
 
    If the placement exists, find its UUID with `adapty placements list --app <APP_ID> --json` and run `adapty placements update <PLACEMENT_UUID>` with the same flags. `--audiences` replaces all the entries of the placement, and replacing an A/B test entry stops that test: ask the user first. A draft flow cannot be added to a placement.
-6. Put the public key and the placement IDs into `AppConfig.swift`. `adapty apps list --json` shows the public key as `sdk_key`. Without an offer flow, set `offerPlacementId` to `""`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
-7. Check the result with the list at the end of this guide.
+6. Download the fallback file. When the Adapty servers do not answer and nothing is cached yet, for example on a bad network, the SDK shows the flows from this file. The app loads it at launch if it exists:
+
+   ```bash
+   adapty fallbacks get --app <APP_ID> --platform ios --sdk-version 4.8.0 \
+     --output "AdaptyRecipes-SwiftUI/Supporting Files/fallback.json"
+   ```
+
+   The file holds every placement of the app as it is now, so download it again after each publish. `--sdk-version` is the version of this SDK, in `../../Sources/Versions.swift`: the SDK rejects a file made for another version. Git ignores the file: do not commit it.
+7. Put the public key and the placement IDs into `AppConfig.swift`. `adapty apps list --json` shows the public key as `sdk_key`. Without an offer flow, set `offerPlacementId` to `""`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
+8. Check the result with the list at the end of this guide.
 
 ## The contract
 
@@ -125,7 +133,7 @@ The picker offers 10 to 60 minutes in steps of 5. The text of the screen can sho
 
 ### Offer, optional
 
-A second flow in the placement `home_offer`: one screen with a discount, a purchase button, a close button, Restore and links to the user's Terms of Use and Privacy Policy. Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. The app opens it from the banner and from locked cards. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
+A second flow in the placement `home_offer`: one screen with a discount, a purchase button, a close button, Restore and links to the user's Terms of Use and Privacy Policy. Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. The app opens it from the banner and from locked cards. At each launch, once the quiz has loaded, it preloads the offer, and then reads the offer from the cache first, so it opens quickly; a new published offer shows up after the next launch. A test device skips the cache and asks the server first. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
 
 ## Products and test purchases
 
@@ -174,6 +182,7 @@ For an Adapty account on the China data center, set `useChinaCluster` to `true` 
 - Profile > Data exchange shows `quiz_completed` with both arguments, then `set_variables` with four values
 - The flow leaves the loading screen in about a second, well before the 5 second safety exit
 - On the Time screen, go back and forward: the picker keeps the value
+- Profile > Data exchange shows "Fallback file loaded" and, with an offer, "Offer preloaded"
 
 ## If something is wrong
 
@@ -182,7 +191,9 @@ For an Adapty account on the China data center, set `useChinaCluster` to `true` 
 | "The flow did not load" | The flow is not published, the placement ID differs, or the key is from another Adapty app |
 | The main screen ignores the quiz | Open Profile > Data exchange. No `quiz_completed`: the custom action is missing or has another name. A red line: the `goal` value is not in `DemoContent.goals` |
 | The loading screen always takes 5 seconds | `plan_ready` is not "Set by the app", has another type, or the condition is on another screen |
-| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz": it loads the flow again. Adapty caches flows for ordinary devices: ask the user to mark the simulator as a test device in App settings > General > Test devices, with the Adapty profile ID from Profile in the app, or from the Xcode console (filter it by `Adapty profile ID`) |
+| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz": it loads the flow again. On an ordinary device the offer is read from the cache: close and reopen the app to get a new one. Adapty caches flows for ordinary devices: ask the user to mark the simulator as a test device in App settings > General > Test devices, with the Adapty profile ID from Profile in the app, or from the Xcode console (filter it by `Adapty profile ID`) |
+| A red "fallback" line in Data exchange | The file was made for another SDK version, or it is not valid JSON. Download it again with `--sdk-version` from `../../Sources/Versions.swift` |
+| No "Fallback file loaded" in Data exchange | The file is not at `AdaptyRecipes-SwiftUI/Supporting Files/fallback.json`, or the app was not built again after you added it |
 | The paywall has no prices | The app does not run from Xcode, or the product IDs in Adapty differ from `DemoProducts.storekit` |
 | The time picker does not appear | The type is not `minutes_picker`. The preview in the Adapty app and in the builder always shows the fallback |
 | The picker jumps back to 15 | The `minutes` row of the element works in one direction only. It needs both |

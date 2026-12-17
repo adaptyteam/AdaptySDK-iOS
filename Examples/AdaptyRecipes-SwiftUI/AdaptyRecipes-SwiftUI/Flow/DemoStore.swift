@@ -61,6 +61,7 @@ final class DemoStore: ObservableObject {
     private let links: LinkOpener
     /// Shared by everything that needs the SDK, so it activates once.
     private var activation: Task<String?, Never>?
+    private let fallbackFile: URL?
     private var profileListener: Task<Void, Never>?
     private var hasLoggedProductsFailure = false
     /// Prints to the Xcode console. The presenter copies the profile ID from there to mark a test device.
@@ -71,7 +72,8 @@ final class DemoStore: ObservableObject {
 
     init(
         client: AdaptyClient, settings: DemoSettings, memory: IntroMemory, log: ExchangeLog = ExchangeLog(), links: LinkOpener,
-        console: @escaping @MainActor (String) -> Void = { print($0) }
+        console: @escaping @MainActor (String) -> Void = { print($0) },
+        fallbackFile: URL? = nil
     ) {
         self.client = client
         self.settings = settings
@@ -79,6 +81,7 @@ final class DemoStore: ObservableObject {
         self.log = log
         self.links = links
         self.console = console
+        self.fallbackFile = fallbackFile
         if settings.connection == .ready {
             answers = memory.answers
             if !memory.isIntroFinished { introState = .loading }
@@ -108,6 +111,8 @@ final class DemoStore: ObservableObject {
         } else {
             _ = await activate()
         }
+        // After the quiz, so the two requests do not compete at launch.
+        await preloadOffer()
     }
 
     /// Returns nil once the SDK is active, or the reason it is not.
@@ -116,13 +121,15 @@ final class DemoStore: ObservableObject {
 
         let client = client
         let settings = settings
-        let task = Task { () -> String? in
+        let task = Task { [weak self] () -> String? in
             do {
                 try await client.activate(settings)
-                return nil
             } catch {
                 return Self.describe(error)
             }
+            // Inside the task, so every caller that waits for the activation also gets the fallback file.
+            await self?.didActivate()
+            return nil
         }
         activation = task
 
@@ -130,11 +137,36 @@ final class DemoStore: ObservableObject {
         if let failure {
             log.problem("activate", failure)
             activation = nil
-        } else {
-            log.add(.note, LocalizedText(en: "Adapty SDK activated", zh: "Adapty SDK 已激活").value)
-            listenToProfile()
         }
         return failure
+    }
+
+    private func didActivate() async {
+        log.add(.note, LocalizedText(en: "Adapty SDK activated", zh: "Adapty SDK 已激活").value)
+        listenToProfile()
+        await setFallbackFile()
+    }
+
+    /// The SDK shows a flow from this file when the Adapty servers do not answer and nothing is cached yet.
+    private func setFallbackFile() async {
+        guard let fallbackFile else { return }
+        do {
+            try await client.setFallback(fileURL: fallbackFile)
+            log.add(.note, LocalizedText(en: "Fallback file loaded", zh: "备用文件已加载").value, ["file": fallbackFile.lastPathComponent])
+        } catch {
+            log.problem("fallback", Self.describe(error))
+        }
+    }
+
+    /// Warms the cache, so the offer opens at once and without a network.
+    private func preloadOffer() async {
+        guard settings.hasOffer, activation != nil else { return }
+        do {
+            try await client.preloadFlows(placementIds: [settings.offerPlacementId])
+            log.add(.note, LocalizedText(en: "Offer preloaded", zh: "优惠已预加载").value, ["placement": settings.offerPlacementId])
+        } catch {
+            log.problem(settings.offerPlacementId, Self.describe(error))
+        }
     }
 
     private func listenToProfile() {
@@ -175,7 +207,7 @@ final class DemoStore: ObservableObject {
             return
         }
         do {
-            present(try await loadFlow(placementId: settings.introPlacementId), isIntro: true)
+            present(try await loadFlow(placementId: settings.introPlacementId, fromCache: false), isIntro: true)
         } catch {
             log.problem(settings.introPlacementId, Self.describe(error))
             introFailed(Self.describe(error), isRetake: isRetake)
@@ -218,7 +250,7 @@ final class DemoStore: ObservableObject {
 
         do {
             if let failure = await activate() { throw ActivationFailure(reason: failure) }
-            present(try await loadFlow(placementId: settings.offerPlacementId), isIntro: false)
+            present(try await loadFlow(placementId: settings.offerPlacementId, fromCache: true), isIntro: false)
         } catch {
             log.problem(settings.offerPlacementId, Self.describe(error))
             message = Message(
@@ -230,8 +262,9 @@ final class DemoStore: ObservableObject {
 
     // MARK: - The open flow
 
-    private func loadFlow(placementId: String) async throws -> LoadedFlow {
-        let flow = try await client.loadFlow(placementId: placementId)
+    /// The quiz comes from the server, so a live edit shows up. The offer comes from the cache first.
+    private func loadFlow(placementId: String, fromCache: Bool) async throws -> LoadedFlow {
+        let flow = try await client.loadFlow(placementId: placementId, fromCache: fromCache)
         log.add(.note, LocalizedText(en: "Flow loaded", zh: "流程已加载").value, ["placement": placementId, "flow": flow.name])
         return flow
     }
@@ -424,7 +457,8 @@ extension DemoStore {
             settings: settings,
             memory: IntroMemory(settings: settings),
             log: log,
-            links: .live
+            links: .live,
+            fallbackFile: Bundle.main.url(forResource: "fallback", withExtension: "json")
         )
     }
 }

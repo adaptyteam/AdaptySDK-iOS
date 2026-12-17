@@ -76,7 +76,9 @@ final class LoadedFlow {
 @MainActor
 protocol AdaptyClient: AnyObject {
     func activate(_ settings: DemoSettings) async throws
-    func loadFlow(placementId: String) async throws -> LoadedFlow
+    func loadFlow(placementId: String, fromCache: Bool) async throws -> LoadedFlow
+    func setFallback(fileURL: URL) async throws
+    func preloadFlows(placementIds: [String]) async throws
     func restorePurchases() async throws -> ProfileSnapshot
     func profileUpdates() -> AsyncStream<ProfileSnapshot>
 }
@@ -130,14 +132,25 @@ final class LiveAdaptyClient: AdaptyClient {
         }
     }
 
-    func loadFlow(placementId: String) async throws -> LoadedFlow {
-        let flow = try await Adapty.getFlow(placementId: placementId)
+    func loadFlow(placementId: String, fromCache: Bool) async throws -> LoadedFlow {
+        let flow = try await Adapty.getFlow(
+            placementId: placementId,
+            fetchPolicy: fromCache ? .returnCacheDataElseLoad : .reloadRevalidatingCacheData
+        )
         try NotABuilderFlow.check(hasViewConfiguration: flow.hasViewConfiguration, placementId: placementId)
         let configuration = try await AdaptyUI.getFlowConfiguration(
             forFlow: flow,
             preferredLocales: [LocalizedText.flowLocale]
         )
         return LoadedFlow(name: flow.name, configuration: configuration) { configuration.sendAppMessage($0) }
+    }
+
+    func setFallback(fileURL: URL) async throws {
+        try await Adapty.setFallback(fileURL: fileURL)
+    }
+
+    func preloadFlows(placementIds: [String]) async throws {
+        try await Adapty.preloadFlows(placementIds: placementIds)
     }
 
     func restorePurchases() async throws -> ProfileSnapshot {

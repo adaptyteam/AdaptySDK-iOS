@@ -9,6 +9,8 @@ A small recipe app that shows how an app and an [Adapty flow](https://adapty.io/
 
 Everything that they told each other is in **Profile > Data exchange**.
 
+On a bad network the app still opens the flows: it carries a fallback file of your Adapty app ([AGENTS.md](AGENTS.md), step 6) and preloads the offer.
+
 ## Run the app
 
 You need Xcode 26 or later.
