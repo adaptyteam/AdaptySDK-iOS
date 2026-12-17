@@ -105,8 +105,8 @@ All of them are **Set by the app**.
    1. Custom action `quiz_completed` with two arguments: `goal` = the selected option of the group `goal`, `minutes` = the variable `minutes`
    2. Navigate to the loading screen
 3. **Loading.** Usually the answer is already there when this screen appears.
-   - **On Screen Appear**, a condition: if `plan_ready` is `true`, go to the result screen after about 1.2 seconds, so the user sees the screen. Otherwise go to the result screen after 5 seconds: this is the safety exit.
-   - An **On app value** trigger on `plan_ready`: if `true`, go to the result screen after the same 1.2 seconds. It catches an answer that comes late.
+   - **On Screen Appear**, a condition: if `plan_ready` is `true`, go to the result screen after 1 second (1000 ms), so the user sees the screen. Use whole seconds: on iOS a delay rounds up to the next whole second, so 1.2 seconds becomes 2. The Delay field appears only when the navigation has an animation, so set one. Otherwise go to the result screen after 5 seconds: this is the safety exit.
+   - An **On app value** trigger on `plan_ready`: if `true`, go to the result screen after the same 1 second. It catches an answer that comes late.
 4. **Result.** Shows `match_count`, for example "5 recipes ready in 15 min". Hide the number while it is `0`. Show the time only while `minutes_applied` is `true`. Use the singular when the count is 1.
    The button on this screen runs a condition: if `is_premium` is `true`, **Close**. Otherwise go to the paywall.
 5. **Paywall.** Optional. The title depends on `goal`; the benefits can too. It needs products, see [below](#products-and-test-purchases). Without them, skip this screen and close the flow from the result: a purchase button without a product blocks publishing. Add links to the user's own Terms of Use and Privacy Policy, each with a tap area of at least 44 points.
@@ -182,7 +182,7 @@ For an Adapty account on the China data center, set `useChinaCluster` to `true` 
 | "The flow did not load" | The flow is not published, the placement ID differs, or the key is from another Adapty app |
 | The main screen ignores the quiz | Open Profile > Data exchange. No `quiz_completed`: the custom action is missing or has another name. A red line: the `goal` value is not in `DemoContent.goals` |
 | The loading screen always takes 5 seconds | `plan_ready` is not "Set by the app", has another type, or the condition is on another screen |
-| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz": it loads the flow again |
+| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz": it loads the flow again. Adapty caches flows for ordinary devices: ask the user to mark the simulator as a test device in App settings > General > Test devices, with the Adapty profile ID from Profile in the app, or from the Xcode console (filter it by `Adapty profile ID`) |
 | The paywall has no prices | The app does not run from Xcode, or the product IDs in Adapty differ from `DemoProducts.storekit` |
 | The time picker does not appear | The type is not `minutes_picker`. The preview in the Adapty app and in the builder always shows the fallback |
 | The picker jumps back to 15 | The `minutes` row of the element works in one direction only. It needs both |

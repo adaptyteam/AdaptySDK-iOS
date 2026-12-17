@@ -63,15 +63,22 @@ final class DemoStore: ObservableObject {
     private var activation: Task<String?, Never>?
     private var profileListener: Task<Void, Never>?
     private var hasLoggedProductsFailure = false
+    /// Prints to the Xcode console. The presenter copies the profile ID from there to mark a test device.
+    private let console: @MainActor (String) -> Void
+
     /// Waits until the flow is gone: SwiftUI drops an alert shown while a full screen cover is closing.
     private var messageAfterFlow: Message?
 
-    init(client: AdaptyClient, settings: DemoSettings, memory: IntroMemory, log: ExchangeLog = ExchangeLog(), links: LinkOpener) {
+    init(
+        client: AdaptyClient, settings: DemoSettings, memory: IntroMemory, log: ExchangeLog = ExchangeLog(), links: LinkOpener,
+        console: @escaping @MainActor (String) -> Void = { print($0) }
+    ) {
         self.client = client
         self.settings = settings
         self.memory = memory
         self.log = log
         self.links = links
+        self.console = console
         if settings.connection == .ready {
             answers = memory.answers
             if !memory.isIntroFinished { introState = .loading }
@@ -142,6 +149,9 @@ final class DemoStore: ObservableObject {
 
     /// A purchase or a restore can change premium while a flow is open: the result screen reads it.
     private func profileChanged(_ newProfile: ProfileSnapshot) {
+        if newProfile.profileId != profile?.profileId {
+            console("Adapty profile ID: \(newProfile.profileId)")
+        }
         let wasPremium = isPremium
         profile = newProfile
         guard isFlowPresented, isPremium != wasPremium, let flow = activeFlow?.flow else { return }

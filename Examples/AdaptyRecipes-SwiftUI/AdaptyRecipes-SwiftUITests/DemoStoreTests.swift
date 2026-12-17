@@ -337,6 +337,25 @@ struct DemoStoreTests {
         #expect(values["minutes_applied"] as? Bool == false)
     }
 
+    /// The presenter copies the profile ID from the Xcode console to mark the simulator as a test device.
+    @Test func writesTheProfileIdToTheConsoleWhenItChanges() async {
+        let console = ConsoleLines()
+        let store = DemoStore(
+            client: client, settings: .test(), memory: .empty(),
+            links: LinkOpener(inApp: { _ in }, external: { _ in }),
+            console: { console.lines.append($0) }
+        )
+        Task { await store.start() }
+        await settle()
+
+        client.sendProfile(ProfileSnapshot(profileId: "p1", isPremium: false))
+        client.sendProfile(ProfileSnapshot(profileId: "p1", isPremium: true))
+        client.sendProfile(ProfileSnapshot(profileId: "p2", isPremium: true))
+        await settle()
+
+        #expect(console.lines == ["Adapty profile ID: p1", "Adapty profile ID: p2"])
+    }
+
     @Test func replyTellsThePremiumUserToSkipThePaywall() async throws {
         let store = makeStore()
         Task { await store.start() }
@@ -570,4 +589,9 @@ struct DemoStoreTests {
         #expect(!store.isLocked(card))
         #expect(!store.showsOffer)
     }
+}
+
+@MainActor
+final class ConsoleLines {
+    var lines: [String] = []
 }

@@ -81,6 +81,24 @@ protocol AdaptyClient: AnyObject {
     func profileUpdates() -> AsyncStream<ProfileSnapshot>
 }
 
+/// The placement shows something that is not a Flow Builder flow, so there is nothing to render.
+struct NotABuilderFlow: Error, Equatable, CustomStringConvertible {
+    let placementId: String
+
+    static func check(hasViewConfiguration: Bool, placementId: String) throws {
+        if !hasViewConfiguration { throw NotABuilderFlow(placementId: placementId) }
+    }
+
+    var text: LocalizedText {
+        LocalizedText(
+            en: "The placement \(placementId) has no Flow Builder layout. Add a flow made in Flow Builder to it.",
+            zh: "版位 \(placementId) 中没有 Flow Builder 流程。请为它添加一个用 Flow Builder 制作的流程。"
+        )
+    }
+
+    var description: String { text.value }
+}
+
 /// The real SDK.
 @MainActor
 final class LiveAdaptyClient: AdaptyClient {
@@ -114,6 +132,7 @@ final class LiveAdaptyClient: AdaptyClient {
 
     func loadFlow(placementId: String) async throws -> LoadedFlow {
         let flow = try await Adapty.getFlow(placementId: placementId)
+        try NotABuilderFlow.check(hasViewConfiguration: flow.hasViewConfiguration, placementId: placementId)
         let configuration = try await AdaptyUI.getFlowConfiguration(
             forFlow: flow,
             preferredLocales: [LocalizedText.flowLocale]
