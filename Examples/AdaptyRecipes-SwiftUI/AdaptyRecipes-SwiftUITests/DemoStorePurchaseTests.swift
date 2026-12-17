@@ -6,7 +6,7 @@ struct DemoStorePurchaseTests {
     let client = FakeAdaptyClient()
 
     func presentedStore(memory: IntroMemory = .empty()) async -> DemoStore {
-        let store = DemoStore(client: client, settings: .test(), memory: memory, links: LinkOpener(inApp: { _ in }, external: { _ in }))
+        let store = DemoStore(client: client, settings: .test(), memory: memory, links: .none)
         await store.loadIntro()
         return store
     }
@@ -79,7 +79,7 @@ struct DemoStorePurchaseTests {
 
     @Test func restoreFromTheProfileScreenUpdatesPremium() async {
         client.restoreResult = ProfileSnapshot(profileId: "p", isPremium: true)
-        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: LinkOpener(inApp: { _ in }, external: { _ in }))
+        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: .none)
 
         await store.restorePurchases()
 
@@ -90,7 +90,7 @@ struct DemoStorePurchaseTests {
 
     @Test func failedRestoreFromTheProfileScreenSaysSo() async {
         client.restoreError = FakeError()
-        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: LinkOpener(inApp: { _ in }, external: { _ in }))
+        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: .none)
 
         await store.restorePurchases()
 
@@ -99,7 +99,7 @@ struct DemoStorePurchaseTests {
     }
 
     @Test func restoreWithoutAKeyDoesNothing() async {
-        let store = DemoStore(client: client, settings: .test(key: ""), memory: .empty(), links: LinkOpener(inApp: { _ in }, external: { _ in }))
+        let store = DemoStore(client: client, settings: .test(key: ""), memory: .empty(), links: .none)
 
         await store.restorePurchases()
 
@@ -108,7 +108,7 @@ struct DemoStorePurchaseTests {
     }
 
     @Test func restoreFromTheProfileScreenWithoutPurchasesSaysSo() async {
-        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: LinkOpener(inApp: { _ in }, external: { _ in }))
+        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: .none)
 
         await store.restorePurchases()
 

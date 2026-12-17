@@ -20,3 +20,14 @@ struct BuilderFlowCheckTests {
         #expect(text.contains("Flow Builder"))
     }
 }
+
+struct AppLaunchTests {
+    /// The tests run inside the app: with a real key it would otherwise start Adapty and open the quiz.
+    @Test func testRunDoesNotStartAdapty() {
+        #expect(!AppLaunch.startsAdapty(environment: ["XCTestConfigurationFilePath": "/tmp/x.xctestconfiguration"]))
+    }
+
+    @Test func normalLaunchStartsAdapty() {
+        #expect(AppLaunch.startsAdapty(environment: [:]))
+    }
+}

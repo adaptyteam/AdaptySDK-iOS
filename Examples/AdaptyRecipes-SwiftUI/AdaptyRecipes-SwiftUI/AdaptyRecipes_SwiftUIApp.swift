@@ -7,6 +7,13 @@
 
 import SwiftUI
 
+enum AppLaunch {
+    /// The unit tests run inside the app. With a real key, starting Adapty there would open the quiz.
+    static func startsAdapty(environment: [String: String]) -> Bool {
+        environment["XCTestConfigurationFilePath"] == nil
+    }
+}
+
 @main
 struct AdaptyRecipes_SwiftUIApp: App {
     @StateObject private var store = DemoStore.live()
@@ -16,7 +23,10 @@ struct AdaptyRecipes_SwiftUIApp: App {
             RootView()
                 .environmentObject(store)
                 .tint(Color.accentForeground)
-                .task { await store.start() }
+                .task {
+                    guard AppLaunch.startsAdapty(environment: ProcessInfo.processInfo.environment) else { return }
+                    await store.start()
+                }
         }
     }
 }

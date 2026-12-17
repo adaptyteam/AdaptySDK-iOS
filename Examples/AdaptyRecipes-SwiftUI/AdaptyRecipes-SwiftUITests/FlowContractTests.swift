@@ -43,7 +43,7 @@ struct FlowContractTests {
 
     /// AGENTS.md promises 10 to 60 minutes in steps of 5.
     @Test func pickerOffersTenToSixtyInStepsOfFive() {
-        #expect(FlowContract.MinutesPicker.options == Array(stride(from: 10, through: 60, by: 5)))
+        #expect(FlowContract.MinutesPicker.options == [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60])
     }
 
     @Test func pickerOptionsIncludeTheInitialValue() {

@@ -10,9 +10,10 @@ struct DemoStoreTests {
     func makeStore(
         settings: DemoSettings = .test(),
         memory: IntroMemory = .empty(),
-        links: LinkOpener = LinkOpener(inApp: { _ in }, external: { _ in })
+        links: LinkOpener = .none,
+        flowGoneGracePeriod: Duration = .seconds(2)
     ) -> DemoStore {
-        DemoStore(client: client, settings: settings, memory: memory, links: links)
+        DemoStore(client: client, settings: settings, memory: memory, links: links, flowGoneGracePeriod: flowGoneGracePeriod)
     }
 
     // MARK: - Key
@@ -73,7 +74,7 @@ struct DemoStoreTests {
 
         await store.openOffer()
 
-        #expect(store.message != nil)
+        #expect(store.message?.title.en == "Could not load the offer")
         #expect(client.loadedPlacements.isEmpty)
         #expect(!store.isOfferLoading)
     }
@@ -295,7 +296,7 @@ struct DemoStoreTests {
 
         await store.openOffer()
 
-        #expect(store.message != nil)
+        #expect(store.message?.title.en == "Adapty is not connected")
         #expect(client.loadedPlacements.isEmpty)
     }
 
@@ -342,7 +343,7 @@ struct DemoStoreTests {
         let console = ConsoleLines()
         let store = DemoStore(
             client: client, settings: .test(), memory: .empty(),
-            links: LinkOpener(inApp: { _ in }, external: { _ in }),
+            links: .none,
             console: { console.lines.append($0) }
         )
         Task { await store.start() }
@@ -354,6 +355,181 @@ struct DemoStoreTests {
         await settle()
 
         #expect(console.lines == ["Adapty profile ID: p1", "Adapty profile ID: p2"])
+    }
+
+    // MARK: - One flow at a time
+
+    /// SwiftUI still needs the old flow while its cover slides away.
+    @Test func closingFlowBlocksANewOneUntilItIsGone() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = makeStore(memory: memory)
+        await store.loadIntro()
+        store.closeFlow()
+
+        await store.openOffer()
+        #expect(client.loadedPlacements == ["intro"])
+
+        store.flowDidDisappear()
+        await store.openOffer()
+        #expect(client.loadedPlacements == ["intro", "home_offer"])
+    }
+
+    /// If SwiftUI never reports the closed flow gone, the buttons come back after a grace period.
+    @Test func closedFlowStopsBlockingAfterTheGracePeriod() async throws {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = makeStore(memory: memory, flowGoneGracePeriod: .milliseconds(10))
+        await store.loadIntro()
+        store.closeFlow()
+
+        try await Task.sleep(for: .milliseconds(200))
+        await store.openOffer()
+
+        #expect(client.loadedPlacements == ["intro", "home_offer"])
+    }
+
+    /// The grace period of a closed flow must not drop the flow that opened after it.
+    @Test func gracePeriodKeepsAFlowThatOpenedMeanwhile() async throws {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = makeStore(memory: memory, flowGoneGracePeriod: .milliseconds(10))
+        await store.loadIntro()
+        store.closeFlow()
+        store.flowDidDisappear()
+        await store.openOffer()
+
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(store.isFlowPresented)
+        #expect(store.activeFlow?.isIntro == false)
+    }
+
+    /// The restore alert would be dropped under the flow's cover.
+    @Test func restoreWaitsWhileAFlowLoadsOrIsOpen() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        client.holdsFlow = true
+        let store = makeStore(memory: memory)
+        #expect(store.canRestore)
+        Task { await store.openOffer() }
+        await settle()
+
+        #expect(!store.canRestore)
+        await store.restorePurchases()
+        #expect(client.restoreCalls == 0)
+
+        client.releaseFlow()
+        await settle()
+        #expect(store.isFlowPresented)
+        #expect(!store.canRestore)
+        await store.restorePurchases()
+        #expect(client.restoreCalls == 0)
+
+        store.closeFlow()
+        store.flowDidDisappear()
+        #expect(store.canRestore)
+        await store.restorePurchases()
+        #expect(client.restoreCalls == 1)
+    }
+
+    @Test func restoreCannotStartTwice() async {
+        client.holdsRestore = true
+        let store = makeStore()
+        Task { await store.restorePurchases() }
+        await settle()
+
+        #expect(!store.canRestore)
+        await store.restorePurchases()
+        #expect(client.restoreCalls == 1)
+
+        client.releaseRestore()
+        await settle()
+        #expect(store.canRestore)
+    }
+
+    /// The restore alert must not land on top of a quiz that opened meanwhile.
+    @Test func retakeWaitsWhileARestoreRuns() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        client.holdsRestore = true
+        let store = makeStore(memory: memory)
+        Task { await store.restorePurchases() }
+        await settle()
+        #expect(store.isRestoring)
+
+        await store.loadIntro()
+        #expect(!client.loadedPlacements.contains("intro"))
+
+        client.releaseRestore()
+        await settle()
+        #expect(!store.isRestoring)
+    }
+
+    @Test func doubleTapOnTheOfferLoadsItOnce() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        client.holdsFlow = true
+        let store = makeStore(memory: memory)
+        Task { await store.openOffer() }
+        Task { await store.openOffer() }
+        await settle()
+        #expect(store.isOfferLoading)
+
+        client.releaseFlow()
+        await settle()
+        #expect(client.loadedPlacements == ["home_offer"])
+        #expect(!store.isOfferLoading)
+    }
+
+    @Test func retakeShowsTheSplashWhileTheQuizLoads() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        client.holdsFlow = true
+        let store = makeStore(memory: memory)
+        Task { await store.loadIntro() }
+        await settle()
+
+        #expect(store.introState == .loading)
+        client.releaseFlow()
+    }
+
+    @Test func messageAfterAFlowIsShownOnce() async {
+        let store = makeStore()
+        await store.loadIntro()
+        store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
+
+        store.flowDidDisappear()
+        #expect(store.message?.title.en == "The flow stopped")
+
+        store.message = nil
+        store.flowDidDisappear()
+        #expect(store.message == nil)
+    }
+
+    // MARK: - Products
+
+    /// A wrong product ID would otherwise retry every 2 seconds while the flow is open.
+    @Test func productsAreRetriedAFewTimesPerFlow() async {
+        let store = makeStore()
+        await store.loadIntro()
+
+        let answers = (1 ... 4).map { _ in store.productsFailedToLoad(FakeError()) }
+
+        #expect(answers == [true, true, true, false])
+        #expect(store.log.entries.filter { $0.name == "products" }.count == 1)
+    }
+
+    @Test func eachFlowGetsItsOwnProductRetries() async {
+        let store = makeStore()
+        await store.loadIntro()
+        (1 ... 4).forEach { _ in _ = store.productsFailedToLoad(FakeError()) }
+        store.closeFlow()
+        store.flowDidDisappear()
+
+        await store.openOffer()
+
+        #expect(store.productsFailedToLoad(FakeError()))
     }
 
     @Test func replyTellsThePremiumUserToSkipThePaywall() async throws {

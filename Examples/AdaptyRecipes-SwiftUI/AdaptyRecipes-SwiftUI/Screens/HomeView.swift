@@ -110,7 +110,7 @@ private struct SelectionCards: View {
                     ItemLink(item: item) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(alignment: .top) {
-                                Text(item.emoji).font(.system(size: 52))
+                                Text(item.emoji).font(.system(size: 52)).accessibilityHidden(true)
                                 Spacer()
                                 LockIcon(item: item)
                             }
@@ -154,7 +154,7 @@ private struct OfferBanner: View {
                 }
             }
             .multilineTextAlignment(.leading)
-            .foregroundColor(.black.opacity(0.88))
+            .foregroundColor(.black)
             .padding(18)
             .frame(minHeight: 76)
             .background(RoundedRectangle(cornerRadius: 20).fill(DemoContent.offerColor))
@@ -170,7 +170,7 @@ private struct AllItems: View {
             ForEach(DemoContent.items) { item in
                 ItemLink(item: item) {
                     HStack(spacing: 12) {
-                        Text(item.emoji).font(.title)
+                        Text(item.emoji).font(.title).accessibilityHidden(true)
                         Text(item.title).multilineTextAlignment(.leading)
                         Spacer()
                         MinutesText(minutes: item.minutes)

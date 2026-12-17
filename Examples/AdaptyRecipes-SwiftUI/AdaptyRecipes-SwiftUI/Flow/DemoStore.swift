@@ -8,12 +8,6 @@
 import AdaptyUI
 import SwiftUI
 
-/// Opens a link from a flow: inside the app, or in the browser.
-struct LinkOpener {
-    let inApp: @MainActor (URL) -> Void
-    let external: @MainActor (URL) -> Void
-}
-
 @MainActor
 final class DemoStore: ObservableObject {
     enum IntroState: Equatable {
@@ -23,6 +17,8 @@ final class DemoStore: ObservableObject {
     }
 
     struct ActiveFlow {
+        /// Tells this flow from the next one, even when both come from the same placement.
+        let id = UUID()
         let flow: LoadedFlow
         let isIntro: Bool
         var configuration: AdaptyUI.FlowConfiguration? { flow.configuration }
@@ -52,6 +48,7 @@ final class DemoStore: ObservableObject {
     @Published private(set) var loadingPlacementId: String?
     @Published private(set) var profile: ProfileSnapshot?
     @Published private(set) var answers: QuizAnswers?
+    @Published private(set) var isRestoring = false
     @Published var message: Message?
     /// An alert on top of the open flow.
     @Published var flowMessage: Message?
@@ -62,8 +59,13 @@ final class DemoStore: ObservableObject {
     /// Shared by everything that needs the SDK, so it activates once.
     private var activation: Task<String?, Never>?
     private let fallbackFile: URL?
+    /// How long a closed flow may wait for SwiftUI to report it gone before the store lets it go anyway.
+    private let flowGoneGracePeriod: Duration
+    private var flowGoneFallback: Task<Void, Never>?
     private var profileListener: Task<Void, Never>?
-    private var hasLoggedProductsFailure = false
+    private var productFailures = 0
+    /// The SDK retries every 2 seconds while the answer is true.
+    private static let productRetries = 3
     /// Prints to the Xcode console. The presenter copies the profile ID from there to mark a test device.
     private let console: @MainActor (String) -> Void
 
@@ -73,8 +75,10 @@ final class DemoStore: ObservableObject {
     init(
         client: AdaptyClient, settings: DemoSettings, memory: IntroMemory, log: ExchangeLog = ExchangeLog(), links: LinkOpener,
         console: @escaping @MainActor (String) -> Void = { print($0) },
-        fallbackFile: URL? = nil
+        fallbackFile: URL? = nil,
+        flowGoneGracePeriod: Duration = .seconds(2)
     ) {
+        self.flowGoneGracePeriod = flowGoneGracePeriod
         self.client = client
         self.settings = settings
         self.memory = memory
@@ -93,6 +97,8 @@ final class DemoStore: ObservableObject {
     var isPremium: Bool { profile?.isPremium ?? false }
     var isOfferLoading: Bool { loadingPlacementId == settings.offerPlacementId }
     var showsOffer: Bool { canShowOffer && !isPremium }
+    /// A restore waits for the flow: its alert would be dropped under the flow's cover.
+    var canRestore: Bool { connection == .ready && !isBusy }
 
     /// A premium card is locked only while the offer can unlock it.
     func isLocked(_ item: DemoItem) -> Bool {
@@ -100,7 +106,8 @@ final class DemoStore: ObservableObject {
     }
 
     private var canShowOffer: Bool { connection == .ready && settings.hasOffer }
-    private var isBusy: Bool { isFlowPresented || loadingPlacementId != nil }
+    /// One flow at a time: a closing flow counts until SwiftUI reports it gone, and a restore blocks the quiz.
+    private var isBusy: Bool { isFlowPresented || activeFlow != nil || loadingPlacementId != nil || isRestoring }
 
     // MARK: - Start
 
@@ -158,7 +165,7 @@ final class DemoStore: ObservableObject {
         }
     }
 
-    /// Warms the cache, so the offer opens at once and without a network.
+    /// Warms the cache with the offer's flow, so it opens quickly. The layout comes from the disk cache or the fallback file.
     private func preloadOffer() async {
         guard settings.hasOffer, activation != nil else { return }
         do {
@@ -271,7 +278,7 @@ final class DemoStore: ObservableObject {
 
     private func present(_ flow: LoadedFlow, isIntro: Bool) {
         activeFlow = ActiveFlow(flow: flow, isIntro: isIntro)
-        hasLoggedProductsFailure = false
+        productFailures = 0
         isFlowPresented = true
     }
 
@@ -319,6 +326,8 @@ final class DemoStore: ObservableObject {
 
     func flowDidDisappear() {
         guard !isFlowPresented else { return }
+        flowGoneFallback?.cancel()
+        flowGoneFallback = nil
         activeFlow = nil
         if let messageAfterFlow {
             message = messageAfterFlow
@@ -336,13 +345,13 @@ final class DemoStore: ObservableObject {
         )
     }
 
-    /// Asks the SDK to try again, and writes the problem once per flow.
+    /// Asks the SDK to try again a few times per flow, and writes the problem once.
     func productsFailedToLoad(_ error: any Error) -> Bool {
-        if !hasLoggedProductsFailure {
-            hasLoggedProductsFailure = true
+        productFailures += 1
+        if productFailures == 1 {
             log.problem("products", Self.describe(error))
         }
-        return true
+        return productFailures <= Self.productRetries
     }
 
     private func dismissFlow(finishesIntro: Bool) {
@@ -353,6 +362,20 @@ final class DemoStore: ObservableObject {
         // The splash stays under the flow until now, so the main screen does not flash while the flow opens.
         introState = .hidden
         isFlowPresented = false
+        expectFlowGone()
+    }
+
+    /// A closed flow blocks the next one until SwiftUI reports it gone. If that report never comes,
+    /// the store lets the flow go after a grace period, so the flow buttons do not stay dead until a relaunch.
+    private func expectFlowGone() {
+        guard let id = activeFlow?.id else { return }
+        let gracePeriod = flowGoneGracePeriod
+        flowGoneFallback?.cancel()
+        flowGoneFallback = Task { [weak self] in
+            do { try await Task.sleep(for: gracePeriod) } catch { return }
+            guard let self, !self.isFlowPresented, self.activeFlow?.id == id else { return }
+            self.flowDidDisappear()
+        }
     }
 
     // MARK: - Purchases
@@ -389,7 +412,9 @@ final class DemoStore: ObservableObject {
     }
 
     func restorePurchases() async {
-        guard connection == .ready else { return }
+        guard canRestore else { return }
+        isRestoring = true
+        defer { isRestoring = false }
         do {
             if let failure = await activate() { throw ActivationFailure(reason: failure) }
             profile = try await client.restorePurchases()
@@ -410,7 +435,7 @@ final class DemoStore: ObservableObject {
 
     private static let nothingToRestore = Message(
         title: .init(en: "Nothing to restore", zh: "没有可恢复的购买"),
-        text: LocalizedText(en: "There is no active subscription.", zh: "没有有效的订阅。").value
+        text: LocalizedText(en: "There is no active subscription.", zh: "当前没有生效中的订阅。").value
     )
 
     private static func seeDataExchange(placementId: String) -> String {

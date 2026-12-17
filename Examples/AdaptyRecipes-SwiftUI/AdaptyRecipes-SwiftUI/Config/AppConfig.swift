@@ -19,6 +19,6 @@ enum AppConfig {
     /// The access level that unlocks premium content: its SDK id, such as `premium`, not the UUID from the dashboard.
     static let accessLevelId = "premium"
 
-    /// Set to `true` for users in mainland China: https://adapty.io/docs/china-cluster
+    /// Set to `true` only if your Adapty account was created on the China data center: https://adapty.io/docs/china-cluster
     static let useChinaCluster = false
 }

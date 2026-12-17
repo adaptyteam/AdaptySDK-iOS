@@ -43,8 +43,12 @@ struct DemoSettings: Equatable, Sendable {
     var connection: Connection {
         if publicKey.isEmpty { return .notConfigured }
         // The SDK stops a debug build if the key has another format.
-        return publicKey.hasPrefix("public_live_") && publicKey.count >= 41 ? .ready : .invalidKey
+        return publicKey.hasPrefix(Self.keyPrefix) && publicKey.count >= Self.minimumKeyLength ? .ready : .invalidKey
     }
+
+    private static let keyPrefix = "public_live_"
+    /// The prefix and at least 29 more characters, as in the keys the dashboard gives.
+    private static let minimumKeyLength = keyPrefix.count + 29
 
     var hasOffer: Bool { !offerPlacementId.isEmpty }
 }
@@ -94,7 +98,7 @@ struct NotABuilderFlow: Error, Equatable, CustomStringConvertible {
     var text: LocalizedText {
         LocalizedText(
             en: "The placement \(placementId) has no Flow Builder layout. Add a flow made in Flow Builder to it.",
-            zh: "版位 \(placementId) 中没有 Flow Builder 流程。请为它添加一个用 Flow Builder 制作的流程。"
+            zh: "版位 \(placementId) 中没有用 Flow Builder 制作的流程，请为它添加一个。"
         )
     }
 
@@ -178,41 +182,6 @@ final class LiveAdaptyClient: AdaptyClient {
 extension ProfileSnapshot {
     init(_ profile: AdaptyProfile, accessLevelId: String) {
         self.init(profileId: profile.profileId, isPremium: profile.accessLevels[accessLevelId]?.isActive ?? false)
-    }
-}
-
-/// Remembers the finished intro and the answers for each key and placement.
-/// After you change the key, the app shows the intro again.
-struct IntroMemory: @unchecked Sendable {
-    private let defaults: UserDefaults
-    private let prefix: String
-
-    init(defaults: UserDefaults = .standard, scope: String) {
-        self.defaults = defaults
-        prefix = "demo.\(scope)"
-    }
-
-    init(settings: DemoSettings) {
-        self.init(scope: Self.scope(for: settings))
-    }
-
-    static func scope(for settings: DemoSettings) -> String {
-        "\(settings.publicKey.suffix(12)).\(settings.introPlacementId)"
-    }
-
-    var isIntroFinished: Bool {
-        get { defaults.bool(forKey: prefix + ".finished") }
-        nonmutating set { defaults.set(newValue, forKey: prefix + ".finished") }
-    }
-
-    var answers: QuizAnswers? {
-        get {
-            defaults.data(forKey: prefix + ".answers")
-                .flatMap { try? JSONDecoder().decode(QuizAnswers.self, from: $0) }
-        }
-        nonmutating set {
-            defaults.set(try? JSONEncoder().encode(newValue), forKey: prefix + ".answers")
-        }
     }
 }
 

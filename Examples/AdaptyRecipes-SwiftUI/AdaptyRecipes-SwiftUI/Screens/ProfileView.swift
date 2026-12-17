@@ -8,7 +8,6 @@ import UIKit
 
 struct ProfileView: View {
     @EnvironmentObject private var store: DemoStore
-    @State private var isRestoring = false
     @State private var isIdCopied = false
     @State private var copyCount = 0
 
@@ -22,15 +21,11 @@ struct ProfileView: View {
                             : .init(en: "Not active", zh: "未开通"))
                     }
                     Button {
-                        Task {
-                            isRestoring = true
-                            await store.restorePurchases()
-                            isRestoring = false
-                        }
+                        Task { await store.restorePurchases() }
                     } label: {
                         Text(.init(en: "Restore purchases", zh: "恢复购买"))
                     }
-                    .disabled(isRestoring || store.connection != .ready)
+                    .disabled(!store.canRestore)
                     Button { Task { await store.loadIntro() } } label: {
                         Text(.init(en: "Retake the quiz", zh: "重新答题"))
                     }

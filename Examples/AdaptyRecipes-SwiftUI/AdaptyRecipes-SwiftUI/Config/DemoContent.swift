@@ -33,7 +33,7 @@ enum DemoContent {
         Goal(id: "family", title: .init(en: "Feed the family", zh: "为全家做饭")),
     ]
 
-    /// Keep at least one card of 10 minutes or less for each goal: the shortest time on the picker is 10.
+    /// Keep at least one free card of 10 minutes or less for each goal: the shortest time on the picker is 10.
     static let items: [DemoItem] = [
         DemoItem(
             id: "egg_drop_soup", emoji: "🥣", title: .init(en: "Egg drop soup", zh: "蛋花汤"),
@@ -70,7 +70,7 @@ enum DemoContent {
             minutes: 15, goalId: "quick",
             details: [.init(en: "300 g cooked rice", zh: "米饭 300 克"), .init(en: "150 g shrimp", zh: "虾仁 150 克"), .init(en: "1 egg", zh: "鸡蛋 1 个")],
             steps: [
-                .init(en: "Fry the shrimp for two minutes.", zh: "虾仁炒两分钟。"),
+                .init(en: "Fry the shrimp for two minutes.", zh: "虾仁炒 2 分钟。"),
                 .init(en: "Add the egg and the rice.", zh: "加入鸡蛋和米饭。"),
                 .init(en: "Stir over high heat and season.", zh: "大火翻炒调味。"),
             ]
@@ -140,7 +140,7 @@ enum DemoContent {
             minutes: 15, goalId: "healthy",
             details: [.init(en: "1 head of broccoli", zh: "西兰花 1 棵"), .init(en: "4 cloves of garlic", zh: "蒜 4 瓣"), .init(en: "Light soy sauce", zh: "生抽")],
             steps: [
-                .init(en: "Blanch the broccoli for two minutes.", zh: "西兰花焯水两分钟。"),
+                .init(en: "Blanch the broccoli for two minutes.", zh: "西兰花焯水 2 分钟。"),
                 .init(en: "Fry the garlic until golden.", zh: "蒜末炒至金黄。"),
                 .init(en: "Toss together with soy sauce.", zh: "加生抽一起翻匀。"),
             ]
@@ -151,7 +151,7 @@ enum DemoContent {
             details: [.init(en: "1 sea bass", zh: "鲈鱼 1 条"), .init(en: "Ginger", zh: "姜"), .init(en: "Soy sauce", zh: "蒸鱼豉油")],
             steps: [
                 .init(en: "Lay the ginger over the fish.", zh: "鱼身铺上姜丝。"),
-                .init(en: "Steam for ten minutes.", zh: "蒸十分钟。"),
+                .init(en: "Steam for ten minutes.", zh: "蒸 10 分钟。"),
                 .init(en: "Pour over the soy sauce, then hot oil.", zh: "淋上豉油，再浇热油。"),
             ]
         ),
@@ -171,12 +171,12 @@ enum DemoContent {
             details: [.init(en: "500 g carrots", zh: "胡萝卜 500 克"), .init(en: "Ginger", zh: "姜"), .init(en: "Vegetable stock", zh: "蔬菜高汤")],
             steps: [
                 .init(en: "Soften the carrots with ginger.", zh: "胡萝卜和姜炒软。"),
-                .init(en: "Simmer in stock for 20 minutes.", zh: "加高汤煮二十分钟。"),
-                .init(en: "Blend until smooth.", zh: "搅打顺滑。"),
+                .init(en: "Simmer in stock for 20 minutes.", zh: "加高汤煮 20 分钟。"),
+                .init(en: "Blend until smooth.", zh: "用料理机打至顺滑。"),
             ]
         ),
         DemoItem(
-            id: "salmon_bowl", emoji: "🍣", title: .init(en: "Salmon rice bowl", zh: "三文鱼饭"),
+            id: "salmon_bowl", emoji: "🍣", title: .init(en: "Salmon rice bowl", zh: "三文鱼盖饭"),
             minutes: 20, goalId: "healthy", isPremium: true,
             details: [.init(en: "200 g salmon", zh: "三文鱼 200 克"), .init(en: "Brown rice", zh: "糙米饭"), .init(en: "Edamame", zh: "毛豆")],
             steps: [
@@ -192,7 +192,7 @@ enum DemoContent {
             steps: [
                 .init(en: "Halve the peppers.", zh: "甜椒对半切开。"),
                 .init(en: "Fill with turkey and rice.", zh: "填入火鸡肉和米饭。"),
-                .init(en: "Bake for 25 minutes.", zh: "烤二十五分钟。"),
+                .init(en: "Bake for 25 minutes.", zh: "烤 25 分钟。"),
             ]
         ),
         DemoItem(
@@ -252,7 +252,7 @@ enum DemoContent {
             steps: [
                 .init(en: "Blanch and cut the pork.", zh: "五花肉焯水切块。"),
                 .init(en: "Caramelize the sugar and coat the pork.", zh: "炒糖色，裹匀肉块。"),
-                .init(en: "Braise for 45 minutes.", zh: "小火炖四十五分钟。"),
+                .init(en: "Braise for 45 minutes.", zh: "小火炖 45 分钟。"),
             ]
         ),
         DemoItem(

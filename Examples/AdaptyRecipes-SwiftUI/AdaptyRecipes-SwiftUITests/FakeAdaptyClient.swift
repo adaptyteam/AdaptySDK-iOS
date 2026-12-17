@@ -17,6 +17,7 @@ final class FakeAdaptyClient: AdaptyClient {
     private(set) var activatedKeys: [String] = []
     private(set) var loadedPlacements: [String] = []
     private(set) var sentMessages: [[String: any Sendable]] = []
+    private(set) var restoreCalls = 0
 
     private var profileContinuation: AsyncStream<ProfileSnapshot>.Continuation?
     private var heldActivations: [CheckedContinuation<Void, Never>] = []
@@ -24,6 +25,8 @@ final class FakeAdaptyClient: AdaptyClient {
     var holdsActivation = false
     var holdsFlow = false
     var holdsFallback = false
+    var holdsRestore = false
+    private var heldRestores: [CheckedContinuation<Void, Never>] = []
     private var heldFallbacks: [CheckedContinuation<Void, Never>] = []
 
     func activate(_ settings: DemoSettings) async throws {
@@ -61,6 +64,10 @@ final class FakeAdaptyClient: AdaptyClient {
     }
 
     func restorePurchases() async throws -> ProfileSnapshot {
+        restoreCalls += 1
+        if holdsRestore {
+            await withCheckedContinuation { heldRestores.append($0) }
+        }
         if let restoreError { throw restoreError }
         return restoreResult
     }
@@ -81,6 +88,13 @@ final class FakeAdaptyClient: AdaptyClient {
         holdsFlow = false
         heldFlows.forEach { $0.resume() }
         heldFlows.removeAll()
+    }
+
+    /// Lets every held restore finish, and stops holding new ones.
+    func releaseRestore() {
+        holdsRestore = false
+        heldRestores.forEach { $0.resume() }
+        heldRestores.removeAll()
     }
 
     /// Lets every held fallback call finish, and stops holding new ones.
@@ -146,4 +160,9 @@ enum TestContent {
         id: "premium", emoji: "🔒", title: "Premium", minutes: 10, goalId: "any",
         isPremium: true, details: [], steps: []
     )
+}
+
+extension LinkOpener {
+    /// Opens nothing: for tests that don't follow links.
+    static let none = LinkOpener(inApp: { _ in }, external: { _ in })
 }

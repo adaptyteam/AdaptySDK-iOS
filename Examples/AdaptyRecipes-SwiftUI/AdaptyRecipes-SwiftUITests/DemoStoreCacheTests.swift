@@ -15,7 +15,7 @@ struct DemoStoreCacheTests {
     ) -> DemoStore {
         DemoStore(
             client: client, settings: settings, memory: memory,
-            links: LinkOpener(inApp: { _ in }, external: { _ in }),
+            links: .none,
             fallbackFile: fallbackFile
         )
     }

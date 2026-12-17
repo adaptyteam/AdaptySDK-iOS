@@ -9,7 +9,9 @@ A small recipe app that shows how an app and an [Adapty flow](https://adapty.io/
 
 Everything that they told each other is in **Profile > Data exchange**.
 
-On a bad network the app still opens the flows: it carries a fallback file of your Adapty app ([AGENTS.md](AGENTS.md), step 6) and preloads the offer.
+Once your agent downloads the fallback file of your Adapty app ([AGENTS.md](AGENTS.md), step 6), the app opens the flows on a bad network too.
+
+With an offer flow, the app also preloads the offer at launch.
 
 ## Run the app
 

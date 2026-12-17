@@ -80,8 +80,8 @@ struct IntroErrorView: View {
         ),
         .init(en: "The key is from the same Adapty app.", zh: "公钥来自同一个 Adapty 应用。"),
         .init(
-            en: "In mainland China, try useChinaCluster = true.",
-            zh: "如在中国大陆，可尝试设置 useChinaCluster = true。"
+            en: "If your Adapty account was created on the China data center, set useChinaCluster = true.",
+            zh: "如果你的 Adapty 账户在中国数据中心，请设置 useChinaCluster = true。"
         ),
     ]
 

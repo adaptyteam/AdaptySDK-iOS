@@ -57,6 +57,8 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    - Exactly 3 goals and 12 to 24 cards.
    - Card and goal IDs are unique. Every card's `goalId` is the `id` of a goal.
    - No text is empty in either language.
+   - White text sits on `accentColor`, and black text on `offerColor`. Each pair needs a contrast of at least 4.5:1.
+   - Mark two cards per goal `isPremium: true`: with an offer flow, these cards are locked and open the offer. Keep the short free card of each goal from the first rule free.
    - The launch screen shows `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset/Contents.json`. Put the same color there as in `accentColor`: change only `red`, `green` and `blue`, written as hex strings like `"0x0E"`.
 3. Build the flow with `flow-generator`, following [What the demo must show](#what-the-demo-must-show) and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Write all the copy for the user's product: the goal question, the time question, the result (for a stage demo, for the recipe app). Add the paywall and the offer when the user asks for them, or for a stage demo: first create the products (see [below](#products-and-test-purchases)), then build those screens.
 4. Show the preview to the user. Publish only after they agree: `adapty flows publish --app <APP_ID> <FLOW_ID> --yes`. Then repeat `adapty flows get <FLOW_ID> --app <APP_ID> --json` until `status` is `published`. If it is `publication_failed`, `adapty flows config get <FLOW_ID> --app <APP_ID> --json` shows why.
@@ -67,7 +69,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
      --audiences '[{"content_type":"flow","flow_id":"<FLOW_ID>","segment_ids":[],"priority":0}]'
    ```
 
-   For the offer flow, publish it the same way and create the placement `home_offer` with its flow ID.
+   For the offer flow, publish it the same way, confirm `home_offer` with the user too, and create the placement `home_offer` with its flow ID.
 
    If the placement exists, find its UUID with `adapty placements list --app <APP_ID> --json` and run `adapty placements update <PLACEMENT_UUID>` with the same flags. `--audiences` replaces all the entries of the placement, and replacing an A/B test entry stops that test: ask the user first. A draft flow cannot be added to a placement.
 6. Download the fallback file. When the Adapty servers do not answer and nothing is cached yet, for example on a bad network, the SDK shows the flows from this file. The app loads it at launch if it exists:
@@ -79,6 +81,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
 
    The file holds every placement of the app as it is now, so download it again after each publish. `--sdk-version` is the version of this SDK, in `../../Sources/Versions.swift`: the SDK rejects a file made for another version. Git ignores the file: do not commit it.
 7. Put the public key and the placement IDs into `AppConfig.swift`. `adapty apps list --json` shows the public key as `sdk_key`. Without an offer flow, set `offerPlacementId` to `""`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
+   For a stage demo, also ask the user to mark the simulator as a test device, so a newly published flow shows at the next load, without the cache: App settings > General > Test devices, ID type Adapty profile ID, with the ID from Profile in the app or from the Xcode console line `Adapty profile ID: …`. A reinstall of the app changes the ID.
 8. Check the result with the list at the end of this guide.
 
 ## The contract
@@ -113,7 +116,7 @@ All of them are **Set by the app**.
    1. Custom action `quiz_completed` with two arguments: `goal` = the selected option of the group `goal`, `minutes` = the variable `minutes`
    2. Navigate to the loading screen
 3. **Loading.** Usually the answer is already there when this screen appears.
-   - **On Screen Appear**, a condition: if `plan_ready` is `true`, go to the result screen after 1 second (1000 ms), so the user sees the screen. Use whole seconds: on iOS a delay rounds up to the next whole second, so 1.2 seconds becomes 2. The Delay field appears only when the navigation has an animation, so set one. Otherwise go to the result screen after 5 seconds: this is the safety exit.
+   - **On Screen Appear**, a condition: if `plan_ready` is `true`, go to the result screen after 1 second (1000 ms), so the user sees the screen. Use whole seconds: on iOS a delay rounds up to the next whole second, so 1.2 seconds becomes 2. Give the navigation a transition animation: without one, the delay is ignored. Otherwise go to the result screen after 5 seconds: this is the safety exit.
    - An **On app value** trigger on `plan_ready`: if `true`, go to the result screen after the same 1 second. It catches an answer that comes late.
 4. **Result.** Shows `match_count`, for example "5 recipes ready in 15 min". Hide the number while it is `0`. Show the time only while `minutes_applied` is `true`. Use the singular when the count is 1.
    The button on this screen runs a condition: if `is_premium` is `true`, **Close**. Otherwise go to the paywall.
@@ -133,7 +136,7 @@ The picker offers 10 to 60 minutes in steps of 5. The text of the screen can sho
 
 ### Offer, optional
 
-A second flow in the placement `home_offer`: one screen with a discount, a purchase button, a close button, Restore and links to the user's Terms of Use and Privacy Policy. Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. The app opens it from the banner and from locked cards. At each launch, once the quiz has loaded, it preloads the offer, and then reads the offer from the cache first, so it opens quickly; a new published offer shows up after the next launch. A test device skips the cache and asks the server first. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
+A second flow in the placement `home_offer`: one screen with a discount, a purchase button, a close button, Restore and links to the user's Terms of Use and Privacy Policy. Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. The app opens it from the banner and from locked cards. At each launch, once the quiz has loaded (if it shows), the app preloads the offer, and then reads the offer from the cache first, so it opens quickly; a newly published offer shows up after the next launch. A test device skips the cache and asks the server first. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
 
 ## Products and test purchases
 
@@ -151,8 +154,10 @@ Use the access level `premium`: in `adapty access-levels list --app <APP_ID> --j
 
 ```bash
 adapty products create --app <APP_ID> --access-level-id <PREMIUM_ID> --title "Premium yearly" \
-  --period annual --price-usd 39.99 --ios-product-id demo.premium.yearly
+  --period annual --price-usd 39.99 --ios-product-id demo.premium.yearly --json
 ```
+
+Keep the `id` that the command returns, a UUID (`adapty products list --app <APP_ID> --json` shows it too). The paywall and the offer screens use this id, not the store ID `demo.premium.*`.
 
 If the user has real App Store products, use their IDs in Adapty and in the file.
 
@@ -172,7 +177,7 @@ xcodebuild test -project AdaptyRecipes-SwiftUI.xcodeproj -scheme AdaptyRecipes-S
 
 Xcode 26 or later, iOS 16 or later. To run on a device, the user selects their own team in Xcode.
 
-For an Adapty account on the China data center, set `useChinaCluster` to `true` in `AppConfig.swift`. The CLI works only with the US and EU data centers, so such a user builds the flow in the dashboard by hand, with the contract above.
+Set `useChinaCluster` to `true` in `AppConfig.swift` only for an Adapty account created on the China data center. A user in mainland China with an account on the US or EU data center keeps it `false`. The CLI works only with the US and EU data centers, so such a user builds the flow in the dashboard by hand, with the contract above.
 
 ## Check the result
 
@@ -191,7 +196,7 @@ For an Adapty account on the China data center, set `useChinaCluster` to `true` 
 | "The flow did not load" | The flow is not published, the placement ID differs, or the key is from another Adapty app |
 | The main screen ignores the quiz | Open Profile > Data exchange. No `quiz_completed`: the custom action is missing or has another name. A red line: the `goal` value is not in `DemoContent.goals` |
 | The loading screen always takes 5 seconds | `plan_ready` is not "Set by the app", has another type, or the condition is on another screen |
-| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz": it loads the flow again. On an ordinary device the offer is read from the cache: close and reopen the app to get a new one. Adapty caches flows for ordinary devices: ask the user to mark the simulator as a test device in App settings > General > Test devices, with the Adapty profile ID from Profile in the app, or from the Xcode console (filter it by `Adapty profile ID`) |
+| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz": it loads the flow again. On an ordinary device the offer is read from the cache: close and reopen the app to get a new one. Adapty caches flows for ordinary devices: mark the simulator as a test device (step 7) |
 | A red "fallback" line in Data exchange | The file was made for another SDK version, or it is not valid JSON. Download it again with `--sdk-version` from `../../Sources/Versions.swift` |
 | No "Fallback file loaded" in Data exchange | The file is not at `AdaptyRecipes-SwiftUI/Supporting Files/fallback.json`, or the app was not built again after you added it |
 | The paywall has no prices | The app does not run from Xcode, or the product IDs in Adapty differ from `DemoProducts.storekit` |
