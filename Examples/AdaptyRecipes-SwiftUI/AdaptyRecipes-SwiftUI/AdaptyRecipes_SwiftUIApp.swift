@@ -23,9 +23,10 @@ struct AdaptyRecipes_SwiftUIApp: App {
             RootView()
                 .environmentObject(store)
                 .tint(Color.accentForeground)
-                .task {
+                .onAppear {
                     guard AppLaunch.startsAdapty(environment: ProcessInfo.processInfo.environment) else { return }
-                    await store.start()
+                    // The store owns the work: a full screen cover over the root view must not cancel it.
+                    store.startOnce()
                 }
         }
     }

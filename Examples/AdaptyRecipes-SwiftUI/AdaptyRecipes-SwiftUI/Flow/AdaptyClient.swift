@@ -6,6 +6,7 @@
 //
 
 import Adapty
+import AdaptyLogger
 import AdaptyUI
 import AdaptyUIBuilder
 import Foundation

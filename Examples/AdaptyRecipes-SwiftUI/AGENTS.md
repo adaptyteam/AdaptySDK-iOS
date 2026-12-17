@@ -40,7 +40,7 @@ Rows 1 to 4 are always needed. The paywall and the offer are needed when the use
 | `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset` | The launch screen color: set it to the same color as `accentColor` |
 | `DemoProducts.storekit` | Test products and prices: change it only when the user has real App Store products (see [below](#products-and-test-purchases)) |
 
-You do not need to change other files. New Swift files in `AdaptyRecipes-SwiftUI/` join the project automatically.
+You do not need to change other files, except one line in `AdaptyRecipes-SwiftUI/Flow/AdaptyClient.swift` for an account in the EU region (see [Build and test](#build-and-test)). New Swift files in `AdaptyRecipes-SwiftUI/` join the project automatically.
 
 Use only the **public** SDK key (`public_live_...`). Never put a secret key into the app. Do not run `adapty apps get` or `adapty apps update`: they print the secret key. `adapty apps list --page-size 100 --json` gives the public key as `sdk_key`.
 
@@ -50,9 +50,9 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
 
 ## Steps
 
-0. Prepare the tools. The user usually did this before the workshop. Check with `adapty auth whoami`, and check that you have the `flow-generator` skill. If the login is missing, run the full setup below. If only the skill is missing, run only the skills install, then find the user's app below. If both are there, go straight to finding the user's app.
-   - `npm install -g adapty`, then `adapty auth login` (it opens a browser), then `adapty skills install --agent <claude-code|codex|gemini-cli>` with your own name: without `--agent` the command asks a question you cannot answer when several agents are installed. After the skills install, ask the user to restart you so the new skills load, then continue. The skill to use is `flow-generator`.
-   - Find the user's Adapty app: `adapty apps list --page-size 100 --json`. If they have none, ask, then `adapty apps create --title "<name>" --platform ios --apple-bundle-id com.adapty.adaptydemoapp`. Ignore what `apps create` prints: run `adapty apps list --page-size 100 --json` again and take the app ID and the public key (`sdk_key`) only from there.
+0. Prepare the tools. The user usually did this before the workshop. Check with `adapty auth whoami`. If `adapty auth status` shows `Region: eu`, the account is in the EU region: see [Build and test](#build-and-test). Also check that you have the `flow-generator` skill. If the login is missing, run the full setup below. If only the skill is missing, run only the skills install, then find the user's app below. If both are there, go straight to finding the user's app.
+   - `npm install -g adapty`, then `adapty auth login` (it opens a browser; for an Adapty account in the EU region, `ADAPTY_REGION=eu adapty auth login` or `adapty auth login --region eu`, and see [Build and test](#build-and-test)), then `adapty skills install --agent <claude-code|codex|gemini-cli>` with your own name: without `--agent` the command asks a question you cannot answer when several agents are installed. After the skills install, ask the user to restart you so the new skills load, then continue. The skill to use is `flow-generator`.
+   - Find the user's Adapty app: `adapty apps list --page-size 100 --json`. If there are several apps, ask which one to use, and suggest a separate app for the demo: the demo adds products whose store IDs cannot be changed later. If they have none, ask, then `adapty apps create --title "<name>" --platform ios --apple-bundle-id com.adapty.adaptydemoapp`. Ignore what `apps create` prints: run `adapty apps list --page-size 100 --json` again and take the app ID and the public key (`sdk_key`) only from there.
 1. Ask the user one question: what is the product, and what do its users want to achieve? Skip it if they already told you, or if they want the demo as it is (then skip step 2 too). If they want a paywall or an offer, also ask for the links to their Terms of Use and Privacy Policy. If they have none, use the links of the stage demo (see [Screens](#screens)) and tell them.
 2. Edit `DemoContent.swift`: the name, the emoji, the colors, the labels, 3 goals, 12 to 24 cards. Write every text in English and Simplified Chinese. Use emoji instead of images. The rules:
    - Every goal has at least one free card of 10 minutes or less. The shortest time the user can pick is 10 minutes.
@@ -75,7 +75,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
 
    For the offer flow, publish it the same way, confirm `home_offer` with the user too, and create the placement `home_offer` with its flow ID.
 
-   If the placement exists, find its UUID with `adapty placements list --app <APP_ID> --json` and run `adapty placements update <PLACEMENT_UUID>` with the same flags. `--audiences` replaces all the entries of the placement, and replacing an A/B test entry stops that test: ask the user first. A draft flow cannot be added to a placement.
+   If the placement exists, find its UUID with `adapty placements list --app <APP_ID> --page-size 100 --json` and run `adapty placements update <PLACEMENT_UUID>` with the same flags. `--audiences` replaces all the entries of the placement, and replacing an A/B test entry stops that test: ask the user first. A draft flow cannot be added to a placement.
 6. Download the fallback file. When the Adapty servers do not answer and nothing is cached yet, for example on a bad network, the SDK shows the flows from this file. The app loads it at launch if it exists:
 
    ```bash
@@ -84,7 +84,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    ```
 
    The file holds every placement of the app as it is now, so download it again after each publish. `--sdk-version` is the version of this SDK, in `../../Sources/Versions.swift`: the SDK rejects a file made for another version. Git ignores the file: do not commit it.
-7. Put the public key and the placement IDs into `AppConfig.swift`. `adapty apps list --page-size 100 --json` shows the public key as `sdk_key`. Without an offer flow, set `offerPlacementId` to `""`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
+7. Put the public key and the placement IDs into `AppConfig.swift`. `adapty apps list --page-size 100 --json` shows the public key as `sdk_key`. Without an offer flow, set `offerPlacementId` to `""`. If the app will run in mainland China, set `useChinaCluster` to `true`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
    For a stage demo, also ask the user to mark the simulator as a test device, so a newly published flow shows at the next load, without the cache: App settings > General > Test devices, ID type Adapty profile ID, with the ID from Profile in the app or from the Xcode console line `Adapty profile ID: …`. A reinstall of the app changes the ID.
 8. Check the result with the list at the end of this guide.
 
@@ -154,7 +154,7 @@ For a paywall, create these products in the user's Adapty app. The App Store pro
 | Premium monthly | monthly | `demo.premium.monthly` | $4.99 |
 | Premium yearly, 50% off | annual | `demo.premium.yearly.offer` | $19.99 |
 
-Use the access level `premium`: in `adapty access-levels list --app <APP_ID> --json`, take its `id` (a UUID), not `sdk_id`. `AppConfig.accessLevelId` is different: it keeps the `sdk_id`, `premium`. Show the products to the user and ask before you create them: the store IDs cannot be changed later.
+Use the access level `premium`: in `adapty access-levels list --app <APP_ID> --json --page-size 100`, take its `id` (a UUID), not `sdk_id`. `AppConfig.accessLevelId` is different: it keeps the `sdk_id`, `premium`. Show the products to the user and ask before you create them: the store IDs cannot be changed later.
 
 First run `adapty products list --app <APP_ID> --page-size 100 --json`. If a product with the same App Store product ID is already there (a rehearsal may have created it), use it and do not create it again.
 
@@ -183,7 +183,15 @@ xcodebuild test -project AdaptyRecipes-SwiftUI.xcodeproj -scheme AdaptyRecipes-S
 
 Xcode 26 or later, iOS 16 or later. To run on a device, the user selects their own team in Xcode and changes the bundle ID: `com.adapty.adaptydemoapp` is taken. Then the Adapty app needs the same bundle ID: the user changes it in the Adapty Dashboard, in the app settings.
 
-Set `useChinaCluster` to `true` in `AppConfig.swift` only for an Adapty account created on the China data center. A user in mainland China with an account on the US or EU data center keeps it `false`. The CLI works only with the US and EU data centers, so such a user builds the flow in the dashboard by hand, with the contract above.
+Set `useChinaCluster` to `true` in `AppConfig.swift` when the app will run in mainland China, for example at a workshop in China. It sends the SDK requests to Adapty's servers for mainland China. The Adapty account and the dashboard are the same, and the CLI works the same either way.
+
+The demo is set up for Adapty's default (US) servers. For an Adapty account in the EU region, follow https://adapty.io/docs/eu-cluster: sign in to the CLI with `ADAPTY_REGION=eu adapty auth login`, and in `AdaptyRecipes-SwiftUI/Flow/AdaptyClient.swift` replace the line `.with(serverCluster: settings.useChinaCluster ? .cn : .default)` with:
+
+```swift
+.with(serverCluster: .eu)
+```
+
+Ask the user before you change this file. With this line, `useChinaCluster` has no effect. For a workshop in mainland China, a US-region account is the tested path.
 
 ## Check the result
 

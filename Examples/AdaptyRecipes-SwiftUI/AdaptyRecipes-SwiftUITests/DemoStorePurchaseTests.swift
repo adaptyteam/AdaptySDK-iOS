@@ -113,6 +113,6 @@ struct DemoStorePurchaseTests {
         await store.restorePurchases()
 
         #expect(!store.isPremium)
-        #expect(store.message != nil)
+        #expect(store.message?.title.en == "Nothing to restore")
     }
 }

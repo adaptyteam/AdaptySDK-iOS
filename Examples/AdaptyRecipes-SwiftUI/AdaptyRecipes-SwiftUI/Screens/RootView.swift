@@ -58,7 +58,7 @@ struct SplashView: View {
         ZStack {
             DemoContent.accentColor.ignoresSafeArea()
             VStack(spacing: 16) {
-                Text(DemoContent.appEmoji).font(.system(size: 96))
+                Text(DemoContent.appEmoji).font(.system(size: 96)).accessibilityHidden(true)
                 Text(DemoContent.appName).font(.largeTitle.bold())
                 ProgressView().tint(.white).padding(.top, 8)
             }
@@ -79,10 +79,7 @@ struct IntroErrorView: View {
             zh: "版位类型为 Flow，且 ID 与 AppConfig.swift 中完全一致。"
         ),
         .init(en: "The key is from the same Adapty app.", zh: "公钥来自同一个 Adapty 应用。"),
-        .init(
-            en: "If your Adapty account was created on the China data center, set useChinaCluster = true.",
-            zh: "如果你的 Adapty 账户在中国数据中心，请设置 useChinaCluster = true。"
-        ),
+        .init(en: "In mainland China, set useChinaCluster = true.", zh: "如在中国大陆运行，请设置 useChinaCluster = true。"),
     ]
 
     var body: some View {

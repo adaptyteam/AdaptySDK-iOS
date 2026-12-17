@@ -56,6 +56,8 @@ final class DemoStore: ObservableObject {
     private let client: AdaptyClient
     private let memory: IntroMemory
     private let links: LinkOpener
+    /// The launch work of `startOnce()`.
+    private var launch: Task<Void, Never>?
     /// Shared by everything that needs the SDK, so it activates once.
     private var activation: Task<String?, Never>?
     private var isActivated = false
@@ -115,6 +117,16 @@ final class DemoStore: ObservableObject {
     private var isBusy: Bool { isFlowPresented || activeFlow != nil || loadingPlacementId != nil || isRestoring }
 
     // MARK: - Start
+
+    /// Starts the store once, in a task the store owns: a view's `.task` is cancelled by a full screen cover
+    /// and runs again after it closes.
+    @discardableResult
+    func startOnce() -> Task<Void, Never> {
+        if let launch { return launch }
+        let task = Task { [weak self] () -> Void in await self?.start() }
+        launch = task
+        return task
+    }
 
     func start() async {
         guard connection == .ready else { return }
@@ -253,18 +265,9 @@ final class DemoStore: ObservableObject {
 
     // MARK: - Offer
 
+    /// The banner and the locked cards that call it exist only while the offer can open.
     func openOffer() async {
-        guard connection == .ready else {
-            message = Message(
-                title: .init(en: "Adapty is not connected", zh: "尚未连接 Adapty"),
-                text: LocalizedText(
-                    en: "Add your public SDK key to AppConfig.swift to show an offer here.",
-                    zh: "在 AppConfig.swift 中填写你的 SDK 公钥，即可在此展示优惠。"
-                ).value
-            )
-            return
-        }
-        guard settings.hasOffer, !isBusy else { return }
+        guard connection == .ready, settings.hasOffer, !isBusy else { return }
         loadingPlacementId = settings.offerPlacementId
         defer { loadingPlacementId = nil }
 

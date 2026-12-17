@@ -160,6 +160,8 @@ private struct OfferBanner: View {
             .background(RoundedRectangle(cornerRadius: 20).fill(DemoContent.offerColor))
         }
         .buttonStyle(.plain)
+        // Off while a flow loads, is open or is closing, or a restore runs: a tap would do nothing. The spinner still shows.
+        .disabled(!store.canStartFlow)
     }
 }
 
@@ -235,6 +237,7 @@ private struct ItemLink<Content: View>: View {
         Group {
             if store.isLocked(item) {
                 Button { Task { await store.openOffer() } } label: { content() }
+                    .disabled(!store.canStartFlow)
             } else {
                 NavigationLink(value: item.id) { content() }
             }

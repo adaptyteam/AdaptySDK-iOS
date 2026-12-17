@@ -70,7 +70,7 @@ private extension ExchangeEntry.Kind {
         case .fromFlow: .init(en: "Flow to app", zh: "流程 → 应用")
         case .toFlow: .init(en: "App to flow", zh: "应用 → 流程")
         case .note: .init(en: "Info", zh: "信息")
-        case .problem: .init(en: "Problem", zh: "问题")
+        case .problem: .init(en: "Problem", zh: "错误")
         }
     }
 }

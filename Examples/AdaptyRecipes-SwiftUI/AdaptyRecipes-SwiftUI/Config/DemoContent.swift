@@ -212,7 +212,7 @@ enum DemoContent {
             steps: [
                 .init(en: "Cut the kernels off the cobs.", zh: "切下玉米粒。"),
                 .init(en: "Simmer with milk and butter.", zh: "加牛奶和黄油小火煮。"),
-                .init(en: "Blend half and mix back.", zh: "一半打成糊后倒回。"),
+                .init(en: "Blend half and stir it back in.", zh: "取一半打成糊，再倒回锅中。"),
             ]
         ),
         DemoItem(
@@ -271,7 +271,7 @@ enum DemoContent {
             details: [.init(en: "4 eggs", zh: "鸡蛋 4 个"), .init(en: "120 g flour", zh: "面粉 120 克"), .init(en: "Strawberries and cream", zh: "草莓和奶油")],
             steps: [
                 .init(en: "Whip the eggs with sugar.", zh: "鸡蛋加糖打发。"),
-                .init(en: "Fold in the flour and bake.", zh: "拌入面粉后烘烤。"),
+                .init(en: "Fold in the flour and bake.", zh: "翻拌入面粉后烘烤。"),
                 .init(en: "Fill with cream and strawberries.", zh: "夹入奶油和草莓。"),
             ]
         ),

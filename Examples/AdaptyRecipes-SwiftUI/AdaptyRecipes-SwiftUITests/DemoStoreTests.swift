@@ -37,9 +37,12 @@ struct DemoStoreTests {
 
         await store.start()
         await store.loadIntro()
+        await store.openOffer()
 
         #expect(store.connection == .notConfigured)
         #expect(client.activatedKeys.isEmpty)
+        #expect(client.loadedPlacements.isEmpty)
+        #expect(store.message == nil)
     }
 
     @Test func invalidKeyNeverShowsTheIntro() async {
@@ -53,6 +56,20 @@ struct DemoStoreTests {
     }
 
     // MARK: - Activation
+
+    /// The app starts the store once. A second call, such as when the root view appears again after a flow, starts nothing new.
+    @Test func startOnceStartsOnlyOnce() async {
+        let store = makeStore()
+
+        let first = store.startOnce()
+        let second = store.startOnce()
+        await first.value
+        await second.value
+
+        #expect(first == second)
+        #expect(client.activatedKeys.count == 1)
+        #expect(client.loadedPlacements == ["intro"])
+    }
 
     /// The busy guard: the second and third calls return before they reach the SDK.
     @Test func startRetakeAndOfferTogetherOpenOneFlow() async {
@@ -269,15 +286,6 @@ struct DemoStoreTests {
         #expect(client.loadedPlacements == ["home_offer"])
         #expect(store.activeFlow?.isIntro == false)
         #expect(!memory.isIntroFinished)
-    }
-
-    @Test func offerWithoutAKeyExplainsWhatIsMissing() async {
-        let store = makeStore(settings: .test(key: ""))
-
-        await store.openOffer()
-
-        #expect(store.message?.title.en == "Adapty is not connected")
-        #expect(client.loadedPlacements.isEmpty)
     }
 
     @Test func failedOfferShowsAnAlert() async {
@@ -511,14 +519,15 @@ struct DemoStoreTests {
     }
 
     /// If SwiftUI never reports the closed flow gone, the buttons come back after a grace period.
-    @Test func closedFlowStopsBlockingAfterTheGracePeriod() async throws {
+    @Test func closedFlowStopsBlockingAfterTheGracePeriod() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         let store = makeStore(memory: memory, flowGoneGracePeriod: .milliseconds(10))
         await store.loadIntro()
         store.closeFlow()
+        #expect(!store.canStartFlow)
 
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await eventually { store.canStartFlow })
         await store.openOffer()
 
         #expect(client.loadedPlacements == ["intro", "home_offer"])
@@ -534,7 +543,8 @@ struct DemoStoreTests {
         store.flowDidDisappear()
         await store.openOffer()
 
-        try await Task.sleep(for: .milliseconds(200))
+        // Nothing to poll for: the test waits 50 times the grace period, so a timer that wrongly fired would have run.
+        try await Task.sleep(for: .milliseconds(500))
 
         #expect(store.isFlowPresented)
         #expect(store.activeFlow?.isIntro == false)

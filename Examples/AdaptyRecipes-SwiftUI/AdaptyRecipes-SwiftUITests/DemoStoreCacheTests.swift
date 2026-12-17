@@ -173,7 +173,7 @@ struct DemoStoreCacheTests {
 
         await store.loadIntro()
 
-        // The retake activates the SDK here, so the offer preload follows the quiz.
+        // Not `last`: the offer preload comes after the quiz. The quiz must come from the server, never from the cache.
         #expect(client.events.contains("load intro from server"))
         #expect(!client.events.contains("load intro from cache"))
     }

@@ -142,6 +142,17 @@ func settle() async {
     for _ in 0 ..< 20 { await Task.yield() }
 }
 
+/// Checks the condition until it holds or the timeout passes. For work that runs on a timer.
+@MainActor
+func eventually(timeout: Duration = .seconds(5), _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+        guard ContinuousClock.now < deadline else { return false }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return true
+}
+
 /// Values taken from DemoContent, so the tests hold for any content that follows the rules in AGENTS.md.
 enum TestContent {
     static var goal: String { DemoContent.goals[0].id }

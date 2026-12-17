@@ -12,7 +12,7 @@ struct ItemDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(item.emoji).font(.system(size: 96))
+                    Text(item.emoji).font(.system(size: 96)).accessibilityHidden(true)
                     Text(item.title).font(.largeTitle.bold())
                     MinutesText(minutes: item.minutes)
                 }

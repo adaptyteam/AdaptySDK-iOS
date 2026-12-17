@@ -33,6 +33,8 @@ Without a key, the app shows the recipes and explains how to connect Adapty.
    [AGENTS.md](AGENTS.md) tells the agent how the flow and the app work together. The agent also puts the public SDK key of your Adapty app into `AdaptyRecipes-SwiftUI/Config/AppConfig.swift`. To do it yourself, copy the key from the Adapty Dashboard (**App settings > General**).
 2. Run the app again.
 
+The demo works with Adapty's default (US) servers out of the box. For an account in the EU region, see [EU cluster](https://adapty.io/docs/eu-cluster) and [AGENTS.md](AGENTS.md#build-and-test).
+
 Prices and purchases work without App Store Connect: run the app **from Xcode**, and it uses the test products from `DemoProducts.storekit`. Nobody is charged.
 
 To build the flow by hand, use the names from [the contract](AGENTS.md#the-contract).

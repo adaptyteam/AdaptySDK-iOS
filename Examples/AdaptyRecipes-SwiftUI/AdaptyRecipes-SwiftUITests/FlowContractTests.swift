@@ -48,6 +48,19 @@ struct FlowContractTests {
 
     @Test func pickerOptionsIncludeTheInitialValue() {
         #expect(FlowContract.MinutesPicker.options.contains(FlowContract.MinutesPicker.initial))
+    }
+
+    @Test func pickerOptionsGoFromShortestToLongest() {
         #expect(FlowContract.MinutesPicker.options == FlowContract.MinutesPicker.options.sorted())
+    }
+
+    /// The flow finds the picker by this type, and AGENTS.md tells the agent to use it.
+    @Test func pickerElementTypeIsMinutesPicker() {
+        #expect(FlowContract.MinutesPicker.elementType == "minutes_picker")
+    }
+
+    /// The picker reads and sets the flow variable `minutes` (AGENTS.md).
+    @Test func pickerVariableIsMinutes() {
+        #expect(FlowContract.MinutesPicker.value == "minutes")
     }
 }
