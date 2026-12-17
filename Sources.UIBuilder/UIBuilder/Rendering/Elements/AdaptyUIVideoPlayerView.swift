@@ -44,12 +44,18 @@ extension View {
     }
 }
 
-/// The frame of a video that fills: the proposal itself where both lengths are
-/// proposed, so the video crops instead of growing past its slot. On an axis
+/// The frame of a video or an image that fills: the proposal itself where both
+/// lengths are proposed, so the content crops instead of growing past its slot. On an axis
 /// without a proposal the video keeps the length its aspect ratio gives it, which
 /// is what a hugging parent sizes itself by.
+///
+/// The content that covers the bounds sits at `anchor` of them: a video in the
+/// centre, as `AVPlayerLayer` places it, an image centred horizontally and from
+/// the top.
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUIAspectFillLayout: Layout {
+    var anchor: UnitPoint = .center
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         if let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite {
             return CGSize(width: width, height: height)
@@ -59,8 +65,11 @@ struct AdaptyUIAspectFillLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         subviews.first?.place(
-            at: CGPoint(x: bounds.midX, y: bounds.midY),
-            anchor: .center,
+            at: CGPoint(
+                x: bounds.minX + anchor.x * bounds.width,
+                y: bounds.minY + anchor.y * bounds.height
+            ),
+            anchor: anchor,
             proposal: ProposedViewSize(bounds.size)
         )
     }

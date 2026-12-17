@@ -13,7 +13,7 @@ import SwiftUI
 /// up, with nothing between them but elements that pass its proposal on.
 ///
 /// A stack offers its items equal shares of its length and takes what an item
-/// answers for what the item used. A `fill_max` box answers the offer itself,
+/// answers for what the item used. A `fill` box answers the offer itself,
 /// whatever its content (see `AdaptyUIRangedFrameModifier`), so two of them with
 /// content of 30 and 50 in a stack of 80 would get 40 each and the longer content
 /// would run over the other box. Along these axes the box is never shorter than
@@ -27,7 +27,7 @@ import SwiftUI
 /// backgrounds and overlays included. Only an element that passes its proposal on
 /// declares it again for its content, and a stack adds its own axes. So the value
 /// never reaches the content of an element that places it in a length of its own,
-/// and an element left out of that list keeps `fill_max` at the proposal below it.
+/// and an element left out of that list keeps `fill` at the proposal below it.
 struct AdaptyUIStackItemAxes: OptionSet, Sendable {
     let rawValue: UInt8
 
@@ -74,12 +74,14 @@ private extension VC.Stack.Kind {
 
 private extension VC.Box {
     /// The axes on which the content is as much an item of the stack as the box:
-    /// the box has no length there, or it is `fill_max`, which along a stack is
-    /// never shorter than the content.
+    /// the box has no length there, or it is `fill` without bounds, which along a
+    /// stack is never shorter than the content. A `hug` box measures its content
+    /// itself, bounds or not.
     var axesPassedOn: AdaptyUIStackItemAxes {
         func passesOn(_ length: Length?) -> Bool {
             switch length {
-            case nil, .fillMax: true
+            case nil,
+                 .fill(nil, nil): true
             default: false
             }
         }
@@ -96,17 +98,21 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
     private let element: VC.Element
     /// See `AdaptyUIStackItemAxes`.
     private let stackItemAxes: AdaptyUIStackItemAxes
+    /// See `AdaptyUIStackView`.
+    private let stretchAxes: Axis.Set
     private let screenHolderBuilder: () -> ScreenHolderContent
     private var playAnimations: Binding<[VC.Animation]>
 
     init(
         _ element: VC.Element,
         stackItemAxes: AdaptyUIStackItemAxes = [],
+        stretchAxes: Axis.Set = [],
         playAnimations: Binding<[VC.Animation]>,
         screenHolderBuilder: @escaping () -> ScreenHolderContent
     ) {
         self.element = element
         self.stackItemAxes = stackItemAxes
+        self.stretchAxes = stretchAxes
         self.playAnimations = playAnimations
         self.screenHolderBuilder = screenHolderBuilder
     }
@@ -120,7 +126,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                     play: playAnimations
                 )
                 .environment(\.adaptyStackItemAxes, stackItemAxes.intersection(box.axesPassedOn))
-                .rangedFrame(box: box, stackItemAxes: stackItemAxes)
+                .rangedFrame(box: box, stackItemAxes: stackItemAxes, stretchAxes: stretchAxes)
                 .alignmentBarrier()
         case let .deck(deck, _):
             AdaptyUIDeckView(
@@ -278,15 +284,19 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUIElementView<ScreenHolderContent: View>: View {
     private let elementIndex: VC.ElementIndex
+    /// See `AdaptyUIStackView`.
+    private let stretchAxes: Axis.Set
     private let drawDecoratorBackground: Bool
     private let screenHolderBuilder: () -> ScreenHolderContent
 
     init(
         _ elementIndex: VC.ElementIndex,
+        stretchAxes: Axis.Set = [],
         @ViewBuilder screenHolderBuilder: @escaping () -> ScreenHolderContent,
         drawDecoratorBackground: Bool = true
     ) {
         self.elementIndex = elementIndex
+        self.stretchAxes = stretchAxes
         self.screenHolderBuilder = screenHolderBuilder
         self.drawDecoratorBackground = drawDecoratorBackground
     }
@@ -306,6 +316,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
             AdaptyUIElementWithoutPropertiesView(
                 element,
                 stackItemAxes: stackItemAxes,
+                stretchAxes: stretchAxes,
                 playAnimations: $playAnimations,
                 screenHolderBuilder: screenHolderBuilder
             )

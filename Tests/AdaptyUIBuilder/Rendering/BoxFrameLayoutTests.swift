@@ -12,9 +12,9 @@ import UIKit
 import AppKit
 #endif
 
-/// Renders `AdaptyUIBoxFrameLayout` next to the native flexible frame it replaces
-/// and checks that both put the box and its child in the same place. Only the
-/// proposal the child is placed with differs, on purpose.
+/// Checks `AdaptyUIBoxFrameLayout`: the length a box takes for `fill` and `hug`
+/// within `min` and `max`, the proposal its child is placed with, and content
+/// longer than the box, which sticks out of it.
 @Suite(
     "AdaptyUIBuilder Tests",
     .component("AdaptyUIBuilder"),
@@ -27,7 +27,7 @@ import AppKit
 )
 @MainActor
 struct BoxFrameLayoutTests {
-    typealias Bounds = (min: CGFloat?, max: CGFloat?)
+    typealias Sizing = AdaptyUIBoxFrameLayout.Sizing
 
     /// Where the box and its child ended up.
     final class Frames {
@@ -75,79 +75,6 @@ struct BoxFrameLayoutTests {
         }
     }
 
-    enum Child: CaseIterable {
-        case fixed, greedy, flexible, text, image
-
-        @ViewBuilder
-        var view: some View {
-            switch self {
-            case .fixed: Color.red.frame(width: 44, height: 20)
-            case .greedy: Color.red
-            case .flexible: Color.red.frame(minWidth: 30, maxWidth: 120, minHeight: 10, maxHeight: 60)
-            case .text: Text("Lorem ipsum dolor sit amet, consectetur adipiscing elit")
-            case .image: Image(systemName: "star.fill").resizable().aspectRatio(contentMode: .fit)
-            }
-        }
-    }
-
-    @available(iOS 16.0, *)
-    struct Case: CustomStringConvertible {
-        let width: Bounds
-        let height: Bounds
-        let proposal: ProposedViewSize
-        let child: Child
-        let alignment: (horizontal: HorizontalAlignment, vertical: VerticalAlignment, anchor: UnitPoint)
-        let layoutDirection: LayoutDirection
-
-        var description: String {
-            func f(_ v: CGFloat?) -> String { v.map { "\($0)" } ?? "nil" }
-            return "w \(f(width.min))...\(f(width.max)), h \(f(height.min))...\(f(height.max)), "
-                + "proposal \(f(proposal.width)) x \(f(proposal.height)), \(child), "
-                + "anchor \(alignment.anchor.x),\(alignment.anchor.y), \(layoutDirection)"
-        }
-    }
-
-    static let bounds: [Bounds] = [
-        (nil, nil), (40, nil), (nil, 150), (40, 150), (nil, .infinity), (0, .infinity), (400, nil), (0, nil),
-    ]
-    static let lengths: [CGFloat?] = [nil, 0, 300, .infinity]
-    static let alignments: [(HorizontalAlignment, VerticalAlignment, UnitPoint)] = [
-        (.leading, .top, .topLeading), (.center, .top, .top), (.trailing, .top, .topTrailing),
-        (.leading, .center, .leading), (.center, .center, .center), (.trailing, .center, .trailing),
-        (.leading, .bottom, .bottomLeading), (.center, .bottom, .bottom), (.trailing, .bottom, .bottomTrailing),
-    ]
-
-    /// SplitMix64, so the cases are random but the same on every run.
-    struct Generator: RandomNumberGenerator {
-        var state: UInt64
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-            return z ^ (z >> 31)
-        }
-    }
-
-    @available(iOS 16.0, *)
-    static func cases(count: Int) -> [Case] {
-        var generator = Generator(state: 42)
-        return (0 ..< count).map { _ in
-            let alignment = alignments.randomElement(using: &generator)!
-            return Case(
-                width: bounds.randomElement(using: &generator)!,
-                height: bounds.randomElement(using: &generator)!,
-                proposal: ProposedViewSize(
-                    width: lengths.randomElement(using: &generator)!,
-                    height: lengths.randomElement(using: &generator)!
-                ),
-                child: Child.allCases.randomElement(using: &generator)!,
-                alignment: (alignment.0, alignment.1, alignment.2),
-                layoutDirection: Bool.random(using: &generator) ? .leftToRight : .rightToLeft
-            )
-        }
-    }
-
     @available(iOS 16.0, *)
     static func render(_ view: some View) {
         // Without the safe area the root sits at the origin of the window on every
@@ -166,96 +93,56 @@ struct BoxFrameLayoutTests {
         #endif
     }
 
+    /// The width of a box around a child of 100 x 20, proposed `proposed` across.
     @available(iOS 16.0, *)
-    static func frames(_ testCase: Case, custom: Bool) -> Frames {
+    @Test(
+        "Box frame takes max(min, min(max, length)) of its sizing",
+        arguments: [
+            // fill takes the proposal, the child without one
+            (Sizing(mode: .fill), CGFloat?(300), CGFloat(300)),
+            (Sizing(mode: .fill), nil, 100),
+            (Sizing(mode: .fill, max: 150), 300, 150),
+            (Sizing(mode: .fill, min: 400), 300, 400),
+            (Sizing(mode: .fill, min: 200, max: 150), 300, 200),
+            (Sizing(mode: .fill), 60, 60),
+            // hug takes the child, no more than the proposal
+            (Sizing(mode: .hug), 300, 100),
+            (Sizing(mode: .hug, max: 80), 300, 80),
+            (Sizing(mode: .hug, min: 150), 300, 150),
+            (Sizing(mode: .hug, min: 200, max: 150), 300, 200),
+            (Sizing(mode: .hug, max: 150), nil, 100),
+            (Sizing(mode: .hug), 60, 60),
+        ] as [(Sizing, CGFloat?, CGFloat)]
+    )
+    func length(sizing: Sizing, proposed: CGFloat?, expected: CGFloat) throws {
         let frames = Frames()
-        let child = ChildProbe(frames: frames) { testCase.child.view }
-        let box: AnyView =
-            if custom {
-                AnyView(AdaptyUIBoxFrameLayout(
-                    minWidth: testCase.width.min,
-                    maxWidth: testCase.width.max,
-                    minHeight: testCase.height.min,
-                    maxHeight: testCase.height.max,
-                    alignment: testCase.alignment.anchor
-                ) { child })
-            } else {
-                AnyView(child.frame(
-                    minWidth: testCase.width.min,
-                    maxWidth: testCase.width.max,
-                    minHeight: testCase.height.min,
-                    maxHeight: testCase.height.max,
-                    alignment: Alignment(horizontal: testCase.alignment.horizontal, vertical: testCase.alignment.vertical)
-                ))
-            }
-        render(
-            Root(proposal: testCase.proposal, frames: frames) { box }
-                .environment(\.layoutDirection, testCase.layoutDirection)
-        )
-        return frames
-    }
-
-    static func same(_ lhs: CGRect?, _ rhs: CGRect?) -> Bool {
-        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
-        func same(_ a: CGFloat, _ b: CGFloat) -> Bool { a == b || abs(a - b) < 0.0001 || (a.isNaN && b.isNaN) }
-        return same(lhs.minX, rhs.minX) && same(lhs.minY, rhs.minY)
-            && same(lhs.width, rhs.width) && same(lhs.height, rhs.height)
-    }
-
-    /// Random boxes against the native frame: proposals `nil`, zero, a number and
-    /// infinity on each axis, every kind of bound, children that keep their size,
-    /// take any offer, have bounds of their own, wrap or keep an aspect ratio,
-    /// all nine alignments in both directions.
-    @available(iOS 16.0, *)
-    @Test("Box frame places like the native frame")
-    func placesLikeTheNativeFrame() {
-        var mismatches: [String] = []
-        var degenerate = 0
-        for testCase in Self.cases(count: 3000) {
-            let native = Self.frames(testCase, custom: false)
-            let custom = Self.frames(testCase, custom: true)
-            // An infinite box: the native frame has no place for the child either,
-            // it lands at infinity or NaN. Only the box itself is compared.
-            if let child = native.child, !(child.minX.isFinite && child.minY.isFinite) {
-                degenerate += 1
-                if !Self.same(native.box, custom.box) {
-                    mismatches.append("\(testCase): native box \(String(describing: native.box)), custom box \(String(describing: custom.box))")
+        Self.render(
+            Root(proposal: ProposedViewSize(width: proposed, height: 20), frames: frames) {
+                AdaptyUIBoxFrameLayout(width: sizing, height: nil, alignment: .topLeading) {
+                    ChildProbe(frames: frames) { Color.red.frame(width: 100, height: 20) }
                 }
-                continue
             }
-            if !Self.same(native.box, custom.box) || !Self.same(native.child, custom.child) {
-                mismatches.append("\(testCase): native box \(String(describing: native.box)) child \(String(describing: native.child)), "
-                    + "custom box \(String(describing: custom.box)) child \(String(describing: custom.child))")
-            }
-        }
-        print("Box frame: \(degenerate) of \(Self.cases(count: 3000).count) cases place the child at infinity")
-        #expect(mismatches.isEmpty, "\(mismatches.count) mismatches:\n\(mismatches.joined(separator: "\n"))")
+        )
+        #expect(try #require(frames.box).width == expected)
     }
 
     /// A child that answers less than the proposal is placed with the proposal it
-    /// was measured with, not with its own answer: on an axis without bounds
-    /// (`min: 0` on the other one), and across a `fill_max` box, where the native
-    /// frame takes the proposal on one axis and hands the child's answer back on
-    /// the other.
+    /// was measured with, not with its own answer, on the axis without a sizing:
+    /// the native frame takes the proposal on the `fill` axis and hands the
+    /// child's answer back on the other.
     @available(iOS 16.0, *)
     @Test(
         "Box frame places the child with the proposal it measured with",
         arguments: [
-            (CGFloat?(nil), CGFloat?(nil), CGFloat?(0), CGFloat?(nil)),
-            (nil, .infinity, nil, nil),
+            (Sizing?(nil), Sizing?(Sizing(mode: .fill))),
+            (Sizing(mode: .fill), nil),
         ]
     )
-    func placesWithTheMeasuredProposal(minWidth: CGFloat?, maxWidth: CGFloat?, minHeight: CGFloat?, maxHeight: CGFloat?) throws {
+    func placesWithTheMeasuredProposal(width: Sizing?, height: Sizing?) throws {
         let log = LayoutProposalTests.Log()
         Self.render(
             Root(proposal: ProposedViewSize(width: 342, height: 138), frames: Frames()) {
-                AdaptyUIBoxFrameLayout(
-                    minWidth: minWidth,
-                    maxWidth: maxWidth,
-                    minHeight: minHeight,
-                    maxHeight: maxHeight,
-                    alignment: .center
-                ) {
+                AdaptyUIBoxFrameLayout(width: width, height: height, alignment: .center) {
                     LayoutProposalTests.Recorder(log: log) { Color.clear }
                 }
             }
@@ -267,12 +154,12 @@ struct BoxFrameLayoutTests {
     }
 
     #if canImport(UIKit)
-    /// A `fill_max` box is as long as its parent proposes, even when the content is
+    /// A `fill` box is as long as its parent proposes, even when the content is
     /// longer, and the overflow follows the box's alignment: top keeps the top of
     /// the content at the top of the box, bottom its bottom, center splits it.
     @available(iOS 16.0, *)
     @Test(
-        "fill_max box keeps the proposal and aligns overflowing content",
+        "fill box keeps the proposal and aligns overflowing content",
         arguments: [
             (VC.VerticalAlignment.top, CGFloat(0)),
             (.center, -10),
@@ -282,8 +169,8 @@ struct BoxFrameLayoutTests {
     func fillMaxAlignsOverflow(alignment: VC.VerticalAlignment, childY: CGFloat) throws {
         let frames = Frames()
         let box = VC.Box(
-            width: .fillMax,
-            height: .fillMax,
+            width: .fill(min: nil, max: nil),
+            height: .fill(min: nil, max: nil),
             horizontalAlignment: .left,
             verticalAlignment: alignment,
             content: nil
@@ -301,12 +188,12 @@ struct BoxFrameLayoutTests {
         #expect(child.minY == childY)
         #expect(child.height == 200)
     }
-    /// The same across: a `fill_max` box is as wide as its parent proposes, and a
+    /// The same across: a `fill` box is as wide as its parent proposes, and a
     /// wider content follows `h_align`. Left-to-right only: under right-to-left the
     /// probe records frames in mirrored coordinates, not where they are drawn.
     @available(iOS 16.0, *)
     @Test(
-        "fill_max box keeps the proposal and aligns overflowing content across",
+        "fill box keeps the proposal and aligns overflowing content across",
         arguments: [
             (VC.HorizontalAlignment.leading, LayoutDirection.leftToRight, CGFloat(0)),
             (.center, .leftToRight, -150),
@@ -322,8 +209,8 @@ struct BoxFrameLayoutTests {
     ) throws {
         let frames = Frames()
         let box = VC.Box(
-            width: .fillMax,
-            height: .fillMax,
+            width: .fill(min: nil, max: nil),
+            height: .fill(min: nil, max: nil),
             horizontalAlignment: alignment,
             verticalAlignment: .top,
             content: nil
@@ -342,5 +229,346 @@ struct BoxFrameLayoutTests {
         #expect(child.minX == childX)
         #expect(child.width == 600)
     }
+
+    /// A `hug` box is no longer than its parent proposes: content longer than
+    /// that sticks out of it along `h_align`, unclipped and the same size.
+    @available(iOS 16.0, *)
+    @Test(
+        "hug box stays within the proposal and aligns overflowing content",
+        arguments: [
+            (VC.HorizontalAlignment.leading, CGFloat(0)),
+            (.center, -150),
+            (.trailing, -300),
+        ]
+    )
+    func hugAlignsOverflow(alignment: VC.HorizontalAlignment, childX: CGFloat) throws {
+        let frames = Frames()
+        let box = VC.Box(
+            width: .hug(min: nil, max: .point(500)),
+            height: nil,
+            horizontalAlignment: alignment,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 180), frames: frames) {
+                ChildProbe(frames: frames) { Color.clear.frame(width: 600, height: 180) }
+                    .rangedFrame(box: box)
+            }
+        )
+
+        let boxFrame = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(boxFrame.width == 300)
+        #expect(child.minX == childX)
+        #expect(child.width == 600)
+    }
+
+    /// A `hug` box takes its content's own size: content that takes whatever it
+    /// is offered, like the empty box behind a row, does not stretch it to the
+    /// parent, alone or as a stack item.
+    @available(iOS 16.0, *)
+    @Test(
+        "hug box takes the content's own size, not what greedy content is offered",
+        arguments: [AdaptyUIStackItemAxes(), .vertical],
+        [VC.Unit?.none, .point(0)]
+    )
+    func hugIgnoresGreedyContent(stackItemAxes: AdaptyUIStackItemAxes, min: VC.Unit?) throws {
+        let frames = Frames()
+        let box = VC.Box(
+            width: nil,
+            height: .hug(min: min, max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 600), frames: frames) {
+                ChildProbe(frames: frames) {
+                    ZStack {
+                        Color.clear
+                        Color.clear.frame(width: 120, height: 40)
+                    }
+                }
+                .rangedFrame(box: box, stackItemAxes: stackItemAxes)
+            }
+        )
+
+        let boxFrame = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(boxFrame.height == 40)
+        #expect(child.height == 40)
+    }
+
+    /// A box that hugs its width inside a row takes no more than it is offered and
+    /// is as tall as its content at that width: the text wraps instead of pushing
+    /// its siblings out.
+    @available(iOS 16.0, *)
+    @Test("hug width box in a row wraps its text at the offered width")
+    func hugWidthWrapsInARow() throws {
+        let frames = Frames()
+        let box = VC.Box(
+            width: .hug(min: .point(0), max: nil),
+            height: nil,
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 80, height: 400), frames: frames) {
+                ChildProbe(frames: frames) {
+                    Text("Remind me 2 days before renewal").font(.system(size: 17))
+                }
+                .rangedFrame(box: box, stackItemAxes: .horizontal)
+            }
+        )
+
+        let boxFrame = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(boxFrame.width <= 80)
+        #expect(boxFrame.height == child.height)
+        #expect(boxFrame.height > 30)
+    }
+
+    /// A `hug` box shorter than its content places the content at its own height,
+    /// the way a text keeps its lines instead of being cut to the box.
+    @available(iOS 16.0, *)
+    @Test(
+        "hug box does not squeeze taller content and aligns it vertically",
+        arguments: [
+            (VC.VerticalAlignment.top, CGFloat(0)),
+            (.center, -12),
+            (.bottom, -24),
+        ]
+    )
+    func hugKeepsContentHeight(alignment: VC.VerticalAlignment, childY: CGFloat) throws {
+        let frames = Frames()
+        let box = VC.Box(
+            width: nil,
+            height: .hug(min: .point(0), max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: alignment,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 100, height: 12), frames: frames) {
+                ChildProbe(frames: frames) { SqueezableLines(lines: 36) { Color.clear } }
+                    .rangedFrame(box: box)
+            }
+        )
+
+        let boxFrame = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(boxFrame.height == 12)
+        #expect(child.height == 36)
+        #expect(child.minY == childY)
+    }
+
+    /// A stack of flexible rows shares a proposed height among them evenly, not
+    /// by what each needs: a `hug` box places its content with no height, so a
+    /// long text keeps the lines it was measured with.
+    @available(iOS 16.0, *)
+    @Test("hug box places flexible rows at their own heights")
+    func hugPlacesRowsAtTheirOwnHeights() throws {
+        let frames = Frames()
+        let box = VC.Box(
+            width: nil,
+            height: .hug(min: .point(0), max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        let long = "Article nor prepare chicken you him now. Shy merits say advice ten before lovers innate add."
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 200, height: 600), frames: frames) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) { Color.clear.frame(width: 1); Text("Article.") }
+                    HStack(spacing: 0) {
+                        Color.clear.frame(width: 1)
+                        ChildProbe(frames: frames) { Text(long).font(.system(size: 17)) }
+                    }
+                }
+                .rangedFrame(box: box)
+            }
+        )
+
+        let child = try #require(frames.child)
+        #expect(child.height > 80)
+    }
+
+    /// A `fill` box in a row that a `hug` box sizes takes the height the text beside
+    /// it sets, whatever its own content would take, as `AdaptyUIStackView` lays
+    /// out such a row.
+    @available(iOS 16.0, *)
+    @Test("fill box in a hugged row takes the row's height, not its content's")
+    func fillStretchesToHuggedRow() throws {
+        let frames = Frames()
+        let hug = VC.Box(
+            width: nil,
+            height: .hug(min: .point(0), max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        let fill = VC.Box(
+            width: .fill(min: nil, max: nil),
+            height: .fill(min: nil, max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 600), frames: frames) {
+                AdaptyUICrossAxisLayout(axes: .vertical) {
+                    HStack(alignment: .top, spacing: 0) {
+                        Text("Item 2\nDescription").font(.system(size: 17))
+                        ChildProbe(frames: frames) {
+                            Color.clear.frame(idealWidth: 100, idealHeight: 300)
+                        }
+                        .rangedFrame(box: fill, stackItemAxes: .horizontal, stretchAxes: .vertical)
+                    }
+                }
+                .rangedFrame(box: hug)
+            }
+        )
+
+        let box = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(box.height > 30)
+        #expect(box.height < 60)
+        #expect(child.height == box.height)
+    }
+
+    /// A row nested in a `v_stack` is an item of that stack along the height too,
+    /// and its `fill` box still takes the row's height, not its content's.
+    @available(iOS 16.0, *)
+    @Test("fill box in a hugged row nested in a v_stack takes the row's height")
+    func fillStretchesInNestedRow() throws {
+        let frames = Frames()
+        let hug = VC.Box(
+            width: nil,
+            height: .hug(min: .point(0), max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        let fill = VC.Box(
+            width: .fill(min: nil, max: nil),
+            height: .fill(min: nil, max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 600), frames: frames) {
+                VStack(spacing: 0) {
+                    AdaptyUICrossAxisLayout(axes: .vertical) {
+                        HStack(alignment: .top, spacing: 0) {
+                            Text("Item 2\nDescription").font(.system(size: 17))
+                            ChildProbe(frames: frames) {
+                                Color.clear.frame(idealWidth: 100, idealHeight: 300)
+                            }
+                            .rangedFrame(box: fill, stackItemAxes: [.horizontal, .vertical], stretchAxes: .vertical)
+                        }
+                    }
+                }
+                .rangedFrame(box: hug)
+            }
+        )
+
+        let box = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(box.height < 60)
+        #expect(child.height == box.height)
+    }
+
+    /// In a hugged row of `fill` boxes alone, each takes the height of the tallest.
+    @available(iOS 16.0, *)
+    @Test("fill boxes alone in a hugged row take the tallest one's height")
+    func fillBoxesAloneTakeTallest() throws {
+        let frames = Frames()
+        let hug = VC.Box(
+            width: nil,
+            height: .hug(min: .point(0), max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        let fill = VC.Box(
+            width: .fill(min: nil, max: nil),
+            height: .fill(min: nil, max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 600), frames: frames) {
+                AdaptyUICrossAxisLayout(axes: .vertical) {
+                    HStack(alignment: .top, spacing: 0) {
+                        ChildProbe(frames: frames) {
+                            Color.clear.frame(idealWidth: 100, idealHeight: 100)
+                        }
+                        .rangedFrame(box: fill, stackItemAxes: .horizontal)
+                        Color.clear.frame(idealWidth: 100, idealHeight: 200)
+                            .rangedFrame(box: fill, stackItemAxes: .horizontal)
+                    }
+                }
+                .rangedFrame(box: hug)
+            }
+        )
+
+        let box = try #require(frames.box)
+        let child = try #require(frames.child)
+        #expect(box.height == 200)
+        #expect(child.height == 200)
+    }
+
+    /// Without `stretchAxes` the same `fill` box keeps its content's height.
+    @available(iOS 16.0, *)
+    @Test("fill box outside the stretch rule keeps its content's height")
+    func fillKeepsContentHeightWithoutStretch() throws {
+        let frames = Frames()
+        let hug = VC.Box(
+            width: nil,
+            height: .hug(min: .point(0), max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        let fill = VC.Box(
+            width: .fill(min: nil, max: nil),
+            height: .fill(min: nil, max: nil),
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 600), frames: frames) {
+                HStack(alignment: .top, spacing: 0) {
+                    Text("Item 2\nDescription").font(.system(size: 17))
+                    ChildProbe(frames: frames) {
+                        Color.clear.frame(idealWidth: 100, idealHeight: 300)
+                    }
+                    .rangedFrame(box: fill, stackItemAxes: .horizontal)
+                }
+                .rangedFrame(box: hug)
+            }
+        )
+
+        let child = try #require(frames.child)
+        #expect(child.height == 300)
+    }
     #endif
+}
+
+/// Answers the proposed height up to `lines`, as a text cut by a short proposal.
+@available(iOS 16.0, *)
+private struct SqueezableLines: Layout {
+    let lines: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 100, height: min(proposal.height ?? lines, lines))
+    }
+
+    func placeSubviews(in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout ()) {}
 }

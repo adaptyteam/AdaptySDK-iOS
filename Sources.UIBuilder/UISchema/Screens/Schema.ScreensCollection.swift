@@ -156,8 +156,8 @@ private extension Decoder {
             content: .init(
                 properties: nil,
                 node: .compositeElement(Schema.Box(
-                    width: .fillMax,
-                    height: .fillMax,
+                    width: .fill(min: nil, max: nil),
+                    height: .fill(min: nil, max: nil),
                     horizontalAlignment: .center,
                     verticalAlignment: .bottom,
                     content: .screenHolder

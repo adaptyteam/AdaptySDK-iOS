@@ -12,15 +12,7 @@ extension VC.Box {
         case fixed(VC.Unit)
         case fill(min: VC.Unit?, max: VC.Unit?)
         case hug(min: VC.Unit?, max: VC.Unit?)
+        /// A `sizing` this version does not know. Rendered as `hug`.
         case unknown(min: VC.Unit?, max: VC.Unit?)
-
-        @available(*, deprecated)
-        case flexible(min: VC.Unit?, max: VC.Unit?)
-
-        @available(*, deprecated)
-        case shrinkable(min: VC.Unit, max: VC.Unit?)
-
-        @available(*, deprecated)
-        case fillMax
     }
 }

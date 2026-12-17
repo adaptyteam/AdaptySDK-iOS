@@ -11,13 +11,10 @@ import SwiftUI
 
 extension Double {
     var cgFloatValue: CGFloat { CGFloat(self) }
-    fileprivate var nonZero: Double? { self == 0 ? nil : self }
 }
 
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUIRangedFrameModifier: ViewModifier {
-    typealias Constraints = (min: Double?, max: Double?, shrink: Bool)
-
     @Environment(\.adaptyScreenSize)
     private var screenSize: CGSize
     @Environment(\.adaptySafeAreaInsets)
@@ -28,147 +25,123 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
     var box: VC.Box
     /// The axes along which the box is an item of a stack.
     var stackItemAxes: AdaptyUIStackItemAxes = []
+    /// The axes on which a `fill` box takes the length its stack's other items
+    /// set, see `AdaptyUIStackView`.
+    var stretchAxes: Axis.Set = []
 
-    private func constraints(
-        for lenght: VC.Box.Length?,
-        stackItem: Bool,
+    /// The sizing of one axis, `nil` where the box takes its content's answer to
+    /// the proposal: no length (`auto`) or a fixed one (applied elsewhere). A
+    /// `hug`, with bounds or without, measures the content's own size.
+    /// A `sizing` this version does not know is rendered as `hug`.
+    private func sizing(
+        for length: VC.Box.Length?,
         screenSize: CGFloat,
         safeAreaStart: Double,
         safeAreaEnd: Double
-    ) -> Constraints {
-        switch lenght {
-        case let .flexible(min, max):
-            (
-                min: min?.points(
-                    screenSize: screenSize,
-                    safeAreaStart: safeAreaStart,
-                    safeAreaEnd: safeAreaEnd
-                ),
-                max: max?.points(
-                    screenSize: screenSize,
-                    safeAreaStart: safeAreaStart,
-                    safeAreaEnd: safeAreaEnd
-                ),
-                false
-            )
-        case let .shrinkable(min, max):
-            (
-                // `fixedSize` already gives the content its own length on this axis,
-                // so a zero `min` bounds nothing and needs no frame.
-                min: min.points(
-                    screenSize: screenSize,
-                    safeAreaStart: safeAreaStart,
-                    safeAreaEnd: safeAreaEnd
-                ).nonZero,
-                max: max?.points(
-                    screenSize: screenSize,
-                    safeAreaStart: safeAreaStart,
-                    safeAreaEnd: safeAreaEnd
-                ),
-                true
-            )
-        // `fill_max` is the parent's length, whatever the content's: a zero `min`
-        // makes the box take the proposal even when the content is longer, so the
-        // overflow follows the box's alignment instead of growing the box.
-        // Along a native stack the box grows with its content instead: the stack
-        // takes what an item answers for what the item used, and gives the rest
-        // to the others. See `AdaptyUIStackItemAxes`.
-        case .fillMax: (min: stackItem ? nil : 0, max: .infinity, false)
-        default: (min: nil, max: nil, false)
+    ) -> AdaptyUIBoxFrameLayout.Sizing? {
+        func points(_ unit: VC.Unit?) -> CGFloat? {
+            unit?.points(
+                screenSize: screenSize,
+                safeAreaStart: safeAreaStart,
+                safeAreaEnd: safeAreaEnd
+            ).cgFloatValue
+        }
+        switch length {
+        case nil, .fixed:
+            return nil
+        case let .fill(min, max):
+            return .init(mode: .fill, min: points(min), max: points(max))
+        case let .hug(min, max), let .unknown(min, max):
+            return .init(mode: .hug, min: points(min), max: points(max))
         }
     }
 
     func body(content: Content) -> some View {
-        let wConstraints = self.constraints(
+        let width = self.sizing(
             for: self.box.width,
-            stackItem: self.stackItemAxes.contains(.horizontal),
             screenSize: self.screenSize.width,
             safeAreaStart: self.safeArea.leading,
             safeAreaEnd: self.safeArea.trailing
         )
-        let hConstraints = self.constraints(
+        let height = self.sizing(
             for: self.box.height,
-            stackItem: self.stackItemAxes.contains(.vertical),
             screenSize: self.screenSize.height,
             safeAreaStart: self.safeArea.top,
             safeAreaEnd: self.safeArea.bottom
         )
 
-        self.framed(content, wConstraints, hConstraints)
-            .declaringProposal(.horizontal, unspecified: self.unspecifiedProposal(self.box.width))
-            .declaringProposal(.vertical, unspecified: self.unspecifiedProposal(self.box.height))
-            .declaringHug(.horizontal, self.hugs(wConstraints))
-            .declaringHug(.vertical, self.hugs(hConstraints))
+        self.framed(content, width, height)
+            .declaringProposal(.horizontal, unspecified: self.unspecifiedProposal(self.box.width, width))
+            .declaringProposal(.vertical, unspecified: self.unspecifiedProposal(self.box.height, height))
+            .declaringHug(.horizontal, width.map { $0.mode == .hug })
+            .declaringHug(.vertical, height.map { $0.mode == .hug })
+            .declaringSizedByHug(.horizontal, self.sizedByHug(self.box.width))
+            .declaringSizedByHug(.vertical, self.sizedByHug(self.box.height))
     }
 
-    /// A `shrink` length proposes no length to the content — that is what
-    /// `fixedSize` does — and a fixed one hands its own down. `min` and `max` clamp
-    /// the box's proposal and pass no length on where it has none, so they declare
-    /// nothing, as an unconstrained axis does. See `AdaptyUIUnspecifiedProposalAxesKey`.
-    private func unspecifiedProposal(_ length: VC.Box.Length?) -> Bool? {
+    /// See `AdaptyUISizedByHugAxesKey`.
+    private func sizedByHug(_ length: VC.Box.Length?) -> Bool? {
         switch length {
-        case .shrinkable: true
-        case .fixed: false
-        default: nil
+        case nil: nil
+        case .hug, .unknown: true
+        case .fill, .fixed: false
         }
     }
 
-    /// A `shrink` length hugs the content, any other constraint on the axis ends
-    /// the hug of a box further up. See `AdaptyUIHuggedAxesKey`.
-    private func hugs(_ constraints: Constraints) -> Bool? {
-        if constraints.shrink {
-            true
-        } else if constraints.min != nil || constraints.max != nil {
-            false
-        } else {
-            nil
-        }
+    /// A fixed length hands its own down. A `hug` measures its content
+    /// with no length on the axis. `fill` clamps the box's proposal and passes no
+    /// length on where it has none, so it declares nothing, as an unconstrained
+    /// axis does. See `AdaptyUIUnspecifiedProposalAxesKey`.
+    private func unspecifiedProposal(
+        _ length: VC.Box.Length?,
+        _ sizing: AdaptyUIBoxFrameLayout.Sizing?
+    ) -> Bool? {
+        if case .fixed = length { return false }
+        return sizing?.mode == .hug ? true : nil
+    }
+
+    /// The axes along which a native stack shares out its length.
+    private var nativeStackAxes: Axis.Set {
+        var axes: Axis.Set = []
+        if self.stackItemAxes.contains(.horizontal) { axes.insert(.horizontal) }
+        if self.stackItemAxes.contains(.vertical) { axes.insert(.vertical) }
+        return axes
     }
 
     @ViewBuilder
     private func framed(
         _ content: Content,
-        _ wConstraints: Constraints,
-        _ hConstraints: Constraints
+        _ width: AdaptyUIBoxFrameLayout.Sizing?,
+        _ height: AdaptyUIBoxFrameLayout.Sizing?
     ) -> some View {
-        if wConstraints.min == nil && wConstraints.max == nil && wConstraints.shrink == false &&
-            hConstraints.min == nil && hConstraints.max == nil && hConstraints.shrink == false
-        {
+        if width == nil, height == nil {
             content
-        } else if wConstraints.min == nil && wConstraints.max == nil &&
-            hConstraints.min == nil && hConstraints.max == nil
-        {
-            content
-                .fixedSize(
-                    horizontal: wConstraints.shrink,
-                    vertical: hConstraints.shrink
-                )
         } else {
             AdaptyUIBoxFrameLayout(
-                minWidth: wConstraints.min?.cgFloatValue,
-                maxWidth: wConstraints.max?.cgFloatValue,
-                minHeight: hConstraints.min?.cgFloatValue,
-                maxHeight: hConstraints.max?.cgFloatValue,
+                width: width,
+                height: height,
                 alignment: UnitPoint(
                     x: self.box.horizontalAlignment.anchorFraction(with: self.layoutDirection),
                     y: self.box.verticalAlignment.anchorFraction
                 ),
-                contentAtZero: self.stackItemAxes.flexAxes
+                growsWithContent: self.nativeStackAxes,
+                contentAtZero: self.stackItemAxes.flexAxes,
+                yielding: self.stretchAxes
             ) {
                 content
             }
-            .fixedSize(
-                horizontal: wConstraints.shrink,
-                vertical: hConstraints.shrink
-            )
         }
     }
 }
 
 extension View {
     @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
-    func rangedFrame(box: VC.Box, stackItemAxes: AdaptyUIStackItemAxes = []) -> some View {
-        modifier(AdaptyUIRangedFrameModifier(box: box, stackItemAxes: stackItemAxes))
+    func rangedFrame(
+        box: VC.Box,
+        stackItemAxes: AdaptyUIStackItemAxes = [],
+        stretchAxes: Axis.Set = []
+    ) -> some View {
+        modifier(AdaptyUIRangedFrameModifier(box: box, stackItemAxes: stackItemAxes, stretchAxes: stretchAxes))
     }
 }
 
