@@ -7,43 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		744FE9E42C64C9E600E2BCBB /* Adapty in Frameworks */ = {isa = PBXBuildFile; productRef = 744FE9E32C64C9E600E2BCBB /* Adapty */; };
-		744FE9E62C64C9E600E2BCBB /* AdaptyUI in Frameworks */ = {isa = PBXBuildFile; productRef = 744FE9E52C64C9E600E2BCBB /* AdaptyUI */; };
 		74846AF32EAA4841004BA2BD /* Adapty in Frameworks */ = {isa = PBXBuildFile; productRef = 74846AF22EAA4841004BA2BD /* Adapty */; };
 		74846AF52EAA4841004BA2BD /* AdaptyUI in Frameworks */ = {isa = PBXBuildFile; productRef = 74846AF42EAA4841004BA2BD /* AdaptyUI */; };
-		74DD6D622C2ED9B100DFBE57 /* AdaptyRecipes_SwiftUIApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D612C2ED9B100DFBE57 /* AdaptyRecipes_SwiftUIApp.swift */; };
-		74DD6D662C2ED9B200DFBE57 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 74DD6D652C2ED9B200DFBE57 /* Assets.xcassets */; };
-		74DD6D6A2C2ED9B200DFBE57 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 74DD6D692C2ED9B200DFBE57 /* Preview Assets.xcassets */; };
-		74DD6D722C2EDA1400DFBE57 /* Adapty in Frameworks */ = {isa = PBXBuildFile; productRef = 74DD6D712C2EDA1400DFBE57 /* Adapty */; };
-		74DD6D742C2EDA1400DFBE57 /* AdaptyUI in Frameworks */ = {isa = PBXBuildFile; productRef = 74DD6D732C2EDA1400DFBE57 /* AdaptyUI */; };
-		74DD6D762C2EDA5C00DFBE57 /* MainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D752C2EDA5C00DFBE57 /* MainView.swift */; };
-		74DD6D782C2EDC9700DFBE57 /* MainViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D772C2EDC9700DFBE57 /* MainViewModel.swift */; };
-		74DD6D7C2C2EDF1500DFBE57 /* CategoriesListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D7B2C2EDF1500DFBE57 /* CategoriesListView.swift */; };
-		74DD6D7E2C2EE00B00DFBE57 /* CategoryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D7D2C2EE00B00DFBE57 /* CategoryModel.swift */; };
-		74DD6D812C2EE06800DFBE57 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D802C2EE06800DFBE57 /* ProfileView.swift */; };
-		74DD6D872C2EEA0F00DFBE57 /* UserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D862C2EEA0F00DFBE57 /* UserManager.swift */; };
-		74DD6D892C2EEA2C00DFBE57 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D882C2EEA2C00DFBE57 /* Logger.swift */; };
-		74DD6D8C2C2EEA5000DFBE57 /* AppConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74DD6D8B2C2EEA5000DFBE57 /* AppConstants.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		74DD6D5E2C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "AdaptyRecipes-SwiftUI.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		74DD6D612C2ED9B100DFBE57 /* AdaptyRecipes_SwiftUIApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdaptyRecipes_SwiftUIApp.swift; sourceTree = "<group>"; };
-		74DD6D652C2ED9B200DFBE57 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		74DD6D672C2ED9B200DFBE57 /* AdaptyRecipes_SwiftUI.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AdaptyRecipes_SwiftUI.entitlements; sourceTree = "<group>"; };
-		74DD6D692C2ED9B200DFBE57 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
-		74DD6D752C2EDA5C00DFBE57 /* MainView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
-		74DD6D772C2EDC9700DFBE57 /* MainViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewModel.swift; sourceTree = "<group>"; };
-		74DD6D7B2C2EDF1500DFBE57 /* CategoriesListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoriesListView.swift; sourceTree = "<group>"; };
-		74DD6D7D2C2EE00B00DFBE57 /* CategoryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CategoryModel.swift; sourceTree = "<group>"; };
-		74DD6D802C2EE06800DFBE57 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
-		74DD6D862C2EEA0F00DFBE57 /* UserManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserManager.swift; sourceTree = "<group>"; };
-		74DD6D882C2EEA2C00DFBE57 /* Logger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
-		74DD6D8B2C2EEA5000DFBE57 /* AppConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConstants.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		74CF0E4F2D63B9A6002F6AB9 /* Helpers */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Helpers; sourceTree = "<group>"; };
+		74DD6D602C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "AdaptyRecipes-SwiftUI"; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -52,11 +25,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				74846AF32EAA4841004BA2BD /* Adapty in Frameworks */,
-				74DD6D722C2EDA1400DFBE57 /* Adapty in Frameworks */,
-				744FE9E62C64C9E600E2BCBB /* AdaptyUI in Frameworks */,
 				74846AF52EAA4841004BA2BD /* AdaptyUI in Frameworks */,
-				74DD6D742C2EDA1400DFBE57 /* AdaptyUI in Frameworks */,
-				744FE9E42C64C9E600E2BCBB /* Adapty in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -79,74 +48,6 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		74DD6D602C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI */ = {
-			isa = PBXGroup;
-			children = (
-				74DD6D612C2ED9B100DFBE57 /* AdaptyRecipes_SwiftUIApp.swift */,
-				74DD6D772C2EDC9700DFBE57 /* MainViewModel.swift */,
-				74DD6D8A2C2EEA4500DFBE57 /* Application */,
-				74DD6D822C2EE10600DFBE57 /* Main */,
-				74DD6D832C2EE10C00DFBE57 /* Profile */,
-				74DD6D7F2C2EE05300DFBE57 /* Categories */,
-				74CF0E4F2D63B9A6002F6AB9 /* Helpers */,
-				74DD6D852C2EE74800DFBE57 /* Supporting Files */,
-				74DD6D682C2ED9B200DFBE57 /* Preview Content */,
-			);
-			path = "AdaptyRecipes-SwiftUI";
-			sourceTree = "<group>";
-		};
-		74DD6D682C2ED9B200DFBE57 /* Preview Content */ = {
-			isa = PBXGroup;
-			children = (
-				74DD6D692C2ED9B200DFBE57 /* Preview Assets.xcassets */,
-			);
-			path = "Preview Content";
-			sourceTree = "<group>";
-		};
-		74DD6D7F2C2EE05300DFBE57 /* Categories */ = {
-			isa = PBXGroup;
-			children = (
-				74DD6D7D2C2EE00B00DFBE57 /* CategoryModel.swift */,
-				74DD6D7B2C2EDF1500DFBE57 /* CategoriesListView.swift */,
-			);
-			path = Categories;
-			sourceTree = "<group>";
-		};
-		74DD6D822C2EE10600DFBE57 /* Main */ = {
-			isa = PBXGroup;
-			children = (
-				74DD6D752C2EDA5C00DFBE57 /* MainView.swift */,
-			);
-			path = Main;
-			sourceTree = "<group>";
-		};
-		74DD6D832C2EE10C00DFBE57 /* Profile */ = {
-			isa = PBXGroup;
-			children = (
-				74DD6D802C2EE06800DFBE57 /* ProfileView.swift */,
-			);
-			path = Profile;
-			sourceTree = "<group>";
-		};
-		74DD6D852C2EE74800DFBE57 /* Supporting Files */ = {
-			isa = PBXGroup;
-			children = (
-				74DD6D652C2ED9B200DFBE57 /* Assets.xcassets */,
-				74DD6D672C2ED9B200DFBE57 /* AdaptyRecipes_SwiftUI.entitlements */,
-			);
-			path = "Supporting Files";
-			sourceTree = "<group>";
-		};
-		74DD6D8A2C2EEA4500DFBE57 /* Application */ = {
-			isa = PBXGroup;
-			children = (
-				74DD6D882C2EEA2C00DFBE57 /* Logger.swift */,
-				74DD6D8B2C2EEA5000DFBE57 /* AppConstants.swift */,
-				74DD6D862C2EEA0F00DFBE57 /* UserManager.swift */,
-			);
-			path = Application;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -163,14 +64,10 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				74CF0E4F2D63B9A6002F6AB9 /* Helpers */,
+				74DD6D602C2ED9B100DFBE57 /* AdaptyRecipes-SwiftUI */,
 			);
 			name = "AdaptyRecipes-SwiftUI";
 			packageProductDependencies = (
-				74DD6D712C2EDA1400DFBE57 /* Adapty */,
-				74DD6D732C2EDA1400DFBE57 /* AdaptyUI */,
-				744FE9E32C64C9E600E2BCBB /* Adapty */,
-				744FE9E52C64C9E600E2BCBB /* AdaptyUI */,
 				74846AF22EAA4841004BA2BD /* Adapty */,
 				74846AF42EAA4841004BA2BD /* AdaptyUI */,
 			);
@@ -200,6 +97,7 @@
 			knownRegions = (
 				en,
 				Base,
+				"zh-Hans",
 			);
 			mainGroup = 74DD6D552C2ED9B100DFBE57;
 			packageReferences = (
@@ -219,8 +117,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				74DD6D6A2C2ED9B200DFBE57 /* Preview Assets.xcassets in Resources */,
-				74DD6D662C2ED9B200DFBE57 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -231,15 +127,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				74DD6D622C2ED9B100DFBE57 /* AdaptyRecipes_SwiftUIApp.swift in Sources */,
-				74DD6D7E2C2EE00B00DFBE57 /* CategoryModel.swift in Sources */,
-				74DD6D762C2EDA5C00DFBE57 /* MainView.swift in Sources */,
-				74DD6D892C2EEA2C00DFBE57 /* Logger.swift in Sources */,
-				74DD6D782C2EDC9700DFBE57 /* MainViewModel.swift in Sources */,
-				74DD6D812C2EE06800DFBE57 /* ProfileView.swift in Sources */,
-				74DD6D872C2EEA0F00DFBE57 /* UserManager.swift in Sources */,
-				74DD6D7C2C2EDF1500DFBE57 /* CategoriesListView.swift in Sources */,
-				74DD6D8C2C2EEA5000DFBE57 /* AppConstants.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -365,12 +252,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = "AdaptyRecipes-SwiftUI/Supporting Files/AdaptyRecipes_SwiftUI.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"AdaptyRecipes-SwiftUI/Preview Content\"";
 				DEVELOPMENT_TEAM = KGK5UKQJ46;
-				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -382,19 +267,17 @@
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 14.2;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.adapty.adaptydemoapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -403,12 +286,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = "AdaptyRecipes-SwiftUI/Supporting Files/AdaptyRecipes_SwiftUI.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "\"AdaptyRecipes-SwiftUI/Preview Content\"";
 				DEVELOPMENT_TEAM = KGK5UKQJ46;
-				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -420,19 +301,17 @@
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 14.2;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.adapty.adaptydemoapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -467,27 +346,11 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		744FE9E32C64C9E600E2BCBB /* Adapty */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = Adapty;
-		};
-		744FE9E52C64C9E600E2BCBB /* AdaptyUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = AdaptyUI;
-		};
 		74846AF22EAA4841004BA2BD /* Adapty */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Adapty;
 		};
 		74846AF42EAA4841004BA2BD /* AdaptyUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = AdaptyUI;
-		};
-		74DD6D712C2EDA1400DFBE57 /* Adapty */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = Adapty;
-		};
-		74DD6D732C2EDA1400DFBE57 /* AdaptyUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AdaptyUI;
 		};

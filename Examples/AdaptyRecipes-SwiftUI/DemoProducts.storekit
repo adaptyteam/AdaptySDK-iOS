@@ -1,0 +1,115 @@
+{
+  "appPolicies": {
+    "eula": "",
+    "policies": [
+      {
+        "locale": "en_US",
+        "policyText": "",
+        "policyURL": ""
+      }
+    ]
+  },
+  "identifier": "7A1C9E40",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21600001",
+      "localizations": [],
+      "name": "Premium",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "39.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6740000001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "All recipes unlocked",
+              "displayName": "Premium yearly",
+              "locale": "en_US"
+            },
+            {
+              "description": "解锁全部食谱",
+              "displayName": "高级版年度",
+              "locale": "zh_Hans"
+            }
+          ],
+          "productID": "demo.premium.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Premium yearly",
+          "subscriptionGroupID": "21600001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "19.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6740000002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "All recipes unlocked",
+              "displayName": "Premium yearly, 50% off",
+              "locale": "en_US"
+            },
+            {
+              "description": "解锁全部食谱",
+              "displayName": "高级版年度五折",
+              "locale": "zh_Hans"
+            }
+          ],
+          "productID": "demo.premium.yearly.offer",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Premium yearly, 50% off",
+          "subscriptionGroupID": "21600001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "4.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6740000003",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "All recipes unlocked",
+              "displayName": "Premium monthly",
+              "locale": "en_US"
+            },
+            {
+              "description": "解锁全部食谱",
+              "displayName": "高级版月度",
+              "locale": "zh_Hans"
+            }
+          ],
+          "productID": "demo.premium.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Premium monthly",
+          "subscriptionGroupID": "21600001",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

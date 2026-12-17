@@ -1,0 +1,72 @@
+//
+//  ProfileView.swift
+//  AdaptyRecipes-SwiftUI
+//
+
+import SwiftUI
+import UIKit
+
+struct ProfileView: View {
+    @EnvironmentObject private var store: DemoStore
+    @State private var isRestoring = false
+    @State private var isIdCopied = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent(LocalizedText(en: "Premium", zh: "高级版").value) {
+                        Text(store.isPremium
+                            ? .init(en: "Active", zh: "已开通")
+                            : .init(en: "Not active", zh: "未开通"))
+                    }
+                    Button {
+                        Task {
+                            isRestoring = true
+                            await store.restorePurchases()
+                            isRestoring = false
+                        }
+                    } label: {
+                        Text(.init(en: "Restore purchases", zh: "恢复购买"))
+                    }
+                    .disabled(isRestoring || store.connection != .ready)
+                    Button { Task { await store.loadIntro() } } label: {
+                        Text(.init(en: "Retake the quiz", zh: "重新答题"))
+                    }
+                    .disabled(store.connection != .ready)
+                }
+
+                Section {
+                    NavigationLink {
+                        ExchangeLogView(log: store.log)
+                    } label: {
+                        Text(.init(en: "Data exchange", zh: "数据交换"))
+                    }
+                } footer: {
+                    Text(.init(
+                        en: "What the flow and the app told each other.",
+                        zh: "流程与应用之间传递的数据。"
+                    ))
+                }
+
+                if let profileId = store.profile?.profileId {
+                    Section {
+                        Button {
+                            UIPasteboard.general.string = profileId
+                            isIdCopied = true
+                        } label: {
+                            Text(verbatim: profileId).font(.footnote.monospaced())
+                        }
+                    } header: {
+                        Text(.init(en: "Adapty profile ID", zh: "Adapty 用户 ID"))
+                    } footer: {
+                        Text(isIdCopied
+                            ? .init(en: "Copied", zh: "已复制")
+                            : .init(en: "Tap to copy", zh: "点击复制"))
+                    }
+                }
+            }
+            .navigationTitle(LocalizedText(en: "Profile", zh: "我的").value)
+        }
+    }
+}

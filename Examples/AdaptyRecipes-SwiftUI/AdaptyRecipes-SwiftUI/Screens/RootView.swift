@@ -1,0 +1,124 @@
+//
+//  RootView.swift
+//  AdaptyRecipes-SwiftUI
+//
+
+import Adapty
+import AdaptyUI
+import SwiftUI
+
+struct RootView: View {
+    @EnvironmentObject private var store: DemoStore
+
+    var body: some View {
+        ZStack {
+            TabView {
+                HomeView()
+                    .tabItem { Label(DemoContent.appName.value, systemImage: "square.grid.2x2.fill") }
+                ProfileView()
+                    .tabItem { Label(LocalizedText(en: "Profile", zh: "我的").value, systemImage: "person.fill") }
+            }
+
+            switch store.introState {
+            case .hidden:
+                EmptyView()
+            case .loading:
+                SplashView()
+            case let .failed(error):
+                IntroErrorView(error: error)
+            }
+        }
+        .flow(
+            isPresented: Binding(
+                get: { store.isFlowPresented },
+                set: { if !$0 { store.closeFlow() } }
+            ),
+            flowConfiguration: store.activeFlow?.configuration,
+            didPerformAction: { store.handle($0) },
+            didFinishPurchase: { _, result in store.purchaseFinished(result) },
+            didFailPurchase: { _, error in store.flowActionFailed("purchase", error) },
+            didFinishRestore: { store.restoreFinished($0) },
+            didFailRestore: { store.flowActionFailed("restore", $0) },
+            didReceiveError: { store.flowFailed($0) },
+            showAlertItem: $store.flowMessage,
+            showAlertBuilder: { Alert(title: Text($0.title), message: Text($0.text)) }
+        )
+        .alert(item: $store.message) {
+            Alert(title: Text($0.title), message: Text($0.text))
+        }
+    }
+}
+
+struct SplashView: View {
+    var body: some View {
+        ZStack {
+            DemoContent.accentColor.ignoresSafeArea()
+            VStack(spacing: 16) {
+                Text(DemoContent.appEmoji).font(.system(size: 96))
+                Text(DemoContent.appName).font(.largeTitle.bold())
+                ProgressView().tint(.white).padding(.top, 8)
+            }
+            .foregroundColor(.white)
+        }
+    }
+}
+
+/// Tells exactly what the app asked for, so that a wrong key or placement is easy to fix.
+struct IntroErrorView: View {
+    @EnvironmentObject private var store: DemoStore
+    let error: String
+
+    private let checks: [LocalizedText] = [
+        .init(en: "The flow is published.", zh: "流程已发布。"),
+        .init(
+            en: "The placement type is Flow, and its ID is exactly the same as in AppConfig.swift.",
+            zh: "版位类型为 Flow，且 ID 与 AppConfig.swift 中完全一致。"
+        ),
+        .init(en: "The key is from the same Adapty app.", zh: "公钥来自同一个 Adapty 应用。"),
+        .init(
+            en: "In mainland China, try useChinaCluster = true.",
+            zh: "在中国大陆，可尝试 useChinaCluster = true。"
+        ),
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text(.init(en: "The flow did not load", zh: "流程加载失败")).font(.largeTitle.bold())
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(.init(en: "Placement ID", zh: "版位 ID")).foregroundColor(.secondary)
+                    Text(verbatim: AppConfig.introPlacementId).font(.title3.monospaced().bold())
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(.init(en: "Check that:", zh: "请检查：")).font(.headline)
+                    ForEach(checks, id: \.en) { check in
+                        Label { Text(check) } icon: { Image(systemName: "circle").foregroundColor(.secondary) }
+                    }
+                }
+
+                VStack(spacing: 10) {
+                    Button { Task { await store.loadIntro() } } label: {
+                        Text(.init(en: "Try again", zh: "重试")).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button { store.skipIntro() } label: {
+                        Text(.init(en: "Continue without the quiz", zh: "跳过问答")).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .controlSize(.large)
+
+                Text(verbatim: error)
+                    .font(.footnote.monospaced())
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
+            }
+            .padding(24)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+}

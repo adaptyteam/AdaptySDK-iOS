@@ -1,0 +1,51 @@
+//
+//  ExchangeLog.swift
+//  AdaptyRecipes-SwiftUI
+//
+//  Everything that the flow and the app tell each other, for the "Data exchange" screen.
+//
+
+import Foundation
+
+struct ExchangeEntry: Identifiable, Sendable {
+    enum Kind: Sendable {
+        case fromFlow
+        case toFlow
+        case note
+        case problem
+    }
+
+    let id = UUID()
+    let date = Date()
+    let kind: Kind
+    let name: String
+    let values: String?
+}
+
+@MainActor
+final class ExchangeLog: ObservableObject {
+    /// Newest first.
+    @Published private(set) var entries: [ExchangeEntry] = []
+
+    private let limit = 100
+
+    func add(_ kind: ExchangeEntry.Kind, _ name: String, _ values: [String: any Sendable]? = nil) {
+        let text = values.flatMap { values in
+            values.isEmpty ? nil : values
+                .sorted { $0.key < $1.key }
+                .map { "\($0.key): \($0.value)" }
+                .joined(separator: "\n")
+        }
+        insert(ExchangeEntry(kind: kind, name: name, values: text))
+    }
+
+    func problem(_ name: String, _ message: String) {
+        insert(ExchangeEntry(kind: .problem, name: name, values: message))
+    }
+
+    private func insert(_ entry: ExchangeEntry) {
+        entries.insert(entry, at: 0)
+        entries.removeLast(max(0, entries.count - limit))
+        print("[Exchange] \(entry.kind) \(entry.name) \(entry.values ?? "")")
+    }
+}

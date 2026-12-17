@@ -1,0 +1,58 @@
+//
+//  MinutesPickerElement.swift
+//  AdaptyRecipes-SwiftUI
+//
+//  A native picker that the app draws inside a flow screen.
+//
+
+import Adapty
+import AdaptyUI
+import AdaptyUIBuilder
+import SwiftUI
+
+/// Gives the flow the native views for its custom elements.
+/// For an unknown type it returns `nil`, and the flow shows the fallback from the builder.
+@MainActor
+struct DemoElementsResolver: AdaptyUICustomElementsResolver {
+    let log: ExchangeLog
+
+    func view(
+        forType type: String,
+        id: String,
+        context: AdaptyUICustomElementContext
+    ) -> AnyView? {
+        switch type {
+        case FlowContract.MinutesPicker.elementType:
+            AnyView(MinutesPickerElement(log: log, context: context))
+        default:
+            nil
+        }
+    }
+}
+
+struct MinutesPickerElement: View {
+    let log: ExchangeLog
+    let context: AdaptyUICustomElementContext
+
+    @State private var minutes = FlowContract.MinutesPicker.initial
+
+    var body: some View {
+        Picker(LocalizedText(en: "Minutes", zh: "分钟").value, selection: $minutes) {
+            ForEach(FlowContract.MinutesPicker.options, id: \.self) { option in
+                Text(LocalizedText(en: "\(option) min", zh: "\(option) 分钟"))
+                    .font(.title2.weight(.semibold))
+                    .tag(option)
+            }
+        }
+        .pickerStyle(.wheel)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { send(minutes) }
+        .onChange(of: minutes) { send($0) }
+    }
+
+    private func send(_ minutes: Int) {
+        let message = [FlowContract.MinutesPicker.value: minutes]
+        context.sendMessage(message)
+        log.add(.toFlow, FlowContract.MinutesPicker.elementType, message)
+    }
+}

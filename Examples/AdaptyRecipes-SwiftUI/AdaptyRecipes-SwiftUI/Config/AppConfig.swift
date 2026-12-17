@@ -1,0 +1,24 @@
+//
+//  AppConfig.swift
+//  AdaptyRecipes-SwiftUI
+//
+//  Connect the demo to your Adapty account here.
+//
+
+enum AppConfig {
+    /// Public SDK key: Adapty Dashboard > App settings > General.
+    /// It starts with `public_live_`. Leave it empty to run the app without Adapty.
+    static let adaptyPublicKey = ""
+
+    /// Placement with the quiz flow. The app shows it on the first launch.
+    static let introPlacementId = "intro"
+
+    /// Placement with the offer flow. Leave it empty to hide the banner on the main screen.
+    static let offerPlacementId = "home_offer"
+
+    /// The access level that unlocks premium content.
+    static let accessLevelId = "premium"
+
+    /// Set to `true` for users in mainland China: https://adapty.io/docs/china-cluster
+    static let useChinaCluster = false
+}
