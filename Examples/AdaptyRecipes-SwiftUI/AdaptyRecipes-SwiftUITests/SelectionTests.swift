@@ -3,12 +3,14 @@ import Testing
 
 struct SelectionTests {
     @Test func limitsCardsToTheGoalAndTheTime() {
-        let selection = Selection(answers: QuizAnswers(goalId: "quick", minutes: 15))
+        let goal = TestContent.goal
+        let minutes = TestContent.shortestMinutes
+        let selection = Selection(answers: QuizAnswers(goalId: goal, minutes: minutes))
 
-        #expect(selection.goal?.id == "quick")
-        #expect(selection.minutes == 15)
+        #expect(selection.goal?.id == goal)
+        #expect(selection.minutes == minutes)
         #expect(!selection.items.isEmpty)
-        #expect(selection.items.allSatisfy { $0.goalId == "quick" && $0.minutes <= 15 })
+        #expect(selection.items.allSatisfy { $0.goalId == goal && $0.minutes <= minutes })
     }
 
     @Test func withoutAnswersShowsEveryCard() {
@@ -20,24 +22,28 @@ struct SelectionTests {
     }
 
     @Test func unknownGoalShowsEveryCardThatFitsTheTime() {
-        let selection = Selection(answers: QuizAnswers(goalId: "unknown", minutes: 20))
+        let selection = Selection(answers: QuizAnswers(goalId: TestContent.unknownGoal, minutes: 20))
 
         #expect(selection.goal == nil)
         #expect(selection.items.map(\.id) == DemoContent.items.filter { $0.minutes <= 20 }.map(\.id))
     }
 
     @Test func goalWithoutTimeShowsAllItsCards() {
-        let selection = Selection(answers: QuizAnswers(goalId: "family", minutes: nil))
+        let goal = TestContent.otherGoal
+        let selection = Selection(answers: QuizAnswers(goalId: goal, minutes: nil))
 
-        #expect(selection.items.count == DemoContent.items.filter { $0.goalId == "family" }.count)
+        #expect(!selection.items.isEmpty)
+        #expect(selection.items.map(\.id) == TestContent.items(of: goal).map(\.id))
         #expect(selection.minutes == nil)
     }
 
     @Test func dropsTheTimeLimitRatherThanShowNothing() {
-        let selection = Selection(answers: QuizAnswers(goalId: "family", minutes: 1))
+        let goal = TestContent.otherGoal
+        let selection = Selection(answers: QuizAnswers(goalId: goal, minutes: TestContent.impossibleMinutes))
 
         #expect(selection.minutes == nil)
-        #expect(selection.items.count == DemoContent.items.filter { $0.goalId == "family" }.count)
+        #expect(!selection.items.isEmpty)
+        #expect(selection.items.map(\.id) == TestContent.items(of: goal).map(\.id))
     }
 
     @Test func worksWithAnyContent() {

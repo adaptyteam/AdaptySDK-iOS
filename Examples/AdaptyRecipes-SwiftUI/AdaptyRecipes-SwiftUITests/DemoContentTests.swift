@@ -29,6 +29,22 @@ struct DemoContentTests {
         }
     }
 
+    @Test func everyCardTakesSomeTime() {
+        #expect(DemoContent.items.allSatisfy { $0.minutes > TestContent.impossibleMinutes })
+    }
+
+    @Test func thereAreAtLeastTwoGoals() {
+        #expect(DemoContent.goals.count >= 2)
+    }
+
+    /// A plain string fills both languages with the same text, so an untranslated title passes the check above.
+    @Test func titlesAreTranslated() {
+        let titles = DemoContent.items.map(\.title) + DemoContent.goals.map(\.title)
+        for title in titles {
+            #expect(title.en != title.zh, "\(title.en)")
+        }
+    }
+
     @Test func textsAreFilledInBothLanguages() {
         let texts = DemoContent.items.flatMap { [$0.title] + $0.details + $0.steps } + DemoContent.goals.map(\.title)
         #expect(texts.allSatisfy { !$0.en.isEmpty && !$0.zh.isEmpty })

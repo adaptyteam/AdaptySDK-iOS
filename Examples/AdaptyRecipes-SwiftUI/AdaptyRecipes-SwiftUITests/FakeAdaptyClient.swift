@@ -98,3 +98,23 @@ extension IntroMemory {
 func settle() async {
     for _ in 0 ..< 20 { await Task.yield() }
 }
+
+/// Values taken from DemoContent, so the tests hold for any content that follows the rules in AGENTS.md.
+enum TestContent {
+    static var goal: String { DemoContent.goals[0].id }
+    static var otherGoal: String { DemoContent.goals[1].id }
+    static let unknownGoal = "not-a-goal-\(UUID().uuidString)"
+    /// Every goal has a card this short (DemoContentTests).
+    static var shortestMinutes: Int { FlowContract.MinutesPicker.options.min()! }
+    /// No card is this short (DemoContentTests), so the time limit is always dropped.
+    static let impossibleMinutes = 0
+
+    static func items(of goalId: String) -> [DemoItem] {
+        DemoContent.items.filter { $0.goalId == goalId }
+    }
+
+    static let premiumCard = DemoItem(
+        id: "premium", emoji: "🔒", title: "Premium", minutes: 10, goalId: "any",
+        isPremium: true, details: [], steps: []
+    )
+}

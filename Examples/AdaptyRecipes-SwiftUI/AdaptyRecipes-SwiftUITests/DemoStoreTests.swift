@@ -272,22 +272,22 @@ struct DemoStoreTests {
         let store = makeStore()
         await store.loadIntro()
 
-        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "quick", "minutes": 15]))
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.goal, "minutes": 15]))
 
         let values = try #require(client.sentMessages.first?["values"] as? [String: any Sendable])
         #expect(client.sentMessages.first?["type"] as? String == "set_variables")
-        #expect(values["match_count"] as? Int == Selection(answers: QuizAnswers(goalId: "quick", minutes: 15)).items.count)
+        #expect(values["match_count"] as? Int == Selection(answers: QuizAnswers(goalId: TestContent.goal, minutes: 15)).items.count)
         #expect(values["plan_ready"] as? Bool == true)
         #expect(values["minutes_applied"] as? Bool == true)
         #expect(values["is_premium"] as? Bool == false)
-        #expect(store.answers == QuizAnswers(goalId: "quick", minutes: 15))
+        #expect(store.answers == QuizAnswers(goalId: TestContent.goal, minutes: 15))
     }
 
     @Test func replyTellsTheFlowWhenTheTimeLimitWasDropped() async throws {
         let store = makeStore()
         await store.loadIntro()
 
-        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "family", "minutes": 1]))
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.goal, "minutes": TestContent.impossibleMinutes]))
 
         let values = try #require(client.sentMessages.first?["values"] as? [String: any Sendable])
         #expect(values["minutes_applied"] as? Bool == false)
@@ -302,7 +302,7 @@ struct DemoStoreTests {
 
         let sentBefore = client.sentMessages.count
 
-        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "quick", "minutes": 15]))
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.goal, "minutes": 15]))
 
         #expect(client.sentMessages.count == sentBefore + 1)
         let values = try #require(client.sentMessages.last?["values"] as? [String: any Sendable])
@@ -315,16 +315,16 @@ struct DemoStoreTests {
         let store = makeStore(memory: memory)
         await store.loadIntro()
 
-        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "family", "minutes": 30]))
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.otherGoal, "minutes": 30]))
 
-        #expect(memory.answers == QuizAnswers(goalId: "family", minutes: 30))
+        #expect(memory.answers == QuizAnswers(goalId: TestContent.otherGoal, minutes: 30))
     }
 
     @Test func unknownGoalIsReportedInTheLog() async {
         let store = makeStore()
         await store.loadIntro()
 
-        store.handle(.custom(id: "quiz_completed", arguments: ["goal": "sleep"]))
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.unknownGoal]))
 
         #expect(store.log.entries.contains { $0.kind == .problem && $0.name == "quiz_completed" })
     }
@@ -500,18 +500,16 @@ struct DemoStoreTests {
 
     // MARK: - Premium content
 
-    @Test func premiumCardsAreLockedOnlyWhenAnOfferCanUnlockThem() throws {
-        let premiumCard = DemoContent.items.first { $0.isPremium }
-        let card = try #require(premiumCard, "DemoContent has no premium card")
+    @Test func premiumCardsAreLockedOnlyWhenAnOfferCanUnlockThem() {
+        let card = TestContent.premiumCard
 
         #expect(makeStore().isLocked(card))
         #expect(!makeStore(settings: .test(offerPlacementId: "")).isLocked(card))
         #expect(!makeStore(settings: .test(key: "")).isLocked(card))
     }
 
-    @Test func premiumUserSeesNoLocks() async throws {
-        let premiumCard = DemoContent.items.first { $0.isPremium }
-        let card = try #require(premiumCard, "DemoContent has no premium card")
+    @Test func premiumUserSeesNoLocks() async {
+        let card = TestContent.premiumCard
         let store = makeStore()
         Task { await store.start() }
         await settle()
