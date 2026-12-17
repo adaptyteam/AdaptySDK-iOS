@@ -3,7 +3,6 @@
 //  AdaptyRecipes-SwiftUI
 //
 
-import Combine
 import SwiftUI
 
 struct HomeView: View {
@@ -43,7 +42,7 @@ struct HomeView: View {
             }
         }
         // New quiz answers give a new main screen: a recipe opened before is no longer what the user expects.
-        .onReceive(store.$answers.dropFirst().removeDuplicates()) { _ in path = [] }
+        .onChange(of: store.answers) { _ in path = [] }
     }
 }
 
@@ -87,6 +86,7 @@ private struct HomeHeader: View {
                         .frame(minHeight: 44)
                         .background(Capsule().fill(.white))
                 }
+                .disabled(!store.canStartFlow)
             }
         }
         .foregroundColor(.white)

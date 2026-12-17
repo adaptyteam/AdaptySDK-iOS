@@ -58,6 +58,9 @@ final class DemoStore: ObservableObject {
     private let links: LinkOpener
     /// Shared by everything that needs the SDK, so it activates once.
     private var activation: Task<String?, Never>?
+    private var isActivated = false
+    /// The offer is preloaded once per launch, after the first successful activation.
+    private var didPreloadOffer = false
     private let fallbackFile: URL?
     /// How long a closed flow may wait for SwiftUI to report it gone before the store lets it go anyway.
     private let flowGoneGracePeriod: Duration
@@ -97,8 +100,10 @@ final class DemoStore: ObservableObject {
     var isPremium: Bool { profile?.isPremium ?? false }
     var isOfferLoading: Bool { loadingPlacementId == settings.offerPlacementId }
     var showsOffer: Bool { canShowOffer && !isPremium }
+    /// The quiz buttons are off while another flow or a restore runs: a tap then would do nothing.
+    var canStartFlow: Bool { connection == .ready && !isBusy }
     /// A restore waits for the flow: its alert would be dropped under the flow's cover.
-    var canRestore: Bool { connection == .ready && !isBusy }
+    var canRestore: Bool { canStartFlow }
 
     /// A premium card is locked only while the offer can unlock it.
     func isLocked(_ item: DemoItem) -> Bool {
@@ -114,12 +119,11 @@ final class DemoStore: ObservableObject {
     func start() async {
         guard connection == .ready else { return }
         if introState == .loading {
+            // Preloads the offer once the quiz has loaded.
             await loadIntro()
-        } else {
-            _ = await activate()
+        } else if await activate() == nil {
+            await preloadOffer()
         }
-        // After the quiz, so the two requests do not compete at launch.
-        await preloadOffer()
     }
 
     /// Returns nil once the SDK is active, or the reason it is not.
@@ -149,6 +153,7 @@ final class DemoStore: ObservableObject {
     }
 
     private func didActivate() async {
+        isActivated = true
         log.add(.note, LocalizedText(en: "Adapty SDK activated", zh: "Adapty SDK 已激活").value)
         listenToProfile()
         await setFallbackFile()
@@ -166,8 +171,10 @@ final class DemoStore: ObservableObject {
     }
 
     /// Warms the cache with the offer's flow, so it opens quickly. The layout comes from the disk cache or the fallback file.
+    /// Runs once per launch, even when the SDK activates only on a later retry.
     private func preloadOffer() async {
-        guard settings.hasOffer, activation != nil else { return }
+        guard settings.hasOffer, isActivated, !didPreloadOffer else { return }
+        didPreloadOffer = true
         do {
             try await client.preloadFlows(placementIds: [settings.offerPlacementId])
             log.add(.note, LocalizedText(en: "Offer preloaded", zh: "优惠已预加载").value, ["placement": settings.offerPlacementId])
@@ -203,7 +210,13 @@ final class DemoStore: ObservableObject {
 
     /// Loads the flow from the server every time, so a new published version shows up without a restart.
     func loadIntro() async {
-        guard connection == .ready, !isBusy else { return }
+        guard canStartFlow else { return }
+        await presentIntro()
+        // After the quiz, so the two requests do not compete.
+        await preloadOffer()
+    }
+
+    private func presentIntro() async {
         let isRetake = memory.isIntroFinished
         introState = .loading
         loadingPlacementId = settings.introPlacementId

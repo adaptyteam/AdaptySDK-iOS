@@ -28,6 +28,13 @@ struct DemoContentTests {
         }
     }
 
+    /// With an offer flow, the premium cards of a goal are locked and open the offer.
+    @Test func everyGoalHasTwoPremiumCards() {
+        for goal in DemoContent.goals {
+            #expect(DemoContent.items.filter { $0.goalId == goal.id && $0.isPremium }.count == 2, "goal \(goal.id)")
+        }
+    }
+
     /// The launch screen takes its color from the AccentColor asset: it has to match the app's color.
     @Test func launchScreenColorMatchesTheAccent() throws {
         let asset = try #require(UIColor(named: "AccentColor"), "AccentColor asset is missing")

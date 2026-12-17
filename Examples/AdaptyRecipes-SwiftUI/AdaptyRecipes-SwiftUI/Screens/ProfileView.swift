@@ -29,7 +29,7 @@ struct ProfileView: View {
                     Button { Task { await store.loadIntro() } } label: {
                         Text(.init(en: "Retake the quiz", zh: "重新答题"))
                     }
-                    .disabled(store.connection != .ready)
+                    .disabled(!store.canStartFlow)
                 }
 
                 Section {

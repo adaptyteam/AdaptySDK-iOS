@@ -181,7 +181,7 @@ enum DemoContent {
             details: [.init(en: "200 g salmon", zh: "三文鱼 200 克"), .init(en: "Brown rice", zh: "糙米饭"), .init(en: "Edamame", zh: "毛豆")],
             steps: [
                 .init(en: "Sear the salmon.", zh: "三文鱼煎香。"),
-                .init(en: "Fill a bowl with rice and edamame.", zh: "碗中盛饭和毛豆。"),
+                .init(en: "Fill a bowl with rice and edamame.", zh: "碗中盛入米饭，放上毛豆。"),
                 .init(en: "Add the salmon and sesame.", zh: "放上三文鱼，撒芝麻。"),
             ]
         ),
@@ -210,7 +210,7 @@ enum DemoContent {
             minutes: 10, goalId: "family",
             details: [.init(en: "2 cobs of corn", zh: "玉米 2 根"), .init(en: "300 ml milk", zh: "牛奶 300 毫升"), .init(en: "Butter", zh: "黄油")],
             steps: [
-                .init(en: "Cut the kernels off the cobs.", zh: "剥下玉米粒。"),
+                .init(en: "Cut the kernels off the cobs.", zh: "切下玉米粒。"),
                 .init(en: "Simmer with milk and butter.", zh: "加牛奶和黄油小火煮。"),
                 .init(en: "Blend half and mix back.", zh: "一半打成糊后倒回。"),
             ]

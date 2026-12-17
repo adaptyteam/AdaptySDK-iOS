@@ -106,6 +106,25 @@ struct DemoStoreCacheTests {
         #expect(client.events == ["activate", "preload home_offer"])
     }
 
+    /// A launch without a network activates the SDK later, from Try again or a retake. The offer is preloaded then, once.
+    @Test func offerIsPreloadedOnceAfterALateActivation() async throws {
+        client.activationError = FakeError()
+        let store = makeStore()
+        await store.start()
+        #expect(!client.events.contains("preload home_offer"))
+
+        client.activationError = nil
+        await store.loadIntro()
+        store.closeFlow()
+        store.flowDidDisappear()
+        await store.loadIntro()
+
+        #expect(client.events.filter { $0 == "preload home_offer" }.count == 1)
+        let quiz = try #require(client.events.firstIndex(of: "load intro from server"))
+        let preload = try #require(client.events.firstIndex(of: "preload home_offer"))
+        #expect(quiz < preload)
+    }
+
     @Test func withoutAnOfferNothingIsPreloaded() async {
         let store = makeStore(settings: .test(offerPlacementId: ""))
 
@@ -154,6 +173,8 @@ struct DemoStoreCacheTests {
 
         await store.loadIntro()
 
-        #expect(client.events.last == "load intro from server")
+        // The retake activates the SDK here, so the offer preload follows the quiz.
+        #expect(client.events.contains("load intro from server"))
+        #expect(!client.events.contains("load intro from cache"))
     }
 }
