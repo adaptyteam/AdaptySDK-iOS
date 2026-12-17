@@ -102,7 +102,8 @@ final class AdaptyUILoopingPagerDriver: NSObject, ObservableObject {
         }
         motion = Motion(from: position, to: target, duration: duration, curve: curve)
         let link = CADisplayLink(target: self, selector: #selector(tick))
-        // TODO: above 60 Hz on iPhone only with `CADisableMinimumFrameDurationOnPhone` in the host app's Info.plist.
+        // On iPhone the system caps this at 60 Hz unless the host app sets
+        // `CADisableMinimumFrameDurationOnPhone` in its Info.plist; the SDK cannot set it.
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -200,7 +201,7 @@ struct AdaptyUILoopingPagerView<ScreenHolderContent: View>: View {
         return max(1, Int(((viewportWidth + pageWidth) / (CGFloat(count) * step)).rounded(.up)))
     }
 
-    // TODO: the snap and `page_index` duration without an `animation`; 0.35 s matches SwiftUI's default `.easeInOut`.
+    // Without an `animation` the snap and `page_index` changes take 0.35 s, as SwiftUI's default `.easeInOut`.
     private var transitionDuration: TimeInterval { pager.animation?.pageTransition.duration ?? 0.35 }
 
     var body: some View {
@@ -264,7 +265,7 @@ struct AdaptyUILoopingPagerView<ScreenHolderContent: View>: View {
         let target = (start - projected / step).rounded()
         // `projected - translation = v · r / (1 - r) / 1000` for the normal deceleration rate r = 0.998.
         let velocity = -(projected - translation) * 1000 * (1 - 0.998) / 0.998 / step
-        // TODO: the snap follows the finger's velocity, not `page_transition.interpolator`.
+        // The snap continues the finger's velocity; `page_transition.interpolator` drives autoscroll only.
         driver.snap(to: target, velocity: velocity, duration: transitionDuration)
         selectedIndex = mod(Int(target), count)
 
@@ -382,7 +383,7 @@ struct AdaptyUILoopingPagerView<ScreenHolderContent: View>: View {
             screenSize: screenSize,
             safeArea: safeArea
         ) {
-            // TODO: a copy of a page is a separate view with its own state (video, animations).
+            // A copy of a page is a separate view with its own state (video, animations).
             ForEach(0 ..< count * copies, id: \.self) { idx in
                 AdaptyUIPagerPageSlot(exact: pagesHaveOwnHeight) {
                     AdaptyUIElementView(pages[idx % count], screenHolderBuilder: screenHolderBuilder)
@@ -396,7 +397,9 @@ struct AdaptyUILoopingPagerView<ScreenHolderContent: View>: View {
         .onGeometrySizeChange { viewportWidth = $0.width }
         // A page jumps between the ends of the window around the viewport, so
         // nothing outside the viewport may show. Only the sides are clipped.
-        // TODO: this also cuts a neighbour that the pager without `loop` shows past its bounds.
+        // Pages are moved to another slot out of sight, so nothing may be drawn past the pager's bounds.
+        // Unlike the pager without `loop`, neighbours do not show past its edges: to peek them, make the
+        // pager wide and inset the pages with `page_padding`.
         .mask { Rectangle().padding(.vertical, -10000) }
     }
 
