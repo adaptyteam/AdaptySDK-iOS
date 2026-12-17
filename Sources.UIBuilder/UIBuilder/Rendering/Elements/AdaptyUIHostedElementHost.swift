@@ -430,9 +430,39 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
 
     /// Moves the container into `frameView`; a frame view showing it before keeps nothing.
     func show(in frameView: AdaptyUIHostedElementFrameView) {
+        let displaced = self.frameView.flatMap { $0 === frameView ? nil : $0 }
+        let displacedSizing = sizing
         self.frameView = frameView
         frameView.adopt(self)
+        if let displaced {
+            // A re-creation dismantles the displaced frame within this turn; a frame that still holds
+            // the attachment after it is a second live node of the same occurrence.
+            DispatchQueue.main.async { [weak self, weak displaced, weak frameView] in
+                guard let self, let displaced, let frameView else { return }
+                rejectDuplicate(frameView, restoring: displaced, sizing: displacedSizing)
+            }
+        }
         // A re-adoption with an unchanged context delivers no `update`: visibility is re-derived here.
+        scheduleVisibilityCheck()
+    }
+
+    /// `duplicate` took the attachment from a frame that still holds it: the first node keeps it, the
+    /// second is unserved (authored fallback), never a sharer.
+    private func rejectDuplicate(
+        _ duplicate: AdaptyUIHostedElementFrameView,
+        restoring first: AdaptyUIHostedElementFrameView,
+        sizing firstSizing: AdaptyUIHostedSlotSizing?
+    ) {
+        guard !isDisposed, !isRetired, frameView === duplicate, duplicate.attachment === self, first.attachment === self else { return }
+        Log.ui.warn("custom element \(label) appears twice on one screen, the second node shows its fallback")
+        duplicate.yield(self)
+        frameView = first
+        first.adopt(self)
+        let duplicateSizing = sizing
+        sizing = firstSizing
+        firstSizing?.attachment = self
+        duplicateSizing?.attachment = nil
+        duplicateSizing?.isContested = true
         scheduleVisibilityCheck()
     }
 
@@ -978,6 +1008,8 @@ final class HostedSlotSizingModel {
 @MainActor
 final class AdaptyUIHostedSlotSizing: ObservableObject {
     @Published private(set) var generation = 0
+    /// Another slot view of the same occurrence owns the attachment: this one shows its fallback.
+    @Published var isContested = false
     /// A new attachment (attach or re-adoption) re-runs the layout (Rev 11 §4.2).
     weak var attachment: HostedSlotAttachment? {
         didSet { if attachment !== oldValue { invalidate() } }
@@ -1046,6 +1078,12 @@ final class AdaptyUIHostedElementFrameView: UIView {
         }
     }
 
+    /// The attachment goes to another frame: nothing is removed from it, the new owner re-adds the container.
+    fileprivate func yield(_ attachment: HostedSlotAttachment) {
+        guard self.attachment === attachment else { return }
+        self.attachment = nil
+    }
+
     fileprivate func adopt(_ attachment: HostedSlotAttachment) {
         self.attachment = attachment
         let container = attachment.container
@@ -1111,6 +1149,7 @@ struct AdaptyUIHostedElementSlot: View {
     /// The attachment showed its first usable frame and did not surrender. Before this view adopts
     /// it the registry is asked, so a ready attachment adopted again composes no fallback.
     private var isContentShown: Bool {
+        if sizing.isContested { return false }
         if let attachment = sizing.attachment {
             return attachment.isReady && attachment.surrenderReason == nil
         }
@@ -1183,12 +1222,14 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
     func updateUIView(_ frameView: AdaptyUIHostedElementFrameView, context _: Context) {
         // Another occurrence at this position (the slot is keyed by occurrence, so this is a
         // guard): the old one is let go and this one attaches; contexts never cross.
+        if sizing.isContested { return }
         if case let .occurrence(_, occurrence, claimant) = source,
            frameView.attachment?.occurrence != occurrence || frameView.attachment?.claimant != claimant {
             frameView.dismantle()
             attach(into: frameView)
             return
         }
+        if sizing.isContested { return }
         guard let attachment = frameView.attachment else { return }
         attachment.container.isContentShown = contentShown
         attachment.hostWidth = hostWidth

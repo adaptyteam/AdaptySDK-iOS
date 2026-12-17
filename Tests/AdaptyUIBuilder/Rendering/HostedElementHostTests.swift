@@ -171,6 +171,39 @@ struct HostedElementHostTests {
         #expect(probe.renderers.count == 2)
     }
 
+    @Test("A second live frame of the same occurrence is unserved, the first keeps the attachment")
+    func duplicateOccurrenceIsNotShared() async throws {
+        let fixture = try Fixture()
+        let probe = FactoryProbe()
+        let registry = AdaptyUIHostedElementRegistry()
+        let claimant = ObjectIdentifier(probe)
+        let attach = {
+            registry.attach(fixture.occurrence, claimant: claimant, factory: probe.factory, context: fixture.context(), hostWidth: nil)
+        }
+        let firstSizing = AdaptyUIHostedSlotSizing()
+        let secondSizing = AdaptyUIHostedSlotSizing()
+        let attachment = attach()
+        let first = AdaptyUIHostedElementFrameView()
+        attachment.show(in: first)
+        attachment.sizing = firstSizing
+
+        // A second node of the same occurrence takes it while the first is still alive.
+        let again = attach()
+        #expect(again === attachment)
+        let second = AdaptyUIHostedElementFrameView()
+        again.show(in: second)
+        again.sizing = secondSizing
+        try await pollUntil { secondSizing.isContested }
+
+        #expect(attachment.container.superview === first)
+        #expect(attachment.sizing === firstSizing)
+        #expect(firstSizing.attachment === attachment)
+        #expect(secondSizing.attachment == nil)
+        #expect(!firstSizing.isContested)
+        #expect(probe.renderers.single?.events == ["attached:1"])
+        withExtendedLifetime([first, second]) {}
+    }
+
     @Test("Releasing the hosted elements disposes each attachment once")
     func explicitReleaseDisposesOnce() async throws {
         try await withGlobalResolver(nil) {
