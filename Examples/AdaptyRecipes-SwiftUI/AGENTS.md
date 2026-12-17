@@ -26,8 +26,8 @@ Rows 1 to 4 are always needed. The paywall and the offer are needed when the use
 | 2 | Time | The native wheel, a text with the minutes, Back, Close, a button that sends the answers | "How much time do you have to cook?", "Recipes up to 25 min", "Find my recipes" |
 | 3 | Loading | Waits for the app's answer | "Looking through the recipes…" |
 | 4 | Result | The number from the app, the time while `minutes_applied` is true, a button to go on | "5 recipes, up to 25 min", "Continue" |
-| 5 | Paywall | A headline for the goal, a yearly and a monthly plan, Subscribe, Close, Restore, Terms of Use, Privacy Policy | "Eat well without planning" |
-| – | Offer, a second flow | A discount, one plan, a purchase button, Close, Restore, Terms of Use, Privacy Policy | "50% off yearly Premium" |
+| 5 | Paywall | A headline for the goal, a yearly and a monthly plan, Subscribe, the renewal line, Close, Restore, Terms of Use, Privacy Policy | "Eat well without planning" |
+| – | Offer, a second flow | A discount, one plan, a purchase button, the renewal line, Close, Restore, Terms of Use, Privacy Policy | "50% off yearly Premium" |
 
 **A stage demo.** When the user asks to set up the demo for the stage, or "as it is", keep the recipe content unchanged and build everything: the quiz, the paywall with the products, and the offer. Write the flow copy for the recipe app, as in the Example column, in `en` and `zh-Hans`.
 
@@ -56,8 +56,13 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
      - Claude Code: `claude plugin marketplace update adapty`, then `claude plugin update adapty-skills@adapty`
      - Codex: `codex plugin marketplace upgrade adapty`, then `codex plugin add adapty-skills@adapty`
      - Gemini CLI: run `gemini skills install https://github.com/adaptyteam/adapty-skills --path plugin/skills --consent` again: it replaces the old skills
-   - Find the user's Adapty app: `adapty apps list --page-size 100 --json`. If there are several apps, ask which one to use, and suggest a separate app for the demo: the demo adds products whose store IDs cannot be changed later. If they have none, ask, then `adapty apps create --title "<name>" --platform ios --apple-bundle-id com.adapty.adaptydemoapp`. Ignore what `apps create` prints: run `adapty apps list --page-size 100 --json` again and take the app ID and the public key (`sdk_key`) only from there.
-1. Ask the user one question: what is the product, and what do its users want to achieve? Skip it if they already told you, or if they want the demo as it is (then skip step 2 too). If they want a paywall or an offer, also ask for the links to their Terms of Use and Privacy Policy. If they have none, use the links of the stage demo (see [Screens](#screens)) and tell them.
+   - Find the user's Adapty app: `adapty apps list --page-size 100 --json`. If there are several apps, ask which one to use, and suggest a separate app for the demo: the demo adds products whose store IDs cannot be changed later. If they have none, ask, then `adapty apps create --title "<name>" --platform ios --apple-bundle-id com.adapty.adaptydemoapp`. Any bundle ID works for a run in the simulator: if the user gives their own, use it. To run on a device, see [Build and test](#build-and-test). Ignore what `apps create` prints: run `adapty apps list --page-size 100 --json` again and take the app ID and the public key (`sdk_key`) only from there.
+1. Ask the user, in one message:
+   - What is the product, and what do its users want to achieve? Skip this if they already told you.
+   - Do they want a paywall after the quiz, and a discount offer (a second flow)? Both need test products (see [below](#products-and-test-purchases)).
+   - If they want either: the links to their Terms of Use and Privacy Policy. If they have none, use the links of the stage demo (see [Screens](#screens)) and tell them.
+
+   If they want the demo as it is, skip these questions and step 2: a stage demo has the paywall and the offer, with the links of the stage demo.
 2. Edit `DemoContent.swift`: the name, the emoji, the colors, the labels, 3 goals, 12 to 24 cards. Write every text in English and Simplified Chinese. Use emoji instead of images. The rules:
    - Every goal has at least one free card of 10 minutes or less. The shortest time the user can pick is 10 minutes.
    - Every card takes at least 1 minute.
@@ -67,8 +72,13 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    - White text sits on `accentColor`, and black text on `offerColor`. Each pair needs a contrast of at least 4.5:1.
    - Mark two cards per goal `isPremium: true`: with an offer flow, these cards are locked and open the offer. Keep the short free card of each goal from the first rule free.
    - The launch screen shows `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset/Contents.json`. Put the same color there as in `accentColor`: change only `red`, `green` and `blue`, written as hex strings like `"0x0E"`.
-3. Build the flow with `flow-generator`, following [What the demo must show](#what-the-demo-must-show) and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Write all the copy for the user's product: the goal question, the time question, the result (for a stage demo, for the recipe app). Add the paywall and the offer when the user asks for them, or for a stage demo: first create the products (see [below](#products-and-test-purchases)), then build those screens.
+3. Build the flow with `flow-generator`, following [What the demo must show](#what-the-demo-must-show) and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Write all the copy for the user's product: the goal question, the time question, the result (for a stage demo, for the recipe app). Add the paywall and the offer when the user asks for them, or for a stage demo: first create the products (see [below](#products-and-test-purchases)), then build those screens. If the user asks for a paywall or an offer after step 1, first ask for their Terms of Use and Privacy Policy links, as in step 1.
    The app already has the `minutes_picker` element and handles `quiz_completed`. If `flow-generator` offers to write a custom element view or action handlers, or to hand the app code to another skill, decline: the app side is done.
+   Some steps of `flow-generator` do not apply here:
+   - The storyboard in this guide is the design. Do not run the `paywall-teardown` or `onboarding-teardown` skills, and do not ask for a reference screenshot.
+   - `verify-config.py` warns that the 10, 15 and 30 buttons sit inside the fallback of the custom element `minutes_picker`, and that the Terms of Use and Privacy Policy URLs are untranslated in `zh-Hans`. Both are expected: leave them.
+   - The skill's "Resolve the CLI" block installs or updates the global Adapty CLI with `npm i -g`. Do not change the user's global install without asking: run the skill's commands with `ADAPTY="npx --yes adapty@latest"`, and the block skips the install.
+   - Do not send the skill's feedback note (`adapty feedback`) without asking the user.
 4. Show the preview to the user. Publish only after they agree: `adapty flows publish --app <APP_ID> <FLOW_ID> --yes`. Then repeat `adapty flows get <FLOW_ID> --app <APP_ID> --json` until `status` is `published`. If it is `publication_failed`, `adapty flows config get <FLOW_ID> --app <APP_ID> --json` shows why.
 5. Create a placement for the flow. A placement ID cannot be renamed, so confirm `intro` with the user first. `segment_ids: []` means all users:
 
@@ -118,7 +128,7 @@ All of them are **Set by the app**.
 
 ### Screens
 
-1. **Goal.** A **Close** button in the top corner: on the first launch it skips the quiz, on a retake it leaves it. One question with three answers. Use a single choice group `goal`: the custom ID of each answer is the `id` of a goal from `DemoContent.goals`. The IDs must match.
+1. **Goal.** A **Close** button in the top corner: on the first launch it skips the quiz, on a retake it leaves it. One question with three answers. Use a single choice group `goal`: the custom ID of each answer is the `id` of a goal from `DemoContent.goals`. The IDs must match. Tapping an answer selects it and opens the Time screen: there is no Continue button.
 2. **Time.** Sets `minutes` with the native picker (below). A text on the screen shows `minutes`. Add a back button and the same **Close** button.
    The button that leaves this screen runs two actions in this order:
    1. Custom action `quiz_completed` with two arguments: `goal` = the selected option of the group `goal`, `minutes` = the variable `minutes`
@@ -130,7 +140,8 @@ All of them are **Set by the app**.
    - An **On app value** trigger on `plan_ready`: if `true`, go to the result screen after the same 1 second. It catches an answer that comes late.
 4. **Result.** Shows `match_count`, for example "5 recipes, up to 15 min". Hide the number while it is `0`. Show the time only while `minutes_applied` is `true`. Use the singular when the count is 1.
    The button on this screen runs a condition: if `is_premium` is `true`, **Close**. Otherwise go to the paywall.
-5. **Paywall.** Optional. The title depends on `goal`; the benefits can too. It needs products, see [below](#products-and-test-purchases). Without them, skip this screen and close the flow from the result: a purchase button without a product blocks publishing. Add **Restore** and links to the user's own Terms of Use and Privacy Policy, each with a tap area of at least 44 points. For a stage demo of the recipe app, use `https://www.apple.com/legal/internet-services/itunes/dev/stdeula/` for Terms of Use and `https://adapty.io/privacy/` for Privacy Policy.
+5. **Paywall.** Optional. The title depends on `goal`; the benefits can too. Every benefit must be true for what the app shows, for example access to all premium cards. No promises like new content every week. It needs products, see [below](#products-and-test-purchases). Without them, skip this screen and close the flow from the result: a purchase button without a product blocks publishing.
+   Under the purchase button, add a short renewal line in both languages, for example "Renews automatically until you cancel. Cancel anytime in the App Store settings." App Store review requires it for subscriptions. Do not repeat it as a benefit. Under it, add **Restore** and links to the user's own Terms of Use and Privacy Policy, each with a tap area of at least 44 points. For a stage demo of the recipe app, use `https://www.apple.com/legal/internet-services/itunes/dev/stdeula/` for Terms of Use and `https://adapty.io/privacy/` for Privacy Policy, and in `zh-Hans` the renewal line "到期自动续订，可随时在 App Store 设置中取消。".
 6. The last button, and the close button of the paywall, must run the **Close** action. Without it, the user cannot leave the flow.
 
 ### Native time picker
@@ -146,7 +157,7 @@ The picker offers 10 to 60 minutes in steps of 5. The text of the screen can sho
 
 ### Offer, optional
 
-A second flow in the placement `home_offer`: one screen with a discount, a purchase button, a close button, Restore and links to the user's Terms of Use and Privacy Policy (for a stage demo, the links of the paywall). Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. The app opens it from the banner and from locked cards. At each launch, once the quiz has loaded (if it shows), the app preloads the offer. If that fails, it tries again after the next quiz, offer open or restore, until one preload works. Then it reads the offer from the cache first, so it opens quickly; a newly published offer shows up after the next launch. A test device skips the cache and asks the server first. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
+A second flow in the placement `home_offer`: one screen with a discount, a purchase button, the renewal line of the paywall under it, a close button, Restore and links to the user's Terms of Use and Privacy Policy (for a stage demo, the links of the paywall). Create the products first (at least `demo.premium.yearly.offer`, see [below](#products-and-test-purchases)): a purchase button without a product blocks publishing. `demo.premium.yearly.offer` is its own yearly product at $19.99, and it renews at the same price. Write the price as "/ year" or "per year", never "for the first year". The app opens it from the banner and from locked cards. At each launch, once the quiz has loaded (if it shows), the app preloads the offer. If that fails, it tries again after the next quiz, offer open or restore, until one preload works. Then it reads the offer from the cache first, so it opens quickly; a newly published offer shows up after the next launch. A test device skips the cache and asks the server first. Without it, set `offerPlacementId` to `""`: premium cards then stay open, and the banner is hidden.
 
 ## Products and test purchases
 
