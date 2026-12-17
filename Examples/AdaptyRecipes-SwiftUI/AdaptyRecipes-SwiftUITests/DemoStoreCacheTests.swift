@@ -139,12 +139,10 @@ struct DemoStoreCacheTests {
         memory.isIntroFinished = true
         let store = DemoStore.test(client: client, memory: memory)
         let start = Task { await store.start() }
-        await settle()
-        #expect(client.events.last == "preload home_offer")
+        #expect(await eventually { client.events.last == "preload home_offer" })
 
         let retake = Task { await store.loadIntro() }
-        await settle()
-        #expect(store.isFlowPresented)
+        #expect(await eventually { store.isFlowPresented })
 
         client.releasePreload()
         await start.value

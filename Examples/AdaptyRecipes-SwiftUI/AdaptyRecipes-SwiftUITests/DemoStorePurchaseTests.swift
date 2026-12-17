@@ -1,4 +1,5 @@
 @testable import AdaptyRecipes_SwiftUI
+import AdaptyUI
 import Testing
 
 @MainActor
@@ -127,6 +128,88 @@ struct DemoStorePurchaseTests {
         #expect(store.flowMessage?.title.en == "Restore failed")
         #expect(store.flowMessage?.title.zh == "恢复购买失败")
         #expect(store.log.entries.first?.name == "restore")
+    }
+
+    /// The user tapped Restore, then Close before it ended. The alert must not wait for the next flow.
+    @Test func restoreThatEndsWhileTheFlowClosesSaysSoAfterItIsGone() async {
+        let store = await presentedStore()
+        store.closeFlow()
+
+        store.restoreFinished(ProfileSnapshot(profileId: "p", isPremium: false))
+        #expect(store.flowMessage == nil)
+        // An alert shown while the flow is still closing would be dropped.
+        #expect(store.message == nil)
+        store.flowDidDisappear()
+
+        #expect(store.message?.title.en == "Nothing to restore")
+    }
+
+    @Test func restoreThatEndsAfterTheFlowIsGoneSaysSoAtOnce() async {
+        let store = await presentedStore()
+        store.closeFlow()
+        store.flowDidDisappear()
+
+        store.restoreFinished(ProfileSnapshot(profileId: "p", isPremium: false))
+
+        #expect(store.flowMessage == nil)
+        #expect(store.message?.title.en == "Nothing to restore")
+    }
+
+    @Test func purchaseThatFailsWhileTheFlowClosesSaysSoAfterItIsGone() async {
+        let store = await presentedStore()
+        store.closeFlow()
+
+        store.flowActionFailed("purchase", FakeError())
+        #expect(store.flowMessage == nil)
+        #expect(store.message == nil)
+        store.flowDidDisappear()
+
+        #expect(store.message?.title.en == "Purchase failed")
+    }
+
+    @Test func restoreThatFailsAfterTheFlowIsGoneSaysSoAtOnce() async {
+        let store = await presentedStore()
+        store.closeFlow()
+        store.flowDidDisappear()
+
+        store.flowActionFailed("restore", FakeError())
+
+        #expect(store.flowMessage == nil)
+        #expect(store.message?.title.en == "Restore failed")
+    }
+
+    /// Only one alert waits for the flow to go: the first one, which says why the flow closed.
+    @Test func failureWhileTheStoppedFlowClosesKeepsTheFirstAlert() async {
+        let store = await presentedStore()
+        store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
+
+        store.flowActionFailed("purchase", FakeError())
+        store.flowDidDisappear()
+
+        #expect(store.message?.title.en == "The flow stopped")
+    }
+
+    @Test func purchaseWithoutPremiumWhileTheStoppedFlowClosesKeepsTheFirstAlert() async {
+        let store = await presentedStore()
+        store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
+
+        store.purchaseFinished(.success(ProfileSnapshot(profileId: "p", isPremium: false)))
+        store.flowDidDisappear()
+
+        #expect(store.message?.title.en == "The flow stopped")
+    }
+
+    /// An alert left from the last flow must not show up over the next one.
+    @Test func nextFlowOpensWithoutTheLastFlowsAlert() async {
+        let store = await presentedStore()
+        store.flowActionFailed("purchase", FakeError())
+        store.closeFlow()
+        store.flowDidDisappear()
+
+        await store.loadIntro()
+
+        #expect(store.isFlowPresented)
+        #expect(store.flowMessage == nil)
     }
 
     @Test func restoreFromTheProfileScreenUpdatesPremium() async {

@@ -164,7 +164,8 @@ final class LiveAdaptyClient: AdaptyClient {
 
     func profileUpdates() -> AsyncStream<ProfileSnapshot> {
         let accessLevelId = accessLevelId
-        return AsyncStream { continuation in
+        // Keeps only the newest profile for a slow listener, like `Adapty.profileUpdates`.
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let task = Task {
                 for await profile in Adapty.profileUpdates {
                     continuation.yield(ProfileSnapshot(profile, accessLevelId: accessLevelId))

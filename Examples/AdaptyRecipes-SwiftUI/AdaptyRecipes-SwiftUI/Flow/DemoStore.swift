@@ -77,6 +77,7 @@ final class DemoStore: ObservableObject {
     private let console: @MainActor (String) -> Void
 
     /// Waits until the flow is gone: SwiftUI drops an alert shown while a full screen cover is closing.
+    /// It holds one alert, and the first one stays: it says why the flow closed.
     private var messageAfterFlow: Message?
 
     init(
@@ -219,8 +220,8 @@ final class DemoStore: ObservableObject {
         profile = newProfile
         guard isFlowPresented, isPremium != wasPremium, let flow = activeFlow?.flow else { return }
         let values: [String: any Sendable] = [FlowContract.PlanReady.isPremium: isPremium]
-        flow.sendAppMessage(["type": "set_variables", "values": values])
-        log.add(.toFlow, "set_variables", values)
+        flow.sendAppMessage(FlowContract.SetVariables.message(values))
+        log.add(.toFlow, FlowContract.SetVariables.type, values)
     }
 
     // MARK: - Intro
@@ -305,6 +306,8 @@ final class DemoStore: ObservableObject {
 
     private func present(_ flow: LoadedFlow, isIntro: Bool) {
         activeFlow = ActiveFlow(flow: flow, isIntro: isIntro)
+        // An alert left from the last flow must not show up over this one.
+        flowMessage = nil
         productFailures = 0
         isFlowPresented = true
     }
@@ -342,8 +345,8 @@ final class DemoStore: ObservableObject {
         memory.answers = newAnswers
 
         let values = FlowContract.PlanReady.values(for: selection, isPremium: isPremium)
-        activeFlow?.flow.sendAppMessage(["type": "set_variables", "values": values])
-        log.add(.toFlow, "set_variables", values)
+        activeFlow?.flow.sendAppMessage(FlowContract.SetVariables.message(values))
+        log.add(.toFlow, FlowContract.SetVariables.type, values)
     }
 
     /// The flow asked to close, or the user finished it.
@@ -403,6 +406,8 @@ final class DemoStore: ObservableObject {
             // Defence in depth: flowDidDisappear cancels this task, and no new flow opens while the closed one is kept,
             // so the ID check only matters if the cancellation comes after the sleep has already ended.
             guard let self, !self.isFlowPresented, self.activeFlow?.id == id else { return }
+            // Shows in Data exchange which path let the flow go.
+            self.log.add(.note, LocalizedText(en: "Flow released after the grace period", zh: "宽限期后已释放流程").value)
             self.flowDidDisappear()
         }
     }
@@ -420,7 +425,7 @@ final class DemoStore: ObservableObject {
                 // A flow on screen or still closing shows it once it is gone: SwiftUI drops an alert shown while the cover
                 // is closing. Without a flow, a pending message would wait for the next one, so it is shown at once.
                 if activeFlow != nil {
-                    messageAfterFlow = notActive
+                    messageAfterFlow = messageAfterFlow ?? notActive
                 } else {
                     message = notActive
                 }
@@ -439,7 +444,7 @@ final class DemoStore: ObservableObject {
         if isPremium {
             closeFlow()
         } else {
-            flowMessage = Self.nothingToRestore
+            showFromFlow(Self.nothingToRestore)
         }
     }
 
@@ -449,7 +454,19 @@ final class DemoStore: ObservableObject {
         let title: LocalizedText = name == "restore"
             ? .init(en: "Restore failed", zh: "恢复购买失败")
             : .init(en: "Purchase failed", zh: "购买失败")
-        flowMessage = Message(title: title, text: Self.describe(error))
+        showFromFlow(Message(title: title, text: Self.describe(error)))
+    }
+
+    /// Over the flow while it is open. A purchase or a restore can end after the user closed the flow: the alert then
+    /// waits until the flow is gone, as SwiftUI drops an alert shown while the cover is closing, or shows at once without a flow.
+    private func showFromFlow(_ alert: Message) {
+        if isFlowPresented {
+            flowMessage = alert
+        } else if activeFlow != nil {
+            messageAfterFlow = messageAfterFlow ?? alert
+        } else {
+            message = alert
+        }
     }
 
     func restorePurchases() async {

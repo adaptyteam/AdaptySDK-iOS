@@ -449,6 +449,22 @@ struct DemoStoreTests {
         #expect(client.sentMessages.isEmpty)
     }
 
+    /// A closing flow still exists, but it no longer takes messages.
+    @Test func premiumChangeWhileTheFlowClosesSendsNothing() async {
+        let store = DemoStore.test(client: client)
+        await store.loadIntro()
+        await settle()
+        #expect(client.isListeningToProfile)
+        store.closeFlow()
+        #expect(store.activeFlow != nil)
+
+        client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
+        await settle()
+
+        #expect(store.isPremium)
+        #expect(client.sentMessages.isEmpty)
+    }
+
     // MARK: - One flow at a time
 
     @Test func offerTappedWhileTheIntroLoadsDoesNotLoadASecondFlow() async {
@@ -530,6 +546,31 @@ struct DemoStoreTests {
         await store.openOffer()
 
         #expect(client.loadedPlacements == ["intro", "home_offer"])
+    }
+
+    /// A stage run shows in Data exchange which path let the closed flow go.
+    @Test func flowReleasedByTheGracePeriodIsNoted() async {
+        let store = DemoStore.test(client: client, flowGoneGracePeriod: .milliseconds(10))
+        await store.loadIntro()
+        store.closeFlow()
+
+        #expect(await eventually { store.activeFlow == nil })
+
+        #expect(store.log.entries.contains {
+            $0.kind == .note && isText($0.name, either: "Flow released after the grace period", or: "宽限期后已释放流程")
+        })
+    }
+
+    @Test func flowReportedGoneIsNotNotedAsGracePeriod() async {
+        let store = DemoStore.test(client: client, flowGoneGracePeriod: .milliseconds(10))
+        await store.loadIntro()
+        store.closeFlow()
+        store.flowDidDisappear()
+        try? await Task.sleep(for: .milliseconds(50))
+
+        #expect(!store.log.entries.contains {
+            isText($0.name, either: "Flow released after the grace period", or: "宽限期后已释放流程")
+        })
     }
 
     /// The quiz buttons are off while a flow loads, is open or is closing, and while a restore runs: a tap would do nothing.

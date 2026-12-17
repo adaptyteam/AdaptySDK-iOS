@@ -41,6 +41,15 @@ struct FlowContractTests {
         #expect(values.count == 4)
     }
 
+    /// The flow applies the values only from a message of this type.
+    @Test func setVariablesMessageCarriesTheValues() {
+        let message = FlowContract.SetVariables.message(["is_premium": true])
+
+        #expect(message["type"] as? String == "set_variables")
+        #expect((message["values"] as? [String: any Sendable])?["is_premium"] as? Bool == true)
+        #expect(message.count == 2)
+    }
+
     /// AGENTS.md promises 10 to 60 minutes in steps of 5.
     @Test func pickerOffersTenToSixtyInStepsOfFive() {
         #expect(FlowContract.MinutesPicker.options == [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60])

@@ -70,7 +70,9 @@ struct DemoContentTests {
             DemoContent.detailsTitle, DemoContent.stepsTitle, DemoContent.offerTitle, DemoContent.offerSubtitle,
         ]
         let texts = labels + DemoContent.items.flatMap { [$0.title] + $0.details + $0.steps } + DemoContent.goals.map(\.title)
-        #expect(texts.allSatisfy { !$0.en.isEmpty && !$0.zh.isEmpty })
+        // A text of spaces looks empty on screen.
+        let blank = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        #expect(texts.allSatisfy { !blank($0.en) && !blank($0.zh) })
     }
 }
 

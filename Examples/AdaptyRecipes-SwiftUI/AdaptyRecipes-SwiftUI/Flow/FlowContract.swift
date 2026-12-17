@@ -34,6 +34,15 @@ enum FlowContract {
         }
     }
 
+    /// App -> flow. The message that sets the flow's "Set by the app" variables.
+    enum SetVariables {
+        static let type = "set_variables"
+
+        static func message(_ values: [String: any Sendable]) -> [String: any Sendable] {
+            ["type": type, "values": values]
+        }
+    }
+
     /// App -> flow. The answer to `quiz_completed`. In the flow, these variables are "Set by the app".
     enum PlanReady {
         /// Number: how many cards fit the answers.
