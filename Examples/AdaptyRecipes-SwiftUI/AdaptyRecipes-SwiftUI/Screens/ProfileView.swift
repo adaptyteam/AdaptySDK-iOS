@@ -10,6 +10,7 @@ struct ProfileView: View {
     @EnvironmentObject private var store: DemoStore
     @State private var isRestoring = false
     @State private var isIdCopied = false
+    @State private var copyCount = 0
 
     var body: some View {
         NavigationStack {
@@ -54,13 +55,16 @@ struct ProfileView: View {
                         Button {
                             UIPasteboard.general.string = profileId
                             isIdCopied = true
+                            copyCount += 1
                             UIAccessibility.post(notification: .announcement, argument: LocalizedText(en: "Copied", zh: "已复制").value)
-                            Task {
-                                try? await Task.sleep(for: .seconds(2))
-                                isIdCopied = false
-                            }
                         } label: {
                             Text(verbatim: profileId).font(.footnote.monospaced())
+                        }
+                        // A new copy restarts the wait: SwiftUI cancels the previous task when the id changes.
+                        .task(id: copyCount) {
+                            guard copyCount > 0 else { return }
+                            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                            isIdCopied = false
                         }
                     } header: {
                         Text(.init(en: "Adapty profile ID", zh: "Adapty 用户 ID"))

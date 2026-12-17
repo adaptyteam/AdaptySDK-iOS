@@ -41,7 +41,11 @@ struct DemoContentTests {
     }
 
     @Test func textsAreFilledInBothLanguages() {
-        let texts = DemoContent.items.flatMap { [$0.title] + $0.details + $0.steps } + DemoContent.goals.map(\.title)
+        let labels = [
+            DemoContent.appName, DemoContent.itemOne, DemoContent.itemMany, DemoContent.allItemsTitle,
+            DemoContent.detailsTitle, DemoContent.stepsTitle, DemoContent.offerTitle, DemoContent.offerSubtitle,
+        ]
+        let texts = labels + DemoContent.items.flatMap { [$0.title] + $0.details + $0.steps } + DemoContent.goals.map(\.title)
         #expect(texts.allSatisfy { !$0.en.isEmpty && !$0.zh.isEmpty })
     }
 }
