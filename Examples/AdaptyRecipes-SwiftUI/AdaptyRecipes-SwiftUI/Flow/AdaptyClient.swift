@@ -99,7 +99,7 @@ final class LiveAdaptyClient: AdaptyClient {
         let configuration = AdaptyConfiguration
             .builder(withAPIKey: settings.publicKey)
             .with(serverCluster: settings.useChinaCluster ? .cn : .default)
-            .with(logLevel: .info)
+            .with(logLevel: .verbose)
             .build()
         if !isAdaptyActive {
             try await Adapty.activate(with: configuration)
