@@ -443,14 +443,19 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         let displacedSizing = sizing
         self.frameView = frameView
         frameView.adopt(self)
+        newSizing?.isContested = false
         if let displaced, displaced.attachment === self {
             displaced.yield(self)
             if let displacedSizing, displacedSizing !== newSizing {
                 // Another live node of the occurrence (a second one, or an outgoing view in a removal
                 // transition): exactly one frame owns the attachment, this one waits with its fallback.
-                Log.ui.warn("custom element \(label) is shown by two nodes, the earlier one shows its fallback until it can take over")
                 displacedSizing.attachment = nil
                 displacedSizing.isContested = true
+                // Warn only for a node that is still a contender after this turn.
+                DispatchQueue.main.async { [weak self, weak displaced] in
+                    guard let self, let displaced, displaced.waitingOn === self, !isDisposed else { return }
+                    Log.ui.warn("custom element \(label) is shown by two nodes, the earlier one shows its fallback until it can take over")
+                }
                 displaced.waitingOn = self
                 waiters.removeAll { $0.frame == nil || $0.frame === displaced }
                 waiters.append(Waiter(frame: displaced, sizing: displacedSizing))
@@ -1032,7 +1037,10 @@ final class HostedSlotSizingModel {
 final class AdaptyUIHostedSlotSizing: ObservableObject {
     @Published private(set) var generation = 0
     /// Another slot view of the same occurrence owns the attachment: this one shows its fallback.
-    @Published var isContested = false
+    /// Not published: it is written inside view updates; the re-run is queued by `invalidate()`.
+    var isContested = false {
+        didSet { if isContested != oldValue { invalidate() } }
+    }
     /// A new attachment (attach or re-adoption) re-runs the layout (Rev 11 §4.2).
     weak var attachment: HostedSlotAttachment? {
         didSet { if attachment !== oldValue { invalidate() } }
@@ -1250,13 +1258,14 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
     func updateUIView(_ frameView: AdaptyUIHostedElementFrameView, context _: Context) {
         // Another occurrence at this position (the slot is keyed by occurrence, so this is a
         // guard): the old one is let go and this one attaches; contexts never cross.
+        // A waiting node stays unserved until the owner leaves; no re-attach on parent updates.
+        if case let .occurrence(_, occurrence, _) = source, frameView.waitingOn?.occurrence == occurrence { return }
         if case let .occurrence(_, occurrence, claimant) = source,
            frameView.attachment?.occurrence != occurrence || frameView.attachment?.claimant != claimant {
             frameView.dismantle()
             attach(into: frameView)
             return
         }
-        if sizing.isContested { return }
         guard let attachment = frameView.attachment else { return }
         attachment.container.isContentShown = contentShown
         attachment.hostWidth = hostWidth

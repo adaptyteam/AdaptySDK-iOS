@@ -247,7 +247,7 @@ struct HostedElementHostTests {
         #expect(probe.renderers.single?.events == ["attached:1"])
     }
 
-    @Test("An animated switch between two branches with the same occurrence keeps one renderer shown in the incoming branch")
+    @Test("An animated switch between two branches with the same occurrence shows the ready content on the incoming node")
     func animatedBranchSwitchKeepsTheIncomingNode() async throws {
         let fixture = try Fixture()
         let probe = FactoryProbe()
@@ -260,20 +260,70 @@ struct HostedElementHostTests {
                 source: .occurrence(registry, fixture.occurrence, claimant: claimant),
                 factory: probe.factory,
                 context: context,
-                hostWidth: 320
+                hostWidth: 320,
+                fallback: AnyView(Color.red.frame(height: 20))
             ).id(tag)
         }
         let window = render(root)
         try await pollUntil { probe.renderers.count == 1 }
         let attachment = try #require(registry.peek(fixture.occurrence))
+        let child = UIView()
+        let binding = try #require(attachment.beginBinding(child: child))
+        binding.mountPoint.addSubview(child)
+        binding.didMount()
+        try await pollUntil { probe.renderers[0].offers.first != nil }
+        binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
+        try await pollUntil { attachment.isReady }
 
         model.alternate = true
-        try await Task.sleep(for: .milliseconds(1000))
+        // The outgoing node waits with its fallback while it is removed; the incoming one shows the content.
+        try await pollUntil(timeout: .seconds(5)) {
+            window.rootViewController?.view.layoutIfNeeded()
+            return attachment.container.window != nil && attachment.container.isGateOpen
+                && attachment.sizing?.isContested == false && attachment.sizing?.attachment === attachment
+        }
+        // The removal transition is over: still one renderer, still shown, never ended.
+        try await Task.sleep(for: .milliseconds(600))
         window.rootViewController?.view.layoutIfNeeded()
         #expect(probe.renderers.count == 1)
+        #expect(probe.renderers[0].events == ["attached:1"])
         #expect(!attachment.isDisposed)
-        #expect(attachment.container.window != nil)
+        #expect(attachment.container.window != nil && attachment.container.isGateOpen)
         #expect(attachment.sizing?.isContested == false)
+        withExtendedLifetime(window) {}
+    }
+
+    @Test("A real duplicate in a hosting controller keeps one owner across parent updates")
+    func duplicateSurvivesParentUpdates() async throws {
+        let fixture = try Fixture()
+        let probe = FactoryProbe()
+        let registry = AdaptyUIHostedElementRegistry()
+        let claimant = ObjectIdentifier(probe)
+        let context = fixture.context()
+        let model = HarnessModel()
+        let root = TwoSlots(model: model) { width in
+            AdaptyUIHostedElementSlot(
+                source: .occurrence(registry, fixture.occurrence, claimant: claimant),
+                factory: probe.factory,
+                context: context,
+                hostWidth: width,
+                fallback: AnyView(Color.red.frame(height: 20))
+            )
+        }
+        let window = render(root)
+        try await pollUntil { probe.renderers.count == 1 }
+        let attachment = try #require(registry.peek(fixture.occurrence))
+        try await pollUntil { attachment.sizing?.isContested == false && attachment.container.superview != nil }
+        let owner = attachment.sizing
+        for width in [300, 280, 260, 240] {
+            model.hostWidth = CGFloat(width)
+            try await Task.sleep(for: .milliseconds(100))
+            window.rootViewController?.view.layoutIfNeeded()
+        }
+        #expect(probe.renderers.count == 1)
+        #expect(!attachment.isDisposed)
+        #expect(attachment.sizing === owner, "no ping-pong between the two nodes")
+        #expect(owner?.isContested == false)
         withExtendedLifetime(window) {}
     }
 
@@ -930,5 +980,17 @@ private struct AnimatedBranches<Slot: View>: View {
             }
         }
         .animation(.linear(duration: 0.3), value: model.alternate)
+    }
+}
+
+private struct TwoSlots<Slot: View>: View {
+    @ObservedObject var model: HarnessModel
+    let slot: (CGFloat?) -> Slot
+
+    var body: some View {
+        VStack {
+            slot(model.hostWidth)
+            slot(model.hostWidth)
+        }
     }
 }
