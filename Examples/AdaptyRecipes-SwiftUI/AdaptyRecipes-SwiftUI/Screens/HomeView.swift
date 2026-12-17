@@ -240,6 +240,7 @@ private struct ItemLink<Content: View>: View {
             if store.isLocked(item) {
                 Button { Task { await store.openOffer() } } label: { content() }
                     .disabled(!store.canStartFlow)
+                    .accessibilityHint(LocalizedText(en: "Opens the offer", zh: "打开优惠").value)
             } else {
                 NavigationLink(value: item.id) { content() }
             }

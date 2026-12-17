@@ -80,7 +80,7 @@ final class FakeAdaptyClient: AdaptyClient {
         return restoreResult
     }
 
-    /// Keeps only the newest profile for a slow listener, like `Adapty.profileUpdates`.
+    /// Keeps only the newest profile, like the SDK's stream (which also replays the latest profile on subscribe).
     func profileUpdates() -> AsyncStream<ProfileSnapshot> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { profileContinuation = $0 }
     }

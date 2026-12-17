@@ -421,7 +421,7 @@ final class DemoStore: ObservableObject {
             self.profile = profile
             if !profile.isPremium {
                 log.problem("purchase", "The purchase did not unlock the access level \(settings.accessLevelId). Link the product to it in Adapty, or check AppConfig.accessLevelId.")
-                let notActive = Message(title: .init(en: "Premium is not active", zh: "高级版未开通"), text: Self.seeDataExchange)
+                let notActive = Message(title: .init(en: "Premium is not active", zh: "高级版未开通"), text: Self.premiumNotUnlocked)
                 // A flow on screen or still closing shows it once it is gone: SwiftUI drops an alert shown while the cover
                 // is closing. Without a flow, a pending message would wait for the next one, so it is shown at once.
                 if activeFlow != nil {
@@ -451,10 +451,7 @@ final class DemoStore: ObservableObject {
     /// `name` is "purchase" or "restore".
     func flowActionFailed(_ name: String, _ error: any Error) {
         log.problem(name, Self.describe(error))
-        let title: LocalizedText = name == "restore"
-            ? .init(en: "Restore failed", zh: "恢复购买失败")
-            : .init(en: "Purchase failed", zh: "购买失败")
-        showFromFlow(Message(title: title, text: Self.describe(error)))
+        showFromFlow(name == "restore" ? Self.restoreFailed : Self.purchaseFailed)
     }
 
     /// Over the flow while it is open. A purchase or a restore can end after the user closed the flow: the alert then
@@ -486,7 +483,7 @@ final class DemoStore: ObservableObject {
             message = isPremium ? Self.restored : Self.nothingToRestore
         } catch {
             log.problem("restore", Self.describe(error))
-            message = Message(title: .init(en: "Could not restore", zh: "无法恢复购买"), text: Self.describe(error))
+            message = Self.restoreFailed
         }
     }
 
@@ -502,9 +499,19 @@ final class DemoStore: ObservableObject {
         text: LocalizedText(en: "There is no active subscription.", zh: "当前没有生效中的订阅。").value
     )
 
-    private static let seeDataExchange = LocalizedText(
-        en: "The details are in Profile > Data exchange.",
-        zh: "详情见“我的 > 数据交换”。"
+    /// The raw error is hard to read on a projector: the alerts point to the log, which keeps it.
+    private static let tryAgain = LocalizedText(
+        en: "Try again. The details are in Profile > Data exchange.",
+        zh: "请重试。详情见“我的 > 数据交换”。"
+    ).value
+
+    private static let restoreFailed = Message(title: .init(en: "Could not restore purchases", zh: "无法恢复购买"), text: tryAgain)
+
+    private static let purchaseFailed = Message(title: .init(en: "Could not complete the purchase", zh: "无法完成购买"), text: tryAgain)
+
+    private static let premiumNotUnlocked = LocalizedText(
+        en: "The purchase went through, but it did not unlock Premium. The details are in Profile > Data exchange.",
+        zh: "购买已完成，但没有开通高级版。详情见“我的 > 数据交换”。"
     ).value
 
     private static func seeDataExchange(placementId: String) -> String {

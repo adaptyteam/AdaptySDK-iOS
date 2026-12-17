@@ -42,7 +42,11 @@ struct DemoStorePurchaseTests {
 
         #expect(store.message?.title.en == "Premium is not active")
         #expect(store.message?.title.zh == "高级版未开通")
-        #expect(isText(store.message?.text, either: "The details are in Profile > Data exchange.", or: "详情见“我的 > 数据交换”。"))
+        #expect(isText(
+            store.message?.text,
+            either: "The purchase went through, but it did not unlock Premium. The details are in Profile > Data exchange.",
+            or: "购买已完成，但没有开通高级版。详情见“我的 > 数据交换”。"
+        ))
     }
 
     /// The flow can be gone already, for example after the grace period. The alert must not wait for the next flow.
@@ -113,10 +117,12 @@ struct DemoStorePurchaseTests {
         store.flowActionFailed("purchase", FakeError())
 
         #expect(store.isFlowPresented)
-        #expect(store.flowMessage?.title.en == "Purchase failed")
-        #expect(store.flowMessage?.title.zh == "购买失败")
-        #expect(store.flowMessage?.text == "fake error")
+        #expect(store.flowMessage?.title.en == "Could not complete the purchase")
+        #expect(store.flowMessage?.title.zh == "无法完成购买")
+        // The raw error is hard to read on a projector: it goes to the log.
+        #expect(isText(store.flowMessage?.text, either: "Try again. The details are in Profile > Data exchange.", or: "请重试。详情见“我的 > 数据交换”。"))
         #expect(store.log.entries.first?.kind == .problem)
+        #expect(store.log.entries.first?.values == "fake error")
     }
 
     @Test func failedRestoreInTheFlowSaysSoOverTheFlow() async {
@@ -125,8 +131,9 @@ struct DemoStorePurchaseTests {
         store.flowActionFailed("restore", FakeError())
 
         #expect(store.isFlowPresented)
-        #expect(store.flowMessage?.title.en == "Restore failed")
-        #expect(store.flowMessage?.title.zh == "恢复购买失败")
+        #expect(store.flowMessage?.title.en == "Could not restore purchases")
+        #expect(store.flowMessage?.title.zh == "无法恢复购买")
+        #expect(isText(store.flowMessage?.text, either: "Try again. The details are in Profile > Data exchange.", or: "请重试。详情见“我的 > 数据交换”。"))
         #expect(store.log.entries.first?.name == "restore")
     }
 
@@ -164,7 +171,7 @@ struct DemoStorePurchaseTests {
         #expect(store.message == nil)
         store.flowDidDisappear()
 
-        #expect(store.message?.title.en == "Purchase failed")
+        #expect(store.message?.title.en == "Could not complete the purchase")
     }
 
     @Test func restoreThatFailsAfterTheFlowIsGoneSaysSoAtOnce() async {
@@ -175,7 +182,7 @@ struct DemoStorePurchaseTests {
         store.flowActionFailed("restore", FakeError())
 
         #expect(store.flowMessage == nil)
-        #expect(store.message?.title.en == "Restore failed")
+        #expect(store.message?.title.en == "Could not restore purchases")
     }
 
     /// Only one alert waits for the flow to go: the first one, which says why the flow closed.
@@ -229,8 +236,11 @@ struct DemoStorePurchaseTests {
 
         await store.restorePurchases()
 
-        #expect(store.message?.text == "fake error")
-        #expect(store.log.entries.contains { $0.kind == .problem && $0.name == "restore" })
+        // The same title as a failed restore inside the flow.
+        #expect(store.message?.title.en == "Could not restore purchases")
+        #expect(store.message?.title.zh == "无法恢复购买")
+        #expect(isText(store.message?.text, either: "Try again. The details are in Profile > Data exchange.", or: "请重试。详情见“我的 > 数据交换”。"))
+        #expect(store.log.entries.contains { $0.kind == .problem && $0.name == "restore" && $0.values == "fake error" })
     }
 
     @Test func restoreWithoutAKeyDoesNothing() async {

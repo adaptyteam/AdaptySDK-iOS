@@ -566,11 +566,17 @@ struct DemoStoreTests {
         await store.loadIntro()
         store.closeFlow()
         store.flowDidDisappear()
-        try? await Task.sleep(for: .milliseconds(50))
 
-        #expect(!store.log.entries.contains {
-            isText($0.name, either: "Flow released after the grace period", or: "宽限期后已释放流程")
-        })
+        // A second flow is never reported gone, so the grace period lets it go. Once that has happened, any note
+        // for the first flow would be in the log too: only the second flow's note may be there.
+        await store.loadIntro()
+        store.closeFlow()
+        #expect(await eventually { store.activeFlow == nil })
+
+        let notes = store.log.entries.filter {
+            $0.kind == .note && isText($0.name, either: "Flow released after the grace period", or: "宽限期后已释放流程")
+        }
+        #expect(notes.count == 1)
     }
 
     /// The quiz buttons are off while a flow loads, is open or is closing, and while a restore runs: a tap would do nothing.
@@ -711,11 +717,17 @@ struct DemoStoreTests {
     }
 
     @Test(arguments: [
+        (AdaptyUIError.platformNotSupported, true),
+        (AdaptyUIError.adaptyNotActivated, true),
         (AdaptyUIError.adaptyUINotActivated, true),
+        (AdaptyUIError.activateOnce, true),
+        (AdaptyUIError.webKit(FakeError()), true),
         (AdaptyUIError.navigatorNotFound("main"), true),
+        (AdaptyUIError.wrongComponentType("x"), false),
+        (AdaptyUIError.wrongAssetType("x"), false),
         (AdaptyUIError.jsException("x"), false),
         (AdaptyUIError.invalidActionURL("x"), false),
-        (AdaptyUIError.wrongAssetType("x"), false),
+        (AdaptyUIError.unsupportedURLScheme("x"), false),
     ])
     func onlyErrorsThatBreakTheFlowCloseIt(error: AdaptyUIError, closes: Bool) {
         #expect(error.closesFlow == closes)
