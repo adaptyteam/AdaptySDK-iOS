@@ -58,7 +58,7 @@ private extension ExchangeEntry.Kind {
 
     var color: Color {
         switch self {
-        case .fromFlow: DemoContent.accentColor
+        case .fromFlow: .accentForeground
         case .toFlow: .blue
         case .note: .secondary
         case .problem: .red

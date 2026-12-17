@@ -122,6 +122,24 @@ struct DemoStoreTests {
         #expect(store.isFlowPresented)
     }
 
+    @Test func errorTextNeverShowsTheKey() async {
+        struct KeyInURL: Error, CustomStringConvertible {
+            var description: String { "GET /sdk/in-apps/public_live_sCC5f9Jo.abcdef/flow/ 404" }
+        }
+        client.flowError = KeyInURL()
+        let store = makeStore()
+
+        await store.start()
+
+        guard case let .failed(text) = store.introState else {
+            Issue.record("expected the error screen")
+            return
+        }
+        #expect(!text.contains("sCC5f9Jo"))
+        #expect(text.contains("public_live_…"))
+        #expect(!store.log.entries.contains { $0.values?.contains("sCC5f9Jo") == true })
+    }
+
     @Test func failedFirstLaunchShowsTheFullScreenError() async {
         client.flowError = FakeError()
         let store = makeStore()

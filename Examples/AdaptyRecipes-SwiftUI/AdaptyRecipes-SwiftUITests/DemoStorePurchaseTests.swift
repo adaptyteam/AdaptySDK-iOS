@@ -74,7 +74,8 @@ struct DemoStorePurchaseTests {
         await store.restorePurchases()
 
         #expect(store.isPremium)
-        #expect(store.message == nil)
+        // The user tapped a button: say that it worked.
+        #expect(store.message?.title.en == "Purchases restored")
     }
 
     @Test func failedRestoreFromTheProfileScreenSaysSo() async {

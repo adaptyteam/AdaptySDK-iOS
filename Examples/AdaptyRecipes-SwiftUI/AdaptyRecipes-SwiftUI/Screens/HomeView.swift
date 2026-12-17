@@ -3,15 +3,17 @@
 //  AdaptyRecipes-SwiftUI
 //
 
+import Combine
 import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var store: DemoStore
+    @State private var path: [String] = []
 
     var body: some View {
         let selection = store.selection
 
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HomeHeader(selection: selection)
@@ -40,6 +42,8 @@ struct HomeView: View {
                 }
             }
         }
+        // New quiz answers give a new main screen: a recipe opened before is no longer what the user expects.
+        .onReceive(store.$answers.dropFirst().removeDuplicates()) { _ in path = [] }
     }
 }
 
@@ -203,11 +207,14 @@ private struct ConnectCard: View {
                 : .init(en: "Connect your Adapty account", zh: "连接你的 Adapty 账户"))
                 .font(.title3.bold())
             if isKeyInvalid {
-                Text(.init(en: "The key must start with public_live_.", zh: "公钥应以 public_live_ 开头。"))
+                Text(.init(
+                    en: "Check that you copied the whole public key. It starts with public_live_.",
+                    zh: "请确认复制了完整的公钥，它以 public_live_ 开头。"
+                ))
             }
             ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(verbatim: "\(index + 1).").font(.body.bold().monospacedDigit()).foregroundColor(DemoContent.accentColor)
+                    Text(verbatim: "\(index + 1).").font(.body.bold().monospacedDigit()).foregroundColor(.accentForeground)
                     Text(step)
                 }
             }

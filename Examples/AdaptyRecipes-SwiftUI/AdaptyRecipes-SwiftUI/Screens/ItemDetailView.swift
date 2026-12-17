@@ -30,7 +30,7 @@ struct ItemDetailView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(verbatim: "\(index + 1)")
                                 .font(.title3.bold().monospacedDigit())
-                                .foregroundColor(DemoContent.accentColor)
+                                .foregroundColor(.accentForeground)
                             Text(step)
                         }
                     }

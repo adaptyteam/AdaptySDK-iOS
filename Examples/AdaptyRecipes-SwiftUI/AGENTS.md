@@ -10,6 +10,7 @@ Work only in this folder. Do not change the SDK in the parent folders.
 |---|---|
 | `AdaptyRecipes-SwiftUI/Config/AppConfig.swift` | Public SDK key, placement IDs, access level, China cluster |
 | `AdaptyRecipes-SwiftUI/Config/DemoContent.swift` | App name, emoji, colors, labels, quiz goals, cards |
+| `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset` | The launch screen color: set it to the same color as `accentColor` |
 
 You do not need to change other files. New Swift files in `AdaptyRecipes-SwiftUI/` join the project automatically.
 
@@ -29,6 +30,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    - Exactly 3 goals and 12 to 24 cards.
    - Card and goal IDs are unique. Every card's `goalId` is the `id` of a goal.
    - No text is empty in either language.
+   - The launch screen shows `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset/Contents.json`. Put the same color there as in `accentColor`: change only `red`, `green` and `blue`, written as hex strings like `"0x0E"`.
 3. Build the flow with `flow-generator` and the contract below. Write the texts in two locales, `en` and `zh-Hans`. Rewrite all the copy for the user's product: the goal question, the time question, the result. Add the paywall only if the user asks for it: first create the products (see [below](#products-and-test-purchases)), then build the paywall screen.
 4. Show the preview to the user. Publish only after they agree: `adapty flows publish --app <APP_ID> <FLOW_ID> --yes`. Then repeat `adapty flows get <FLOW_ID> --app <APP_ID> --json` until `status` is `published`. If it is `publication_failed`, `adapty flows config get <FLOW_ID> --app <APP_ID> --json` shows why.
 5. Create a placement for the flow. A placement ID cannot be renamed, so confirm `intro` with the user first. `segment_ids: []` means all users:
@@ -68,8 +70,8 @@ All of them are **Set by the app**.
 
 ### Screens
 
-1. **Goal.** One question with three answers. Use a single choice group `goal`: the custom ID of each answer is the `id` of a goal from `DemoContent.goals`. The IDs must match.
-2. **Time.** Sets `minutes`. Use the native picker (below) or three buttons: 10, 15 and 30 minutes. Add a back button.
+1. **Goal.** A **Close** button in the top corner: on the first launch it skips the quiz, on a retake it leaves it. One question with three answers. Use a single choice group `goal`: the custom ID of each answer is the `id` of a goal from `DemoContent.goals`. The IDs must match.
+2. **Time.** Sets `minutes`. Use the native picker (below) or three buttons: 10, 15 and 30 minutes. Add a back button and the same **Close** button.
    The button that leaves this screen runs two actions in this order:
    1. Custom action `quiz_completed` with two arguments: `goal` = the selected option of the group `goal`, `minutes` = the variable `minutes`
    2. Navigate to the loading screen
@@ -137,6 +139,7 @@ For an Adapty account on the China data center, set `useChinaCluster` to `true` 
 
 ## Check the result
 
+- The launch screen has the same color as the app
 - The quiz opens on the first launch
 - Two different goals give two different main screens
 - Profile > Data exchange shows `quiz_completed` with both arguments, then `set_variables` with four values

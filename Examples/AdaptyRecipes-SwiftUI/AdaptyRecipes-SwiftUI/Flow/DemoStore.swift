@@ -124,7 +124,7 @@ final class DemoStore: ObservableObject {
             log.problem("activate", failure)
             activation = nil
         } else {
-            log.add(.note, "Adapty SDK activated")
+            log.add(.note, LocalizedText(en: "Adapty SDK activated", zh: "Adapty SDK 已激活").value)
             listenToProfile()
         }
         return failure
@@ -222,7 +222,7 @@ final class DemoStore: ObservableObject {
 
     private func loadFlow(placementId: String) async throws -> LoadedFlow {
         let flow = try await client.loadFlow(placementId: placementId)
-        log.add(.note, "Flow loaded", ["placement": placementId, "flow": flow.name])
+        log.add(.note, LocalizedText(en: "Flow loaded", zh: "Flow 已加载").value, ["placement": placementId, "flow": flow.name])
         return flow
     }
 
@@ -348,7 +348,7 @@ final class DemoStore: ObservableObject {
             if let failure = await activate() { throw ActivationFailure(reason: failure) }
             profile = try await client.restorePurchases()
             log.add(.note, "restore", ["premium": isPremium])
-            if !isPremium { message = Self.nothingToRestore }
+            message = isPremium ? Self.restored : Self.nothingToRestore
         } catch {
             log.problem("restore", Self.describe(error))
             message = Message(title: .init(en: "Could not restore", zh: "无法恢复购买"), text: Self.describe(error))
@@ -356,6 +356,11 @@ final class DemoStore: ObservableObject {
     }
 
     // MARK: - Texts
+
+    private static let restored = Message(
+        title: .init(en: "Purchases restored", zh: "购买已恢复"),
+        text: LocalizedText(en: "Premium is active.", zh: "高级版已开通。").value
+    )
 
     private static let nothingToRestore = Message(
         title: .init(en: "Nothing to restore", zh: "没有可恢复的购买"),
@@ -369,8 +374,13 @@ final class DemoStore: ObservableObject {
         ).value
     }
 
-    private static func describe(_ error: any Error) -> String {
-        String(describing: error)
+    /// The text of an error, with the SDK key cut short: the screen and the log can end up on a projector.
+    static func describe(_ error: any Error) -> String {
+        String(describing: error).replacingOccurrences(
+            of: #"public_live_[A-Za-z0-9._-]+"#,
+            with: "public_live_…",
+            options: .regularExpression
+        )
     }
 
     private struct ActivationFailure: Error, CustomStringConvertible {

@@ -1,5 +1,6 @@
 @testable import AdaptyRecipes_SwiftUI
 import Testing
+import UIKit
 
 /// The rules from AGENTS.md that DemoContent has to keep when someone rewrites it.
 struct DemoContentTests {
@@ -25,6 +26,12 @@ struct DemoContentTests {
                 "goal \(goal.id)"
             )
         }
+    }
+
+    /// The launch screen takes its color from the AccentColor asset: it has to match the app's color.
+    @Test func launchScreenColorMatchesTheAccent() throws {
+        let asset = try #require(UIColor(named: "AccentColor"), "AccentColor asset is missing")
+        #expect(AccentShade.hex(of: asset) == AccentShade.hex(of: UIColor(DemoContent.accentColor)))
     }
 
     @Test func everyCardTakesSomeTime() {
@@ -68,5 +75,23 @@ struct LocalizedTextTests {
 
         #expect(text.en == "Yoga")
         #expect(text.zh == "Yoga")
+    }
+}
+
+/// Text in the accent color stays readable in the dark appearance.
+struct ReadableAccentTests {
+    @Test func lightAppearanceKeepsTheBrandColor() {
+        #expect(AccentShade.foreground(for: 0x0E7C4A, dark: false) == 0x0E7C4A)
+    }
+
+    @Test(arguments: [UInt32(0x0E7C4A), 0x000000, 0x1A237E, 0x7B1FA2, 0xFFD84D])
+    func darkAppearanceReachesTextContrastOnGroupedCells(hex: UInt32) {
+        let shade = AccentShade.foreground(for: hex, dark: true)
+        // Links sit on the dark grouped cell color, which is lighter than black.
+        #expect(AccentShade.contrast(shade, AccentShade.darkCell) >= 4.5)
+    }
+
+    @Test func lightColorIsLeftAloneInTheDark() {
+        #expect(AccentShade.foreground(for: 0xFFD84D, dark: true) == 0xFFD84D)
     }
 }

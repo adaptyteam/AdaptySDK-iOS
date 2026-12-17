@@ -15,7 +15,7 @@ struct AdaptyRecipes_SwiftUIApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(store)
-                .tint(DemoContent.accentColor)
+                .tint(Color.accentForeground)
                 .task { await store.start() }
         }
     }
