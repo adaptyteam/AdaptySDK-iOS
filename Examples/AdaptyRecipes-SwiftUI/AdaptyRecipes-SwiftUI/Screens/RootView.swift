@@ -45,10 +45,10 @@ struct RootView: View {
             didReceiveError: { store.flowReportedError($0) },
             didFailLoadingProducts: { store.productsFailedToLoad($0) },
             showAlertItem: $store.flowMessage,
-            showAlertBuilder: { Alert(title: Text($0.title), message: Text($0.text)) }
+            showAlertBuilder: { $0.alert }
         )
         .alert(item: $store.message) {
-            Alert(title: Text($0.title), message: Text($0.text))
+            $0.alert
         }
     }
 }
@@ -124,5 +124,12 @@ struct IntroErrorView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color(.systemBackground).ignoresSafeArea())
+    }
+}
+
+private extension DemoStore.Message {
+    /// The button is set here: the app bundle has no Chinese localization, so the system "OK" stays English.
+    var alert: Alert {
+        Alert(title: Text(title), message: Text(text), dismissButton: .default(Text(.init(en: "OK", zh: "好"))))
     }
 }

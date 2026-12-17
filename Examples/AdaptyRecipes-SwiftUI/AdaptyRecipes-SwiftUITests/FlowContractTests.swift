@@ -14,6 +14,9 @@ struct FlowContractTests {
         ("20" as any Sendable, 20),
         (Double.nan as any Sendable, nil),
         (Double.infinity as any Sendable, nil),
+        (1e30 as any Sendable, nil),
+        (100_000.0 as any Sendable, nil),
+        (15.5 as any Sendable, 16),
         (true as any Sendable, nil),
         ("twenty" as any Sendable, nil),
     ])
@@ -36,6 +39,11 @@ struct FlowContractTests {
         #expect(values["minutes_applied"] as? Bool == true)
         #expect(values["is_premium"] as? Bool == true)
         #expect(values.count == 4)
+    }
+
+    /// AGENTS.md promises 10 to 60 minutes in steps of 5.
+    @Test func pickerOffersTenToSixtyInStepsOfFive() {
+        #expect(FlowContract.MinutesPicker.options == Array(stride(from: 10, through: 60, by: 5)))
     }
 
     @Test func pickerOptionsIncludeTheInitialValue() {

@@ -56,5 +56,11 @@ struct IntroMemoryTests {
         let two = DemoSettings(publicKey: key, introPlacementId: "intro_v2", offerPlacementId: "", accessLevelId: "premium", useChinaCluster: false)
 
         #expect(IntroMemory.scope(for: one) != IntroMemory.scope(for: two))
+
+        let otherKey = DemoSettings(
+            publicKey: "public_live_" + String(repeating: "d", count: 30), introPlacementId: "intro",
+            offerPlacementId: "", accessLevelId: "premium", useChinaCluster: false
+        )
+        #expect(IntroMemory.scope(for: one) != IntroMemory.scope(for: otherKey))
     }
 }

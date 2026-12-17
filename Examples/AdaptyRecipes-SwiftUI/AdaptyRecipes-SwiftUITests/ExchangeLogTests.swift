@@ -57,4 +57,34 @@ struct ExchangeLogTests {
 
         #expect(log.entries.count == 2)
     }
+
+    @Test func pickerValueAfterAnotherEntryIsNotMerged() {
+        let log = ExchangeLog()
+
+        log.add(.fromFlow, "quiz_completed")
+        log.add(.toFlow, "minutes_picker", ["minutes": 20], coalesce: true)
+        log.add(.toFlow, "set_variables")
+        log.add(.toFlow, "minutes_picker", ["minutes": 25], coalesce: true)
+
+        #expect(log.entries.map(\.name) == ["minutes_picker", "set_variables", "minutes_picker", "quiz_completed"])
+    }
+
+    @Test func sameNameOfAnotherKindIsNotMerged() {
+        let log = ExchangeLog()
+
+        log.add(.fromFlow, "minutes_picker", coalesce: true)
+        log.add(.toFlow, "minutes_picker", coalesce: true)
+
+        #expect(log.entries.count == 2)
+    }
+
+    @Test func problemKeepsItsMessage() {
+        let log = ExchangeLog()
+
+        log.problem("restore", "no connection")
+
+        #expect(log.entries.first?.kind == .problem)
+        #expect(log.entries.first?.name == "restore")
+        #expect(log.entries.first?.values?.contains("no connection") == true)
+    }
 }

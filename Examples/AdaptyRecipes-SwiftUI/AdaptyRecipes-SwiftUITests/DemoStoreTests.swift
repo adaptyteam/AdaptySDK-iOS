@@ -40,7 +40,8 @@ struct DemoStoreTests {
 
     // MARK: - Activation
 
-    @Test func activatesOnceWhenStartRetakeAndOfferOverlap() async {
+    /// The busy guard: the second and third calls return before they reach the SDK.
+    @Test func startRetakeAndOfferTogetherOpenOneFlow() async {
         client.holdsActivation = true
         let store = makeStore()
 
@@ -129,6 +130,30 @@ struct DemoStoreTests {
         await settle()
 
         #expect(store.introState == .failed("fake error"))
+    }
+
+    @Test func failedActivationOnARetakeShowsAnAlertAndKeepsTheMainScreen() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        client.activationError = FakeError()
+        let store = makeStore(memory: memory)
+
+        await store.loadIntro()
+
+        #expect(store.introState == .hidden)
+        #expect(store.message != nil)
+    }
+
+    @Test func fatalErrorInTheOfferLeavesTheIntroAlone() async {
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = makeStore(memory: memory)
+        await store.openOffer()
+
+        store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
+
+        #expect(memory.isIntroFinished)
+        #expect(!store.isFlowPresented)
     }
 
     @Test func failedRetakeShowsAnAlertAndKeepsTheMainScreen() async {
@@ -506,6 +531,12 @@ struct DemoStoreTests {
         #expect(makeStore().isLocked(card))
         #expect(!makeStore(settings: .test(offerPlacementId: "")).isLocked(card))
         #expect(!makeStore(settings: .test(key: "")).isLocked(card))
+    }
+
+    @Test func offerBannerShowsOnlyWhenTheOfferCanOpen() {
+        #expect(makeStore().showsOffer)
+        #expect(!makeStore(settings: .test(offerPlacementId: "")).showsOffer)
+        #expect(!makeStore(settings: .test(key: "")).showsOffer)
     }
 
     @Test func premiumUserSeesNoLocks() async {

@@ -27,4 +27,12 @@ struct MinutesPickerTests {
         #expect(start.minutes == 10)
         #expect(start.sendsOnAppear)
     }
+
+    @Test(arguments: [0.0, -5.0])
+    func valueBelowTheWheelStartsAtTheShortestOption(flowValue: Double) {
+        let start = MinutesPickerStart(flowValue: flowValue)
+
+        #expect(start.minutes == 10)
+        #expect(start.sendsOnAppear)
+    }
 }
