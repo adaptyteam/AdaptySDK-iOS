@@ -98,8 +98,8 @@ struct NotABuilderFlow: Error, Equatable, CustomStringConvertible {
 
     var text: LocalizedText {
         LocalizedText(
-            en: "The placement \(placementId) has no Flow Builder layout. Add a flow made in Flow Builder to it.",
-            zh: "版位 \(placementId) 中没有用 Flow Builder 制作的流程，请为它添加一个。"
+            en: "The placement “\(placementId)” has no Flow Builder layout. Add a flow made in Flow Builder to it.",
+            zh: "版位“\(placementId)”中没有用 Flow Builder 制作的流程，请为它添加一个。"
         )
     }
 

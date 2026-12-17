@@ -6,7 +6,7 @@ struct DemoStorePurchaseTests {
     let client = FakeAdaptyClient()
 
     func presentedStore(memory: IntroMemory = .empty()) async -> DemoStore {
-        let store = DemoStore(client: client, settings: .test(), memory: memory, links: .none)
+        let store = DemoStore.test(client: client, memory: memory)
         await store.loadIntro()
         return store
     }
@@ -28,6 +28,45 @@ struct DemoStorePurchaseTests {
         let problem = store.log.entries.first { $0.kind == .problem }
         #expect(problem?.values?.contains("premium") == true)
         #expect(!store.isFlowPresented)
+    }
+
+    /// The flow closes either way: without an alert the user would not know why nothing unlocked.
+    @Test func purchaseThatUnlocksNothingSaysSoAfterTheFlowCloses() async {
+        let store = await presentedStore()
+
+        store.purchaseFinished(.success(ProfileSnapshot(profileId: "p", isPremium: false)))
+        // An alert shown while the flow is still closing would be dropped.
+        #expect(store.message == nil)
+        store.flowDidDisappear()
+
+        #expect(store.message?.title.en == "Premium is not active")
+        #expect(store.message?.title.zh == "高级版未开通")
+        #expect(isText(store.message?.text, either: "The details are in Profile > Data exchange.", or: "详情见“我的 > 数据交换”。"))
+    }
+
+    /// The flow can be gone already, for example after the grace period. The alert must not wait for the next flow.
+    @Test func purchaseThatUnlocksNothingAfterTheFlowIsGoneSaysSoAtOnce() async {
+        let store = await presentedStore()
+        store.closeFlow()
+        store.flowDidDisappear()
+
+        store.purchaseFinished(.success(ProfileSnapshot(profileId: "p", isPremium: false)))
+        #expect(store.message?.title.en == "Premium is not active")
+
+        store.message = nil
+        await store.loadIntro()
+        store.handle(.close)
+        store.flowDidDisappear()
+        #expect(store.message == nil)
+    }
+
+    @Test func purchaseThatUnlocksPremiumClosesTheFlowWithoutAnAlert() async {
+        let store = await presentedStore()
+
+        store.purchaseFinished(.success(ProfileSnapshot(profileId: "p", isPremium: true)))
+        store.flowDidDisappear()
+
+        #expect(store.message == nil)
     }
 
     @Test func purchaseInTheIntroRemembersTheIntroAsFinished() async {
@@ -73,13 +112,26 @@ struct DemoStorePurchaseTests {
         store.flowActionFailed("purchase", FakeError())
 
         #expect(store.isFlowPresented)
+        #expect(store.flowMessage?.title.en == "Purchase failed")
+        #expect(store.flowMessage?.title.zh == "购买失败")
         #expect(store.flowMessage?.text == "fake error")
         #expect(store.log.entries.first?.kind == .problem)
     }
 
+    @Test func failedRestoreInTheFlowSaysSoOverTheFlow() async {
+        let store = await presentedStore()
+
+        store.flowActionFailed("restore", FakeError())
+
+        #expect(store.isFlowPresented)
+        #expect(store.flowMessage?.title.en == "Restore failed")
+        #expect(store.flowMessage?.title.zh == "恢复购买失败")
+        #expect(store.log.entries.first?.name == "restore")
+    }
+
     @Test func restoreFromTheProfileScreenUpdatesPremium() async {
         client.restoreResult = ProfileSnapshot(profileId: "p", isPremium: true)
-        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: .none)
+        let store = DemoStore.test(client: client)
 
         await store.restorePurchases()
 
@@ -90,7 +142,7 @@ struct DemoStorePurchaseTests {
 
     @Test func failedRestoreFromTheProfileScreenSaysSo() async {
         client.restoreError = FakeError()
-        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: .none)
+        let store = DemoStore.test(client: client)
 
         await store.restorePurchases()
 
@@ -99,7 +151,7 @@ struct DemoStorePurchaseTests {
     }
 
     @Test func restoreWithoutAKeyDoesNothing() async {
-        let store = DemoStore(client: client, settings: .test(key: ""), memory: .empty(), links: .none)
+        let store = DemoStore.test(client: client, settings: .test(key: ""))
 
         await store.restorePurchases()
 
@@ -108,7 +160,7 @@ struct DemoStorePurchaseTests {
     }
 
     @Test func restoreFromTheProfileScreenWithoutPurchasesSaysSo() async {
-        let store = DemoStore(client: client, settings: .test(), memory: .empty(), links: .none)
+        let store = DemoStore.test(client: client)
 
         await store.restorePurchases()
 

@@ -23,11 +23,19 @@ struct ProfileView: View {
                     Button {
                         Task { await store.restorePurchases() }
                     } label: {
-                        Text(.init(en: "Restore purchases", zh: "恢复购买"))
+                        HStack {
+                            Text(.init(en: "Restore purchases", zh: "恢复购买"))
+                            if store.isRestoring {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
                     }
                     .disabled(!store.canRestore)
                     Button { Task { await store.loadIntro() } } label: {
-                        Text(.init(en: "Retake the quiz", zh: "重新答题"))
+                        Text(store.hasAnswers
+                            ? .init(en: "Retake the quiz", zh: "重新答题")
+                            : .init(en: "Take the quiz", zh: "开始答题"))
                     }
                     .disabled(!store.canStartFlow)
                 }

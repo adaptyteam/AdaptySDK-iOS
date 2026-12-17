@@ -2,8 +2,6 @@
 //  AdaptyRecipes_SwiftUIApp.swift
 //  AdaptyRecipes-SwiftUI
 //
-//  Created by Aleksey Goncharov on 28.06.2024.
-//
 
 import SwiftUI
 

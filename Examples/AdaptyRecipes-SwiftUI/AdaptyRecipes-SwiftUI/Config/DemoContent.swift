@@ -20,10 +20,10 @@ enum DemoContent {
     static let itemOne: LocalizedText = .init(en: "recipe", zh: "道食谱")
     static let itemMany: LocalizedText = .init(en: "recipes", zh: "道食谱")
     static let allItemsTitle: LocalizedText = .init(en: "All recipes", zh: "全部食谱")
-    static let detailsTitle: LocalizedText = .init(en: "Ingredients", zh: "食材")
+    static let detailsTitle: LocalizedText = .init(en: "Main ingredients", zh: "主要食材")
     static let stepsTitle: LocalizedText = .init(en: "Steps", zh: "步骤")
 
-    static let offerTitle: LocalizedText = .init(en: "Premium, 50% off", zh: "高级版 5 折")
+    static let offerTitle: LocalizedText = .init(en: "Premium, 50% off", zh: "高级版 5折")
     static let offerSubtitle: LocalizedText = .init(en: "Unlock all recipes", zh: "解锁全部食谱")
 
     /// The flow sends one of these ids as the `goal` argument.
@@ -166,7 +166,7 @@ enum DemoContent {
             ]
         ),
         DemoItem(
-            id: "carrot_soup", emoji: "🥕", title: .init(en: "Carrot and ginger soup", zh: "胡萝卜姜味浓汤"),
+            id: "carrot_soup", emoji: "🥕", title: .init(en: "Carrot and ginger soup", zh: "姜香胡萝卜浓汤"),
             minutes: 35, goalId: "healthy",
             details: [.init(en: "500 g carrots", zh: "胡萝卜 500 克"), .init(en: "Ginger", zh: "姜"), .init(en: "Vegetable stock", zh: "蔬菜高汤")],
             steps: [
@@ -196,7 +196,7 @@ enum DemoContent {
             ]
         ),
         DemoItem(
-            id: "pancakes", emoji: "🥞", title: .init(en: "Family pancakes", zh: "家庭松饼"),
+            id: "pancakes", emoji: "🥞", title: .init(en: "Family pancakes", zh: "家常松饼"),
             minutes: 10, goalId: "family",
             details: [.init(en: "200 g flour", zh: "面粉 200 克"), .init(en: "2 eggs", zh: "鸡蛋 2 个"), .init(en: "300 ml milk", zh: "牛奶 300 毫升")],
             steps: [
@@ -228,7 +228,7 @@ enum DemoContent {
         DemoItem(
             id: "chicken_wings", emoji: "🍗", title: .init(en: "Cola chicken wings", zh: "可乐鸡翅"),
             minutes: 35, goalId: "family",
-            details: [.init(en: "10 chicken wings", zh: "鸡翅 10 个"), .init(en: "330 ml cola", zh: "可乐 330 毫升"), .init(en: "Soy sauce", zh: "酱油")],
+            details: [.init(en: "10 chicken wings", zh: "鸡翅中 10 个"), .init(en: "330 ml cola", zh: "可乐 330 毫升"), .init(en: "Soy sauce", zh: "酱油")],
             steps: [
                 .init(en: "Brown the wings on both sides.", zh: "鸡翅两面煎黄。"),
                 .init(en: "Add the cola and soy sauce.", zh: "倒入可乐和酱油。"),
@@ -271,7 +271,7 @@ enum DemoContent {
             details: [.init(en: "4 eggs", zh: "鸡蛋 4 个"), .init(en: "120 g flour", zh: "面粉 120 克"), .init(en: "Strawberries and cream", zh: "草莓和奶油")],
             steps: [
                 .init(en: "Whip the eggs with sugar.", zh: "鸡蛋加糖打发。"),
-                .init(en: "Fold in the flour and bake.", zh: "翻拌入面粉后烘烤。"),
+                .init(en: "Fold in the flour and bake.", zh: "筛入面粉，翻拌均匀后烘烤。"),
                 .init(en: "Fill with cream and strawberries.", zh: "夹入奶油和草莓。"),
             ]
         ),

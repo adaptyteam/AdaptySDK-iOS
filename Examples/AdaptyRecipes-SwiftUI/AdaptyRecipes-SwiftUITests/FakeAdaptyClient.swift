@@ -1,7 +1,8 @@
 @testable import AdaptyRecipes_SwiftUI
 import Foundation
 
-/// Stands in for the Adapty SDK. Each call can be held until the test releases it.
+/// Stands in for the Adapty SDK. Activation, flow loads, the fallback file, the preload and the restore
+/// can be held until the test releases them.
 @MainActor
 final class FakeAdaptyClient: AdaptyClient {
     var activationError: Error?
@@ -11,7 +12,9 @@ final class FakeAdaptyClient: AdaptyClient {
     var fallbackError: Error?
     var preloadError: Error?
 
-    /// Every SDK call in order, such as "activate", "fallback", "load intro from server", "preload home_offer".
+    /// The SDK calls in order, such as "activate", "fallback", "load intro from server", "preload home_offer".
+    /// Each call is written when it starts, except "fallback": it is written when the file is set, after a hold,
+    /// so a test can tell whether a flow loaded before the file was ready. A restore is not here: see `restoreCalls`.
     private(set) var events: [String] = []
 
     private(set) var activatedKeys: [String] = []
@@ -26,8 +29,10 @@ final class FakeAdaptyClient: AdaptyClient {
     var holdsFlow = false
     var holdsFallback = false
     var holdsRestore = false
+    var holdsPreload = false
     private var heldRestores: [CheckedContinuation<Void, Never>] = []
     private var heldFallbacks: [CheckedContinuation<Void, Never>] = []
+    private var heldPreloads: [CheckedContinuation<Void, Never>] = []
 
     func activate(_ settings: DemoSettings) async throws {
         activatedKeys.append(settings.publicKey)
@@ -60,6 +65,9 @@ final class FakeAdaptyClient: AdaptyClient {
 
     func preloadFlows(placementIds: [String]) async throws {
         events.append("preload " + placementIds.joined(separator: ","))
+        if holdsPreload {
+            await withCheckedContinuation { heldPreloads.append($0) }
+        }
         if let preloadError { throw preloadError }
     }
 
@@ -72,8 +80,9 @@ final class FakeAdaptyClient: AdaptyClient {
         return restoreResult
     }
 
+    /// Keeps only the newest profile for a slow listener, like `Adapty.profileUpdates`.
     func profileUpdates() -> AsyncStream<ProfileSnapshot> {
-        AsyncStream { profileContinuation = $0 }
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { profileContinuation = $0 }
     }
 
     /// Lets every held activation finish, and stops holding new ones.
@@ -104,6 +113,13 @@ final class FakeAdaptyClient: AdaptyClient {
         heldFallbacks.removeAll()
     }
 
+    /// Lets every held preload finish, and stops holding new ones.
+    func releasePreload() {
+        holdsPreload = false
+        heldPreloads.forEach { $0.resume() }
+        heldPreloads.removeAll()
+    }
+
     func sendProfile(_ profile: ProfileSnapshot) {
         profileContinuation?.yield(profile)
     }
@@ -130,10 +146,33 @@ extension DemoSettings {
     }
 }
 
+extension DemoStore {
+    /// A store on the fake SDK. The console line goes nowhere.
+    static func test(
+        client: FakeAdaptyClient,
+        settings: DemoSettings = .test(),
+        memory: IntroMemory = .empty(),
+        links: LinkOpener = .none,
+        console: @escaping @MainActor (String) -> Void = { _ in },
+        fallbackFile: URL? = nil,
+        flowGoneGracePeriod: Duration = .seconds(2)
+    ) -> DemoStore {
+        DemoStore(
+            client: client, settings: settings, memory: memory, links: links,
+            console: console, fallbackFile: fallbackFile, flowGoneGracePeriod: flowGoneGracePeriod
+        )
+    }
+}
+
 extension IntroMemory {
     static func empty() -> IntroMemory {
         IntroMemory(defaults: UserDefaults(suiteName: UUID().uuidString)!, scope: "test")
     }
+}
+
+/// A message text is in the device language: the check holds on a device in either language.
+func isText(_ text: String?, either en: String, or zh: String) -> Bool {
+    text == en || text == zh
 }
 
 /// Lets queued tasks on the main actor run.

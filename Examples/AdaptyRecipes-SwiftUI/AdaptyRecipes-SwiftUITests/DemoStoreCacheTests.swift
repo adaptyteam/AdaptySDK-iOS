@@ -8,33 +8,22 @@ struct DemoStoreCacheTests {
     let client = FakeAdaptyClient()
     let fallbackFile = URL(fileURLWithPath: "/demo/fallback.json")
 
-    func makeStore(
-        settings: DemoSettings = .test(),
-        memory: IntroMemory = .empty(),
-        fallbackFile: URL? = nil
-    ) -> DemoStore {
-        DemoStore(
-            client: client, settings: settings, memory: memory,
-            links: .none,
-            fallbackFile: fallbackFile
-        )
-    }
-
     // MARK: - Fallback file
 
     @Test func bundledFallbackFileReachesTheSdkBeforeTheFirstFlow() async throws {
-        let store = makeStore(fallbackFile: fallbackFile)
+        let store = DemoStore.test(client: client, fallbackFile: fallbackFile)
 
         await store.start()
 
         let fallback = try #require(client.events.firstIndex(of: "fallback"))
         let quiz = try #require(client.events.firstIndex(of: "load intro from server"))
         #expect(fallback < quiz)
-        #expect(store.log.entries.contains { $0.kind == .note && $0.name == "Fallback file loaded" })
+        // By the values, not the name: the name is in the device language.
+        #expect(store.log.entries.contains { $0.kind == .note && $0.values == "file: fallback.json" })
     }
 
     @Test func withoutAFallbackFileNothingIsSet() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         await store.start()
 
@@ -43,7 +32,7 @@ struct DemoStoreCacheTests {
 
     @Test func brokenFallbackFileIsReportedAndTheQuizStillOpens() async {
         client.fallbackError = FakeError()
-        let store = makeStore(fallbackFile: fallbackFile)
+        let store = DemoStore.test(client: client, fallbackFile: fallbackFile)
 
         await store.start()
 
@@ -53,7 +42,7 @@ struct DemoStoreCacheTests {
 
     @Test func fallbackFileIsSetOnlyAfterASuccessfulActivation() async {
         client.activationError = FakeError()
-        let store = makeStore(fallbackFile: fallbackFile)
+        let store = DemoStore.test(client: client, fallbackFile: fallbackFile)
         await store.start()
 
         client.activationError = nil
@@ -67,13 +56,14 @@ struct DemoStoreCacheTests {
         client.holdsFallback = true
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
-        let store = makeStore(memory: memory, fallbackFile: fallbackFile)
-        Task { await store.start() }
-        Task { await store.openOffer() }
+        let store = DemoStore.test(client: client, memory: memory, fallbackFile: fallbackFile)
+        let start = Task { await store.start() }
+        let offerTap = Task { await store.openOffer() }
         await settle()
 
         client.releaseFallback()
-        await settle()
+        await start.value
+        await offerTap.value
 
         let fallback = client.events.firstIndex(of: "fallback")
         let offer = client.events.firstIndex(of: "load home_offer from cache")
@@ -85,13 +75,13 @@ struct DemoStoreCacheTests {
 
     @Test func offerIsPreloadedAfterTheQuizHasLoaded() async {
         client.holdsFlow = true
-        let store = makeStore()
-        Task { await store.start() }
+        let store = DemoStore.test(client: client)
+        let start = Task { await store.start() }
         await settle()
         #expect(!client.events.contains("preload home_offer"))
 
         client.releaseFlow()
-        await settle()
+        await start.value
 
         #expect(client.events.last == "preload home_offer")
     }
@@ -99,7 +89,7 @@ struct DemoStoreCacheTests {
     @Test func offerIsPreloadedWhenTheQuizIsAlreadyDone() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
 
         await store.start()
 
@@ -109,7 +99,7 @@ struct DemoStoreCacheTests {
     /// A launch without a network activates the SDK later, from Try again or a retake. The offer is preloaded then, once.
     @Test func offerIsPreloadedOnceAfterALateActivation() async throws {
         client.activationError = FakeError()
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.start()
         #expect(!client.events.contains("preload home_offer"))
 
@@ -125,8 +115,75 @@ struct DemoStoreCacheTests {
         #expect(quiz < preload)
     }
 
+    /// A preload that failed, for example on a bad network, is tried again at the next chance, and then not again.
+    @Test func failedPreloadIsTriedAgainLater() async {
+        client.preloadError = FakeError()
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = DemoStore.test(client: client, memory: memory)
+        await store.start()
+
+        client.preloadError = nil
+        await store.loadIntro()
+        store.closeFlow()
+        store.flowDidDisappear()
+        await store.loadIntro()
+
+        #expect(client.events.filter { $0 == "preload home_offer" }.count == 2)
+    }
+
+    /// A preload that still runs is not started a second time.
+    @Test func twoPreloadsNeverRunAtOnce() async {
+        client.holdsPreload = true
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = DemoStore.test(client: client, memory: memory)
+        let start = Task { await store.start() }
+        await settle()
+        #expect(client.events.last == "preload home_offer")
+
+        let retake = Task { await store.loadIntro() }
+        await settle()
+        #expect(store.isFlowPresented)
+
+        client.releasePreload()
+        await start.value
+        await retake.value
+        #expect(client.events.filter { $0 == "preload home_offer" }.count == 1)
+    }
+
+    /// After a launch without a network, the offer can be the first call that reaches Adapty.
+    @Test func offerOpenedAfterALateActivationPreloadsTheOffer() async {
+        client.activationError = FakeError()
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = DemoStore.test(client: client, memory: memory)
+        await store.start()
+
+        client.activationError = nil
+        await store.openOffer()
+
+        #expect(client.events == ["activate", "activate", "load home_offer from cache", "preload home_offer"])
+    }
+
+    /// After a launch without a network, a restore can be the first call that reaches Adapty.
+    @Test func restoreAfterALateActivationPreloadsTheOffer() async {
+        client.activationError = FakeError()
+        let memory = IntroMemory.empty()
+        memory.isIntroFinished = true
+        let store = DemoStore.test(client: client, memory: memory)
+        await store.start()
+
+        client.activationError = nil
+        await store.restorePurchases()
+
+        #expect(client.restoreCalls == 1)
+        #expect(client.events == ["activate", "activate", "preload home_offer"])
+        #expect(!store.isRestoring)
+    }
+
     @Test func withoutAnOfferNothingIsPreloaded() async {
-        let store = makeStore(settings: .test(offerPlacementId: ""))
+        let store = DemoStore.test(client: client, settings: .test(offerPlacementId: ""))
 
         await store.start()
 
@@ -135,7 +192,7 @@ struct DemoStoreCacheTests {
 
     @Test func failedActivationPreloadsNothing() async {
         client.activationError = FakeError()
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         await store.start()
 
@@ -146,7 +203,7 @@ struct DemoStoreCacheTests {
         client.preloadError = FakeError()
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         await store.start()
 
         await store.openOffer()
@@ -158,18 +215,20 @@ struct DemoStoreCacheTests {
     @Test func offerIsReadFromTheCacheFirst() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
 
         await store.openOffer()
 
-        #expect(client.events.last == "load home_offer from cache")
+        // Not `last`: the offer preload can come after the offer.
+        #expect(client.events.contains("load home_offer from cache"))
+        #expect(!client.events.contains("load home_offer from server"))
     }
 
     /// The live edit on stage needs the newest version of the quiz.
     @Test func quizIsAlwaysLoadedFromTheServer() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
 
         await store.loadIntro()
 

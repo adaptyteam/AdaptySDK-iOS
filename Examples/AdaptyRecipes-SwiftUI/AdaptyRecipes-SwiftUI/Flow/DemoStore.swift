@@ -61,8 +61,10 @@ final class DemoStore: ObservableObject {
     /// Shared by everything that needs the SDK, so it activates once.
     private var activation: Task<String?, Never>?
     private var isActivated = false
-    /// The offer is preloaded once per launch, after the first successful activation.
+    /// Set once a preload has worked: a preload that failed is tried again at the next chance.
     private var didPreloadOffer = false
+    /// One preload at a time: a second one would ask the server for the same flow again.
+    private var isPreloadingOffer = false
     private let fallbackFile: URL?
     /// How long a closed flow may wait for SwiftUI to report it gone before the store lets it go anyway.
     private let flowGoneGracePeriod: Duration
@@ -183,12 +185,15 @@ final class DemoStore: ObservableObject {
     }
 
     /// Warms the cache with the offer's flow, so it opens quickly. The layout comes from the disk cache or the fallback file.
-    /// Runs once per launch, even when the SDK activates only on a later retry.
+    /// Runs after the launch, a quiz, an opened offer and a restore from the Profile screen, once the SDK is active,
+    /// until one preload works: then not again in this launch.
     private func preloadOffer() async {
-        guard settings.hasOffer, isActivated, !didPreloadOffer else { return }
-        didPreloadOffer = true
+        guard settings.hasOffer, isActivated, !didPreloadOffer, !isPreloadingOffer else { return }
+        isPreloadingOffer = true
+        defer { isPreloadingOffer = false }
         do {
             try await client.preloadFlows(placementIds: [settings.offerPlacementId])
+            didPreloadOffer = true
             log.add(.note, LocalizedText(en: "Offer preloaded", zh: "优惠已预加载").value, ["placement": settings.offerPlacementId])
         } catch {
             log.problem(settings.offerPlacementId, Self.describe(error))
@@ -268,6 +273,12 @@ final class DemoStore: ObservableObject {
     /// The banner and the locked cards that call it exist only while the offer can open.
     func openOffer() async {
         guard connection == .ready, settings.hasOffer, !isBusy else { return }
+        await presentOffer()
+        // After a launch without a network, this can be the first activation that worked.
+        await preloadOffer()
+    }
+
+    private func presentOffer() async {
         loadingPlacementId = settings.offerPlacementId
         defer { loadingPlacementId = nil }
 
@@ -357,7 +368,7 @@ final class DemoStore: ObservableObject {
         dismissFlow(finishesIntro: false)
         messageAfterFlow = Message(
             title: .init(en: "The flow stopped", zh: "流程已停止"),
-            text: LocalizedText(en: "The details are in Profile > Data exchange.", zh: "详情见“我的 > 数据交换”。").value
+            text: LocalizedText(en: "Open it again. The details are in Profile > Data exchange.", zh: "请重新打开。详情见“我的 > 数据交换”。").value
         )
     }
 
@@ -389,6 +400,8 @@ final class DemoStore: ObservableObject {
         flowGoneFallback?.cancel()
         flowGoneFallback = Task { [weak self] in
             do { try await Task.sleep(for: gracePeriod) } catch { return }
+            // Defence in depth: flowDidDisappear cancels this task, and no new flow opens while the closed one is kept,
+            // so the ID check only matters if the cancellation comes after the sleep has already ended.
             guard let self, !self.isFlowPresented, self.activeFlow?.id == id else { return }
             self.flowDidDisappear()
         }
@@ -403,6 +416,14 @@ final class DemoStore: ObservableObject {
             self.profile = profile
             if !profile.isPremium {
                 log.problem("purchase", "The purchase did not unlock the access level \(settings.accessLevelId). Link the product to it in Adapty, or check AppConfig.accessLevelId.")
+                let notActive = Message(title: .init(en: "Premium is not active", zh: "高级版未开通"), text: Self.seeDataExchange)
+                // A flow on screen or still closing shows it once it is gone: SwiftUI drops an alert shown while the cover
+                // is closing. Without a flow, a pending message would wait for the next one, so it is shown at once.
+                if activeFlow != nil {
+                    messageAfterFlow = notActive
+                } else {
+                    message = notActive
+                }
             }
             closeFlow()
         case .pending:
@@ -422,13 +443,23 @@ final class DemoStore: ObservableObject {
         }
     }
 
+    /// `name` is "purchase" or "restore".
     func flowActionFailed(_ name: String, _ error: any Error) {
         log.problem(name, Self.describe(error))
-        flowMessage = Message(title: .init(en: "Something went wrong", zh: "出错了"), text: Self.describe(error))
+        let title: LocalizedText = name == "restore"
+            ? .init(en: "Restore failed", zh: "恢复购买失败")
+            : .init(en: "Purchase failed", zh: "购买失败")
+        flowMessage = Message(title: title, text: Self.describe(error))
     }
 
     func restorePurchases() async {
         guard canRestore else { return }
+        await restore()
+        // After a launch without a network, this can be the first activation that worked.
+        await preloadOffer()
+    }
+
+    private func restore() async {
         isRestoring = true
         defer { isRestoring = false }
         do {
@@ -454,10 +485,15 @@ final class DemoStore: ObservableObject {
         text: LocalizedText(en: "There is no active subscription.", zh: "当前没有生效中的订阅。").value
     )
 
+    private static let seeDataExchange = LocalizedText(
+        en: "The details are in Profile > Data exchange.",
+        zh: "详情见“我的 > 数据交换”。"
+    ).value
+
     private static func seeDataExchange(placementId: String) -> String {
         LocalizedText(
-            en: "Check the placement \(placementId). The details are in Profile > Data exchange.",
-            zh: "请检查版位 \(placementId)。详情见“我的 > 数据交换”。"
+            en: "Check the placement “\(placementId)” in Adapty. The details are in Profile > Data exchange.",
+            zh: "请在 Adapty 中检查版位“\(placementId)”。详情见“我的 > 数据交换”。"
         ).value
     }
 

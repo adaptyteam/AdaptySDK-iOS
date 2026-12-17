@@ -7,24 +7,11 @@ import Testing
 struct DemoStoreTests {
     let client = FakeAdaptyClient()
 
-    func makeStore(
-        settings: DemoSettings = .test(),
-        memory: IntroMemory = .empty(),
-        links: LinkOpener = .none,
-        fallbackFile: URL? = nil,
-        flowGoneGracePeriod: Duration = .seconds(2)
-    ) -> DemoStore {
-        DemoStore(
-            client: client, settings: settings, memory: memory, links: links,
-            fallbackFile: fallbackFile, flowGoneGracePeriod: flowGoneGracePeriod
-        )
-    }
-
     // MARK: - Key
 
     @Test func keyWithSurroundingSpacesIsUsedTrimmed() async {
         let key = "public_live_" + String(repeating: "b", count: 30)
-        let store = makeStore(settings: .test(key: "  \(key)\n"))
+        let store = DemoStore.test(client: client, settings: .test(key: "  \(key)\n"))
 
         #expect(store.connection == .ready)
         await store.start()
@@ -33,7 +20,7 @@ struct DemoStoreTests {
     }
 
     @Test func emptyKeyNeverActivatesTheSDK() async {
-        let store = makeStore(settings: .test(key: ""))
+        let store = DemoStore.test(client: client, settings: .test(key: ""))
 
         await store.start()
         await store.loadIntro()
@@ -46,7 +33,7 @@ struct DemoStoreTests {
     }
 
     @Test func invalidKeyNeverShowsTheIntro() async {
-        let store = makeStore(settings: .test(key: "public_live_short"))
+        let store = DemoStore.test(client: client, settings: .test(key: "public_live_short"))
 
         await store.start()
 
@@ -59,7 +46,7 @@ struct DemoStoreTests {
 
     /// The app starts the store once. A second call, such as when the root view appears again after a flow, starts nothing new.
     @Test func startOnceStartsOnlyOnce() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         let first = store.startOnce()
         let second = store.startOnce()
@@ -74,14 +61,16 @@ struct DemoStoreTests {
     /// The busy guard: the second and third calls return before they reach the SDK.
     @Test func startRetakeAndOfferTogetherOpenOneFlow() async {
         client.holdsActivation = true
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
-        Task { await store.start() }
-        Task { await store.loadIntro() }
-        Task { await store.openOffer() }
+        let start = Task { await store.start() }
+        let retake = Task { await store.loadIntro() }
+        let offer = Task { await store.openOffer() }
         await settle()
         client.releaseActivation()
-        await settle()
+        await start.value
+        await retake.value
+        await offer.value
 
         #expect(client.activatedKeys.count == 1)
         #expect(client.loadedPlacements == ["intro"])
@@ -90,7 +79,7 @@ struct DemoStoreTests {
 
     @Test func failedActivationOnFirstLaunchShowsTheFullScreenError() async {
         client.activationError = FakeError()
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         await store.start()
 
@@ -100,7 +89,7 @@ struct DemoStoreTests {
 
     @Test func failedActivationOnTheOfferShowsAnAlert() async {
         client.activationError = FakeError()
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         await store.openOffer()
 
@@ -114,14 +103,15 @@ struct DemoStoreTests {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         client.holdsActivation = true
-        let store = makeStore(memory: memory, fallbackFile: URL(fileURLWithPath: "/demo/fallback.json"))
+        let store = DemoStore.test(client: client, memory: memory, fallbackFile: URL(fileURLWithPath: "/demo/fallback.json"))
 
         // With the quiz done, the launch only activates, so the offer is not blocked and waits for the same activation.
-        Task { await store.start() }
-        Task { await store.openOffer() }
+        let start = Task { await store.start() }
+        let offer = Task { await store.openOffer() }
         await settle()
         client.releaseActivation()
-        await settle()
+        await start.value
+        await offer.value
 
         #expect(client.activatedKeys.count == 1)
         #expect(client.events.filter { $0 == "fallback" }.count == 1)
@@ -129,7 +119,7 @@ struct DemoStoreTests {
     }
 
     @Test func laterCallersReuseTheActivation() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
         store.closeFlow()
         store.flowDidDisappear()
@@ -142,7 +132,7 @@ struct DemoStoreTests {
 
     @Test func retryAfterFailedActivationStartsListeningToTheProfile() async {
         client.activationError = FakeError()
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.start()
 
         client.activationError = nil
@@ -157,7 +147,7 @@ struct DemoStoreTests {
     // MARK: - Intro
 
     @Test func firstLaunchPresentsTheIntro() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         #expect(store.introState == .loading)
 
         await store.start()
@@ -171,7 +161,7 @@ struct DemoStoreTests {
             var description: String { "GET /sdk/in-apps/public_live_FAKEKEY0.abcdef/flow/ 404" }
         }
         client.flowError = KeyInURL()
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         await store.start()
 
@@ -186,7 +176,7 @@ struct DemoStoreTests {
 
     @Test func failedFirstLaunchShowsTheFullScreenError() async {
         client.flowError = FakeError()
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         await store.start()
 
@@ -197,7 +187,7 @@ struct DemoStoreTests {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         client.activationError = FakeError()
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
 
         await store.loadIntro()
 
@@ -209,28 +199,34 @@ struct DemoStoreTests {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         client.flowError = FakeError()
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
 
         await store.loadIntro()
 
         #expect(store.introState == .hidden)
-        #expect(store.message != nil)
+        #expect(store.message?.title.en == "Could not load the quiz")
+        #expect(isText(
+            store.message?.text,
+            either: "Check the placement “intro” in Adapty. The details are in Profile > Data exchange.",
+            or: "请在 Adapty 中检查版位“intro”。详情见“我的 > 数据交换”。"
+        ))
     }
 
     @Test func retakeShowsTheSplashWhileTheQuizLoads() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         client.holdsFlow = true
-        let store = makeStore(memory: memory)
-        Task { await store.loadIntro() }
+        let store = DemoStore.test(client: client, memory: memory)
+        let retake = Task { await store.loadIntro() }
         await settle()
 
         #expect(store.introState == .loading)
         client.releaseFlow()
+        await retake.value
     }
 
     @Test func skippingTheIntroShowsTheMainScreen() {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         store.skipIntro()
 
@@ -239,7 +235,7 @@ struct DemoStoreTests {
 
     @Test func closeWithoutAnOpenFlowChangesNothing() {
         let memory = IntroMemory.empty()
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
 
         store.closeFlow()
         store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
@@ -250,7 +246,7 @@ struct DemoStoreTests {
 
     @Test func closingTheIntroRemembersItForTheNextLaunch() async {
         let memory = IntroMemory.empty()
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         await store.loadIntro()
 
         store.handle(.close)
@@ -264,7 +260,7 @@ struct DemoStoreTests {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         memory.answers = QuizAnswers(goalId: "healthy", minutes: 30)
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
 
         await store.start()
 
@@ -278,7 +274,7 @@ struct DemoStoreTests {
 
     @Test func offerOpensItsOwnFlow() async {
         let memory = IntroMemory.empty()
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
 
         await store.openOffer()
         store.handle(.close)
@@ -290,11 +286,15 @@ struct DemoStoreTests {
 
     @Test func failedOfferShowsAnAlert() async {
         client.flowError = FakeError()
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
         await store.openOffer()
 
-        #expect(store.message != nil)
+        #expect(isText(
+            store.message?.text,
+            either: "Check the placement “home_offer” in Adapty. The details are in Profile > Data exchange.",
+            or: "请在 Adapty 中检查版位“home_offer”。详情见“我的 > 数据交换”。"
+        ))
         #expect(!store.isOfferLoading)
         #expect(!store.isFlowPresented)
     }
@@ -302,7 +302,7 @@ struct DemoStoreTests {
     // MARK: - Answer to the quiz
 
     @Test func quizAnswerIsRepliedToAtOnce() async throws {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
 
         store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.goal, "minutes": 15]))
@@ -317,7 +317,7 @@ struct DemoStoreTests {
     }
 
     @Test func replyTellsTheFlowWhenTheTimeLimitWasDropped() async throws {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
 
         store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.goal, "minutes": TestContent.impossibleMinutes]))
@@ -327,7 +327,7 @@ struct DemoStoreTests {
     }
 
     @Test func replyTellsThePremiumUserToSkipThePaywall() async throws {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.start()
         client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
         await settle()
@@ -344,7 +344,7 @@ struct DemoStoreTests {
 
     @Test func quizAnswersAreKeptForTheNextLaunch() async {
         let memory = IntroMemory.empty()
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         await store.loadIntro()
 
         store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.otherGoal, "minutes": 30]))
@@ -353,7 +353,7 @@ struct DemoStoreTests {
     }
 
     @Test func unknownGoalIsReportedInTheLog() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
 
         store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.unknownGoal]))
@@ -362,7 +362,7 @@ struct DemoStoreTests {
     }
 
     @Test func otherCustomActionsAreOnlyLogged() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
 
         store.handle(.custom(id: "sign_in", arguments: nil))
@@ -377,15 +377,14 @@ struct DemoStoreTests {
     /// The presenter copies the profile ID from the Xcode console to mark the simulator as a test device.
     @Test func writesTheProfileIdToTheConsoleWhenItChanges() async {
         let console = ConsoleLines()
-        let store = DemoStore(
-            client: client, settings: .test(), memory: .empty(),
-            links: .none,
-            console: { console.lines.append($0) }
-        )
+        let store = DemoStore.test(client: client, console: { console.lines.append($0) })
         await store.start()
 
+        // The stream keeps only the newest profile, like the SDK's: each one is read before the next is sent.
         client.sendProfile(ProfileSnapshot(profileId: "p1", isPremium: false))
+        await settle()
         client.sendProfile(ProfileSnapshot(profileId: "p1", isPremium: true))
+        await settle()
         client.sendProfile(ProfileSnapshot(profileId: "p2", isPremium: true))
         await settle()
 
@@ -393,7 +392,7 @@ struct DemoStoreTests {
     }
 
     @Test func premiumBoughtWhileTheFlowIsOpenReachesTheFlow() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
         await settle()
 
@@ -404,7 +403,7 @@ struct DemoStoreTests {
     }
 
     @Test func premiumLostWhileTheFlowIsOpenReachesTheFlow() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
         await settle()
         client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
@@ -418,7 +417,7 @@ struct DemoStoreTests {
     }
 
     @Test func unchangedPremiumSendsNothing() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
         await settle()
         #expect(client.isListeningToProfile)
@@ -440,7 +439,7 @@ struct DemoStoreTests {
     @Test func premiumChangeWithTheFlowClosedIsOnlyKept() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         await store.start()
 
         client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))
@@ -454,14 +453,13 @@ struct DemoStoreTests {
 
     @Test func offerTappedWhileTheIntroLoadsDoesNotLoadASecondFlow() async {
         client.holdsFlow = true
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
 
-        Task { await store.loadIntro() }
+        let intro = Task { await store.loadIntro() }
         await settle()
-        Task { await store.openOffer() }
-        await settle()
+        await store.openOffer()
         client.releaseFlow()
-        await settle()
+        await intro.value
 
         #expect(client.loadedPlacements == ["intro"])
     }
@@ -470,20 +468,21 @@ struct DemoStoreTests {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         client.holdsFlow = true
-        let store = makeStore(memory: memory)
-        Task { await store.openOffer() }
-        Task { await store.openOffer() }
+        let store = DemoStore.test(client: client, memory: memory)
+        let first = Task { await store.openOffer() }
+        let second = Task { await store.openOffer() }
         await settle()
         #expect(store.isOfferLoading)
 
         client.releaseFlow()
-        await settle()
+        await first.value
+        await second.value
         #expect(client.loadedPlacements == ["home_offer"])
         #expect(!store.isOfferLoading)
     }
 
     @Test func closedFlowIsReleasedAfterItDisappears() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
         store.handle(.close)
         #expect(store.activeFlow != nil)
@@ -494,7 +493,7 @@ struct DemoStoreTests {
     }
 
     @Test func disappearWhileTheFlowIsShownKeepsIt() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
 
         store.flowDidDisappear()
@@ -506,7 +505,7 @@ struct DemoStoreTests {
     @Test func closingFlowBlocksANewOneUntilItIsGone() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         await store.loadIntro()
         store.closeFlow()
 
@@ -522,7 +521,7 @@ struct DemoStoreTests {
     @Test func closedFlowStopsBlockingAfterTheGracePeriod() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
-        let store = makeStore(memory: memory, flowGoneGracePeriod: .milliseconds(10))
+        let store = DemoStore.test(client: client, memory: memory, flowGoneGracePeriod: .milliseconds(10))
         await store.loadIntro()
         store.closeFlow()
         #expect(!store.canStartFlow)
@@ -533,37 +532,20 @@ struct DemoStoreTests {
         #expect(client.loadedPlacements == ["intro", "home_offer"])
     }
 
-    /// The grace period of a closed flow must not drop the flow that opened after it.
-    @Test func gracePeriodKeepsAFlowThatOpenedMeanwhile() async throws {
-        let memory = IntroMemory.empty()
-        memory.isIntroFinished = true
-        let store = makeStore(memory: memory, flowGoneGracePeriod: .milliseconds(10))
-        await store.loadIntro()
-        store.closeFlow()
-        store.flowDidDisappear()
-        await store.openOffer()
-
-        // Nothing to poll for: the test waits 50 times the grace period, so a timer that wrongly fired would have run.
-        try await Task.sleep(for: .milliseconds(500))
-
-        #expect(store.isFlowPresented)
-        #expect(store.activeFlow?.isIntro == false)
-    }
-
     /// The quiz buttons are off while a flow loads, is open or is closing, and while a restore runs: a tap would do nothing.
     @Test func flowCanStartOnlyWhenNothingElseRuns() async {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         client.holdsFlow = true
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         #expect(store.canStartFlow)
 
-        Task { await store.loadIntro() }
+        let retake = Task { await store.loadIntro() }
         await settle()
         #expect(!store.canStartFlow)
 
         client.releaseFlow()
-        await settle()
+        await retake.value
         #expect(store.isFlowPresented)
         #expect(!store.canStartFlow)
 
@@ -573,18 +555,18 @@ struct DemoStoreTests {
         #expect(store.canStartFlow)
 
         client.holdsRestore = true
-        Task { await store.restorePurchases() }
+        let restore = Task { await store.restorePurchases() }
         await settle()
         #expect(!store.canStartFlow)
 
         client.releaseRestore()
-        await settle()
+        await restore.value
         #expect(store.canStartFlow)
     }
 
     @Test func flowCannotStartWithoutAKey() {
-        #expect(!makeStore(settings: .test(key: "")).canStartFlow)
-        #expect(!makeStore(settings: .test(key: "public_live_short")).canStartFlow)
+        #expect(!DemoStore.test(client: client, settings: .test(key: "")).canStartFlow)
+        #expect(!DemoStore.test(client: client, settings: .test(key: "public_live_short")).canStartFlow)
     }
 
     /// The restore alert would be dropped under the flow's cover.
@@ -592,9 +574,9 @@ struct DemoStoreTests {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         client.holdsFlow = true
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         #expect(store.canRestore)
-        Task { await store.openOffer() }
+        let offer = Task { await store.openOffer() }
         await settle()
 
         #expect(!store.canRestore)
@@ -602,7 +584,7 @@ struct DemoStoreTests {
         #expect(client.restoreCalls == 0)
 
         client.releaseFlow()
-        await settle()
+        await offer.value
         #expect(store.isFlowPresented)
         #expect(!store.canRestore)
         await store.restorePurchases()
@@ -617,8 +599,8 @@ struct DemoStoreTests {
 
     @Test func restoreCannotStartTwice() async {
         client.holdsRestore = true
-        let store = makeStore()
-        Task { await store.restorePurchases() }
+        let store = DemoStore.test(client: client)
+        let restore = Task { await store.restorePurchases() }
         await settle()
 
         #expect(!store.canRestore)
@@ -626,7 +608,7 @@ struct DemoStoreTests {
         #expect(client.restoreCalls == 1)
 
         client.releaseRestore()
-        await settle()
+        await restore.value
         #expect(store.canRestore)
     }
 
@@ -635,8 +617,8 @@ struct DemoStoreTests {
         let memory = IntroMemory.empty()
         memory.isIntroFinished = true
         client.holdsRestore = true
-        let store = makeStore(memory: memory)
-        Task { await store.restorePurchases() }
+        let store = DemoStore.test(client: client, memory: memory)
+        let restore = Task { await store.restorePurchases() }
         await settle()
         #expect(store.isRestoring)
 
@@ -644,7 +626,7 @@ struct DemoStoreTests {
         #expect(!client.loadedPlacements.contains("intro"))
 
         client.releaseRestore()
-        await settle()
+        await restore.value
         #expect(!store.isRestoring)
     }
 
@@ -652,7 +634,7 @@ struct DemoStoreTests {
 
     /// A wrong product ID would otherwise retry every 2 seconds while the flow is open.
     @Test func productsAreRetriedAFewTimesPerFlow() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
 
         let answers = (1 ... 4).map { _ in store.productsFailedToLoad(FakeError()) }
@@ -662,7 +644,7 @@ struct DemoStoreTests {
     }
 
     @Test func eachFlowGetsItsOwnProductRetries() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
         (1 ... 4).forEach { _ in _ = store.productsFailedToLoad(FakeError()) }
         store.closeFlow()
@@ -678,7 +660,7 @@ struct DemoStoreTests {
     // MARK: - Errors from the open flow
 
     @Test func minorFlowErrorKeepsTheFlowOpen() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
 
         store.flowReportedError(AdaptyUIError.unsupportedURLScheme("ftp://x"))
@@ -699,7 +681,7 @@ struct DemoStoreTests {
     }
 
     @Test func fatalFlowErrorClosesTheFlowAndSaysSo() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
 
         store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
@@ -715,12 +697,17 @@ struct DemoStoreTests {
     }
 
     @Test func messageAfterAFlowIsShownOnce() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.loadIntro()
         store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
 
         store.flowDidDisappear()
         #expect(store.message?.title.en == "The flow stopped")
+        #expect(isText(
+            store.message?.text,
+            either: "Open it again. The details are in Profile > Data exchange.",
+            or: "请重新打开。详情见“我的 > 数据交换”。"
+        ))
 
         store.message = nil
         store.flowDidDisappear()
@@ -728,7 +715,7 @@ struct DemoStoreTests {
     }
 
     @Test func fatalErrorWithoutAnOpenFlowIsNotShownAfterTheNextOne() async {
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
 
         await store.loadIntro()
@@ -740,7 +727,7 @@ struct DemoStoreTests {
 
     @Test func fatalErrorInTheIntroBringsItBackOnTheNextLaunch() async {
         let memory = IntroMemory.empty()
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         await store.loadIntro()
 
         store.flowReportedError(AdaptyUIError.adaptyUINotActivated)
@@ -750,7 +737,7 @@ struct DemoStoreTests {
 
     @Test func fatalErrorInTheOfferLeavesTheIntroAlone() async {
         let memory = IntroMemory.empty()
-        let store = makeStore(memory: memory)
+        let store = DemoStore.test(client: client, memory: memory)
         await store.openOffer()
 
         #expect(store.isFlowPresented)
@@ -767,7 +754,7 @@ struct DemoStoreTests {
         let url = try #require(URL(string: "https://example.com/terms"))
         var inApp: [URL] = []
         var external: [URL] = []
-        let store = makeStore(links: LinkOpener(inApp: { inApp.append($0) }, external: { external.append($0) }))
+        let store = DemoStore.test(client: client, links: LinkOpener(inApp: { inApp.append($0) }, external: { external.append($0) }))
 
         store.handle(.openURL(url: url, in: .inAppBrowser))
         #expect(inApp == [url])
@@ -782,20 +769,20 @@ struct DemoStoreTests {
     @Test func premiumCardsAreLockedOnlyWhenAnOfferCanUnlockThem() {
         let card = TestContent.premiumCard
 
-        #expect(makeStore().isLocked(card))
-        #expect(!makeStore(settings: .test(offerPlacementId: "")).isLocked(card))
-        #expect(!makeStore(settings: .test(key: "")).isLocked(card))
+        #expect(DemoStore.test(client: client).isLocked(card))
+        #expect(!DemoStore.test(client: client, settings: .test(offerPlacementId: "")).isLocked(card))
+        #expect(!DemoStore.test(client: client, settings: .test(key: "")).isLocked(card))
     }
 
     @Test func offerBannerShowsOnlyWhenTheOfferCanOpen() {
-        #expect(makeStore().showsOffer)
-        #expect(!makeStore(settings: .test(offerPlacementId: "")).showsOffer)
-        #expect(!makeStore(settings: .test(key: "")).showsOffer)
+        #expect(DemoStore.test(client: client).showsOffer)
+        #expect(!DemoStore.test(client: client, settings: .test(offerPlacementId: "")).showsOffer)
+        #expect(!DemoStore.test(client: client, settings: .test(key: "")).showsOffer)
     }
 
     @Test func premiumUserSeesNoLocks() async {
         let card = TestContent.premiumCard
-        let store = makeStore()
+        let store = DemoStore.test(client: client)
         await store.start()
 
         client.sendProfile(ProfileSnapshot(profileId: "p", isPremium: true))

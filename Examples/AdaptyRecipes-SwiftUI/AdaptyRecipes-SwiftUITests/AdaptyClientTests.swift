@@ -16,7 +16,8 @@ struct BuilderFlowCheckTests {
     func errorSaysWhatToFixInBothLanguages(language: String) {
         let message = NotABuilderFlow(placementId: "intro").text
         let text = language == "zh" ? message.zh : message.en
-        #expect(text.contains("intro"))
+        // Quoted, so the ID stands out from the sentence.
+        #expect(text.contains("“intro”"))
         #expect(text.contains("Flow Builder"))
     }
 }

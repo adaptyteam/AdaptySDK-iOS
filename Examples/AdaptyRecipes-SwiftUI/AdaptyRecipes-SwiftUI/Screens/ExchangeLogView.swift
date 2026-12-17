@@ -34,7 +34,7 @@ struct ExchangeLogView: View {
             if log.entries.isEmpty {
                 Text(.init(
                     en: "Nothing yet. Open a flow to see the messages.",
-                    zh: "暂无数据。打开流程后即可查看消息。"
+                    zh: "暂无记录。打开流程后即可在这里看到消息。"
                 ))
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)

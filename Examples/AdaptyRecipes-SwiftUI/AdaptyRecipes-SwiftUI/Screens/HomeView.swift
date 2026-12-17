@@ -87,6 +87,8 @@ private struct HomeHeader: View {
                         .background(Capsule().fill(.white))
                 }
                 .disabled(!store.canStartFlow)
+                // The white capsule does not dim by itself.
+                .opacity(store.canStartFlow ? 1 : 0.5)
             }
         }
         .foregroundColor(.white)

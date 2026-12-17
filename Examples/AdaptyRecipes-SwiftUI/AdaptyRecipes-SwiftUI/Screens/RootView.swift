@@ -73,13 +73,23 @@ struct IntroErrorView: View {
     let error: String
 
     private let checks: [LocalizedText] = [
-        .init(en: "The flow is published.", zh: "流程已发布。"),
+        .init(en: "The device is online.", zh: "设备已联网。"),
         .init(
             en: "The placement type is Flow, and its ID is exactly the same as in AppConfig.swift.",
             zh: "版位类型为 Flow，且 ID 与 AppConfig.swift 中完全一致。"
         ),
-        .init(en: "The key is from the same Adapty app.", zh: "公钥来自同一个 Adapty 应用。"),
-        .init(en: "In mainland China, set useChinaCluster = true.", zh: "如在中国大陆运行，请设置 useChinaCluster = true。"),
+        .init(
+            en: "The SDK key is from the same Adapty app as the placement.",
+            zh: "SDK 公钥与版位属于同一个 Adapty 应用。"
+        ),
+        .init(
+            en: "A Flow Builder flow is published and added to the placement.",
+            zh: "版位中已添加并发布了 Flow Builder 流程。"
+        ),
+        .init(
+            en: "In mainland China, set useChinaCluster to true in AppConfig.swift.",
+            zh: "如在中国大陆运行，请在 AppConfig.swift 中将 useChinaCluster 设为 true。"
+        ),
     ]
 
     var body: some View {
