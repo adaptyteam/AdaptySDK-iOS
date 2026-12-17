@@ -15,7 +15,7 @@ You need Xcode 26 or later.
 
 1. Clone the branch with the demo. In mainland China, use the mirror `https://gitcode.com/adaptyteam/AdaptySDK-iOS.git`:
    ```bash
-   git clone --depth 1 -b workshop/hangzhou-demo https://github.com/adaptyteam/AdaptySDK-iOS.git
+   git clone --depth 1 -b workshop/demo https://github.com/adaptyteam/AdaptySDK-iOS.git
    ```
 2. Open `Examples/AdaptyRecipes-SwiftUI/AdaptyRecipes-SwiftUI.xcodeproj` and run it in a simulator.
 
