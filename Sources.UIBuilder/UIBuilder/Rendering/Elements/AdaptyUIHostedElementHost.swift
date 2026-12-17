@@ -252,8 +252,10 @@ final class AdaptyUIHostedElementContainerView: UIView {
         updateGate()
     }
 
-    /// The mount point itself takes no touch: only the adopted subtree does.
+    /// The mount point itself takes no touch: only the adopted subtree does. A disabled element
+    /// consumes touches inside it so they do not reach views behind.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if !isInputOpen { return isGateOpen && self.point(inside: point, with: event) ? self : nil }
         let hit = super.hitTest(point, with: event)
         return hit === self ? nil : hit
     }
@@ -268,8 +270,15 @@ final class AdaptyUIHostedElementContainerView: UIView {
         // The subtree keeps its own flags; the mount point covers drawing, touch, focus and accessibility.
         isHidden = !open
         accessibilityElementsHidden = !inputOpen
-        isUserInteractionEnabled = inputOpen
-        if !inputOpen { endEditing(true) }
+        // Drawn but disabled: the container stays hit-testable and swallows touches (see hitTest).
+        isUserInteractionEnabled = open
+        if !inputOpen {
+            // Not inside a view update or delivery: resigning first responder can re-enter layout.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !isInputOpen else { return }
+                endEditing(true)
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -429,46 +438,60 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     }
 
     /// Moves the container into `frameView`; a frame view showing it before keeps nothing.
-    func show(in frameView: AdaptyUIHostedElementFrameView) {
+    func show(in frameView: AdaptyUIHostedElementFrameView, sizing newSizing: AdaptyUIHostedSlotSizing? = nil) {
         let displaced = self.frameView.flatMap { $0 === frameView ? nil : $0 }
         let displacedSizing = sizing
         self.frameView = frameView
         frameView.adopt(self)
-        if let displaced {
-            // A re-creation dismantles the displaced frame within this turn; a frame that still holds
-            // the attachment after it is a second live node of the same occurrence.
-            DispatchQueue.main.async { [weak self, weak displaced, weak frameView] in
-                guard let self, let displaced, let frameView else { return }
-                rejectDuplicate(frameView, restoring: displaced, sizing: displacedSizing)
+        if let displaced, displaced.attachment === self {
+            displaced.yield(self)
+            if let displacedSizing, displacedSizing !== newSizing {
+                // Another live node of the occurrence (a second one, or an outgoing view in a removal
+                // transition): exactly one frame owns the attachment, this one waits with its fallback.
+                Log.ui.warn("custom element \(label) is shown by two nodes, the earlier one shows its fallback until it can take over")
+                displacedSizing.attachment = nil
+                displacedSizing.isContested = true
+                displaced.waitingOn = self
+                waiters.removeAll { $0.frame == nil || $0.frame === displaced }
+                waiters.append(Waiter(frame: displaced, sizing: displacedSizing))
             }
         }
         // A re-adoption with an unchanged context delivers no `update`: visibility is re-derived here.
         scheduleVisibilityCheck()
     }
 
-    /// `duplicate` took the attachment from a frame that still holds it: the first node keeps it, the
-    /// second is unserved (authored fallback), never a sharer.
-    private func rejectDuplicate(
-        _ duplicate: AdaptyUIHostedElementFrameView,
-        restoring first: AdaptyUIHostedElementFrameView,
-        sizing firstSizing: AdaptyUIHostedSlotSizing?
-    ) {
-        guard !isDisposed, !isRetired, frameView === duplicate, duplicate.attachment === self, first.attachment === self else { return }
-        Log.ui.warn("custom element \(label) appears twice on one screen, the second node shows its fallback")
-        duplicate.yield(self)
-        frameView = first
-        first.adopt(self)
-        let duplicateSizing = sizing
-        sizing = firstSizing
-        firstSizing?.attachment = self
-        duplicateSizing?.attachment = nil
-        duplicateSizing?.isContested = true
-        scheduleVisibilityCheck()
+    private struct Waiter {
+        weak var frame: AdaptyUIHostedElementFrameView?
+        weak var sizing: AdaptyUIHostedSlotSizing?
+    }
+
+    /// Frames of other live nodes of the occurrence, waiting for the owner to leave.
+    private var waiters: [Waiter] = []
+
+    func removeWaiter(_ frame: AdaptyUIHostedElementFrameView) {
+        waiters.removeAll { $0.frame == nil || $0.frame === frame }
+    }
+
+    /// The owner left: the latest waiting node takes the attachment over. Its update re-applies its inputs.
+    private func promoteWaiter() -> Bool {
+        while let waiter = waiters.popLast() {
+            guard let frame = waiter.frame, let slot = waiter.sizing else { continue }
+            frame.waitingOn = nil
+            self.frameView = frame
+            frame.adopt(self)
+            sizing = slot
+            slot.isContested = false
+            slot.attachment = self
+            scheduleVisibilityCheck()
+            return true
+        }
+        return false
     }
 
     func frameDidDismantle(_ frameView: AdaptyUIHostedElementFrameView) {
         guard self.frameView === frameView else { return }
         self.frameView = nil
+        if !isDisposed, !isRetired, promoteWaiter() { return }
         scheduleVisibilityCheck()
         if let registry {
             registry.frameDidDismantle(self)
@@ -1078,6 +1101,9 @@ final class AdaptyUIHostedElementFrameView: UIView {
         }
     }
 
+    /// The attachment this frame waits for as a contested node.
+    fileprivate(set) weak var waitingOn: HostedSlotAttachment?
+
     /// The attachment goes to another frame: nothing is removed from it, the new owner re-adds the container.
     fileprivate func yield(_ attachment: HostedSlotAttachment) {
         guard self.attachment === attachment else { return }
@@ -1095,6 +1121,8 @@ final class AdaptyUIHostedElementFrameView: UIView {
     /// A newer frame may have adopted the container meanwhile: only our own subview is removed.
     @MainActor
     func dismantle() {
+        waitingOn?.removeWaiter(self)
+        waitingOn = nil
         guard let attachment else { return }
         self.attachment = nil
         if attachment.container.superview === self { attachment.container.removeFromSuperview() }
@@ -1222,7 +1250,6 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
     func updateUIView(_ frameView: AdaptyUIHostedElementFrameView, context _: Context) {
         // Another occurrence at this position (the slot is keyed by occurrence, so this is a
         // guard): the old one is let go and this one attaches; contexts never cross.
-        if sizing.isContested { return }
         if case let .occurrence(_, occurrence, claimant) = source,
            frameView.attachment?.occurrence != occurrence || frameView.attachment?.claimant != claimant {
             frameView.dismantle()
@@ -1252,7 +1279,7 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
         if case .standalone = source { attachment.deliver(elementContext) }
         attachment.container.isContentShown = contentShown
         apply(layoutInputs, to: attachment)
-        attachment.show(in: frameView)
+        attachment.show(in: frameView, sizing: sizing)
         attachment.sizing = sizing
         sizing.attachment = attachment
     }

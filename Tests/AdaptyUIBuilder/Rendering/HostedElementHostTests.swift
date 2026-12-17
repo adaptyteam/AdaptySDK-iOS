@@ -54,7 +54,9 @@ struct HostedElementHostTests {
         #expect(container.isGateOpen, "a disabled element is still drawn")
         #expect(!container.isHidden)
         #expect(!container.isInputOpen)
-        #expect(!container.isUserInteractionEnabled)
+        #expect(container.isUserInteractionEnabled, "kept hit-testable to swallow touches")
+        #expect(container.hitTest(CGPoint(x: 10, y: 10), with: nil) === container)
+        #expect(container.hitTest(CGPoint(x: 500, y: 10), with: nil) == nil)
         #expect(container.accessibilityElementsHidden)
 
         container.isEnabled = true
@@ -171,8 +173,8 @@ struct HostedElementHostTests {
         #expect(probe.renderers.count == 2)
     }
 
-    @Test("A second live frame of the same occurrence is unserved, the first keeps the attachment")
-    func duplicateOccurrenceIsNotShared() async throws {
+    @Test("Another live node of the occurrence waits with its fallback and takes over when the owner leaves")
+    func duplicateOccurrenceWaitsAndRecovers() async throws {
         let fixture = try Fixture()
         let probe = FactoryProbe()
         let registry = AdaptyUIHostedElementRegistry()
@@ -180,28 +182,99 @@ struct HostedElementHostTests {
         let attach = {
             registry.attach(fixture.occurrence, claimant: claimant, factory: probe.factory, context: fixture.context(), hostWidth: nil)
         }
-        let firstSizing = AdaptyUIHostedSlotSizing()
-        let secondSizing = AdaptyUIHostedSlotSizing()
+        func show(_ frame: AdaptyUIHostedElementFrameView, _ slot: AdaptyUIHostedSlotSizing) {
+            let attachment = attach()
+            attachment.show(in: frame, sizing: slot)
+            attachment.sizing = slot
+            slot.attachment = attachment
+        }
+        let (a, b, c) = (AdaptyUIHostedElementFrameView(), AdaptyUIHostedElementFrameView(), AdaptyUIHostedElementFrameView())
+        let (sa, sb, sc) = (AdaptyUIHostedSlotSizing(), AdaptyUIHostedSlotSizing(), AdaptyUIHostedSlotSizing())
+        show(a, sa)
         let attachment = attach()
-        let first = AdaptyUIHostedElementFrameView()
-        attachment.show(in: first)
-        attachment.sizing = firstSizing
 
-        // A second node of the same occurrence takes it while the first is still alive.
-        let again = attach()
-        #expect(again === attachment)
-        let second = AdaptyUIHostedElementFrameView()
-        again.show(in: second)
-        again.sizing = secondSizing
-        try await pollUntil { secondSizing.isContested }
-
-        #expect(attachment.container.superview === first)
-        #expect(attachment.sizing === firstSizing)
-        #expect(firstSizing.attachment === attachment)
-        #expect(secondSizing.attachment == nil)
-        #expect(!firstSizing.isContested)
+        // Three live nodes: exactly one owner, the rest contested.
+        show(b, sb)
+        show(c, sc)
+        #expect(attachment.container.superview === c)
+        #expect(sc.attachment === attachment && !sc.isContested)
+        #expect(sa.isContested && sb.isContested)
+        #expect(sa.attachment == nil && sb.attachment == nil)
         #expect(probe.renderers.single?.events == ["attached:1"])
-        withExtendedLifetime([first, second]) {}
+
+        // The owner leaves: the latest waiter takes over, the attachment is not ended.
+        c.dismantle()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!attachment.isDisposed)
+        #expect(attachment.container.superview === b)
+        #expect(sb.attachment === attachment && !sb.isContested)
+        #expect(sa.isContested)
+
+        // A waiting node that leaves is forgotten; the last owner leaving ends the occurrence.
+        a.dismantle()
+        b.dismantle()
+        try await pollUntil { attachment.isDisposed }
+        #expect(probe.renderers.single?.events == ["attached:1", "disposed"])
+    }
+
+    @Test("An outgoing view of a removal transition does not keep the attachment from the incoming one")
+    func outgoingViewYieldsToIncoming() async throws {
+        let fixture = try Fixture()
+        let probe = FactoryProbe()
+        let registry = AdaptyUIHostedElementRegistry()
+        let claimant = ObjectIdentifier(probe)
+        let attachment = registry.attach(fixture.occurrence, claimant: claimant, factory: probe.factory, context: fixture.context(), hostWidth: nil)
+        let outgoing = AdaptyUIHostedElementFrameView()
+        let outgoingSlot = AdaptyUIHostedSlotSizing()
+        attachment.show(in: outgoing, sizing: outgoingSlot)
+        attachment.sizing = outgoingSlot
+
+        // The incoming node is made while the outgoing one is still alive.
+        let incoming = AdaptyUIHostedElementFrameView()
+        let incomingSlot = AdaptyUIHostedSlotSizing()
+        attachment.show(in: incoming, sizing: incomingSlot)
+        attachment.sizing = incomingSlot
+        incomingSlot.attachment = attachment
+
+        // The removal transition ends one turn later.
+        try await Task.sleep(for: .milliseconds(50))
+        outgoing.dismantle()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!attachment.isDisposed)
+        #expect(attachment.container.superview === incoming)
+        #expect(!incomingSlot.isContested)
+        #expect(incomingSlot.attachment === attachment)
+        #expect(probe.renderers.single?.events == ["attached:1"])
+    }
+
+    @Test("An animated switch between two branches with the same occurrence keeps one renderer shown in the incoming branch")
+    func animatedBranchSwitchKeepsTheIncomingNode() async throws {
+        let fixture = try Fixture()
+        let probe = FactoryProbe()
+        let registry = AdaptyUIHostedElementRegistry()
+        let claimant = ObjectIdentifier(probe)
+        let context = fixture.context()
+        let model = HarnessModel()
+        let root = AnimatedBranches(model: model) { tag in
+            AdaptyUIHostedElementSlot(
+                source: .occurrence(registry, fixture.occurrence, claimant: claimant),
+                factory: probe.factory,
+                context: context,
+                hostWidth: 320
+            ).id(tag)
+        }
+        let window = render(root)
+        try await pollUntil { probe.renderers.count == 1 }
+        let attachment = try #require(registry.peek(fixture.occurrence))
+
+        model.alternate = true
+        try await Task.sleep(for: .milliseconds(1000))
+        window.rootViewController?.view.layoutIfNeeded()
+        #expect(probe.renderers.count == 1)
+        #expect(!attachment.isDisposed)
+        #expect(attachment.container.window != nil)
+        #expect(attachment.sizing?.isContested == false)
+        withExtendedLifetime(window) {}
     }
 
     @Test("Releasing the hosted elements disposes each attachment once")
@@ -843,3 +916,19 @@ private extension VC.EnvironmentConstants {
 }
 
 #endif
+
+private struct AnimatedBranches<Slot: View>: View {
+    @ObservedObject var model: HarnessModel
+    let slot: (String) -> Slot
+
+    var body: some View {
+        VStack {
+            if model.alternate {
+                slot("B").transition(.opacity)
+            } else {
+                slot("A").transition(.opacity)
+            }
+        }
+        .animation(.linear(duration: 0.3), value: model.alternate)
+    }
+}

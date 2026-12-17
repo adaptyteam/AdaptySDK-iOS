@@ -47,7 +47,9 @@ public extension AdaptyPlugin {
             do {
                 route(try jsonData.decode(type))
             } catch {
-                completion(.failure(AdaptyPluginError.decodingFailed(message: "Request params of method:\(Request.method) is invalid", error)))
+                let failure = AdaptyPluginError.decodingFailed(message: "Request params of method:\(Request.method) is invalid", error)
+                Log.plugin.error(failure.message)
+                completion(.failure(failure))
             }
         }
         switch method {
