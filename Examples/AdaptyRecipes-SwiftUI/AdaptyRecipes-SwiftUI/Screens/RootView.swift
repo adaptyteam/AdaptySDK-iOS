@@ -98,7 +98,7 @@ struct IntroErrorView: View {
                 Text(.init(en: "The flow did not load", zh: "流程加载失败")).font(.largeTitle.bold())
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(.init(en: "Placement ID", zh: "版位 ID")).foregroundColor(.secondary)
+                    Text(.init(en: "Placement ID", zh: "版位 ID")).foregroundColor(.mutedForeground)
                     Text(verbatim: store.settings.introPlacementId).font(.title3.monospaced().bold())
                 }
 
@@ -123,7 +123,7 @@ struct IntroErrorView: View {
 
                 Text(verbatim: error)
                     .font(.footnote.monospaced())
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.mutedForeground)
                     .textSelection(.enabled)
             }
             .padding(24)

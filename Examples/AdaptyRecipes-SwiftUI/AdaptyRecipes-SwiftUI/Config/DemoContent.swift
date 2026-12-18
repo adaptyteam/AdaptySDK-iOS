@@ -13,6 +13,7 @@ enum DemoContent {
     static let appEmoji = "🍳"
 
     /// The main color. White text must be readable on it.
+    /// Put the same color into Supporting Files/Assets.xcassets/AccentColor.colorset.
     static let accentColor = Color(hex: 0x0E7C4A)
     /// The background of the offer banner. Dark text must be readable on it.
     static let offerColor = Color(hex: 0xFFD84D)
@@ -34,6 +35,7 @@ enum DemoContent {
     ]
 
     /// Keep at least one free card of 10 minutes or less for each goal: the shortest time on the picker is 10.
+    /// The other rules are in AGENTS.md, step 2. DemoContentTests checks them.
     static let items: [DemoItem] = [
         DemoItem(
             id: "egg_drop_soup", emoji: "🥣", title: .init(en: "Egg drop soup", zh: "蛋花汤"),

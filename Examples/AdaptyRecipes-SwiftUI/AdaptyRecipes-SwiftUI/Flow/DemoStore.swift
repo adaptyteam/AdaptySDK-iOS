@@ -283,16 +283,24 @@ final class DemoStore: ObservableObject {
         loadingPlacementId = settings.offerPlacementId
         defer { loadingPlacementId = nil }
 
+        // A failed activation is already in the log.
+        guard await activate() == nil else {
+            offerFailed()
+            return
+        }
         do {
-            if let failure = await activate() { throw ActivationFailure(reason: failure) }
             present(try await loadFlow(placementId: settings.offerPlacementId, fromCache: true), isIntro: false)
         } catch {
             log.problem(settings.offerPlacementId, Self.describe(error))
-            message = Message(
-                title: .init(en: "Could not load the offer", zh: "无法加载优惠"),
-                text: Self.seeDataExchange(placementId: settings.offerPlacementId)
-            )
+            offerFailed()
         }
+    }
+
+    private func offerFailed() {
+        message = Message(
+            title: .init(en: "Could not load the offer", zh: "无法加载优惠"),
+            text: Self.seeDataExchange(placementId: settings.offerPlacementId)
+        )
     }
 
     // MARK: - The open flow
@@ -476,8 +484,12 @@ final class DemoStore: ObservableObject {
     private func restore() async {
         isRestoring = true
         defer { isRestoring = false }
+        // A failed activation is already in the log.
+        guard await activate() == nil else {
+            message = Self.restoreFailed
+            return
+        }
         do {
-            if let failure = await activate() { throw ActivationFailure(reason: failure) }
             profile = try await client.restorePurchases()
             log.add(.note, "restore", ["premium": isPremium])
             message = isPremium ? Self.restored : Self.nothingToRestore
@@ -528,11 +540,6 @@ final class DemoStore: ObservableObject {
             with: "public_live_…",
             options: .regularExpression
         )
-    }
-
-    private struct ActivationFailure: Error, CustomStringConvertible {
-        let reason: String
-        var description: String { reason }
     }
 }
 

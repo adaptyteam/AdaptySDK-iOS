@@ -98,6 +98,27 @@ struct DemoStoreTests {
         #expect(!store.isOfferLoading)
     }
 
+    /// One red line per problem: the activation already wrote it.
+    @Test func failedActivationFromTheOfferIsLoggedOnce() async {
+        client.activationError = FakeError()
+        let store = DemoStore.test(client: client)
+
+        await store.openOffer()
+
+        #expect(store.message?.title.en == "Could not load the offer")
+        #expect(store.log.entries.filter { $0.kind == .problem }.map(\.name) == ["activate"])
+    }
+
+    @Test func failedActivationFromARestoreIsLoggedOnce() async {
+        client.activationError = FakeError()
+        let store = DemoStore.test(client: client)
+
+        await store.restorePurchases()
+
+        #expect(store.message?.title.en == "Could not restore purchases")
+        #expect(store.log.entries.filter { $0.kind == .problem }.map(\.name) == ["activate"])
+    }
+
     /// The launch and the offer both need the SDK: it activates once, and the fallback file is set once.
     @Test func callersWaitingTogetherShareOneActivation() async {
         let memory = IntroMemory.empty()
