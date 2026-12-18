@@ -17,7 +17,7 @@ struct ExchangeLogView: View {
                     .frame(width: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.kind.title).font(.subheadline).foregroundColor(.secondary)
+                    Text(entry.kind.title).font(.subheadline).foregroundColor(.mutedForeground)
                     Text(verbatim: entry.name).font(.body.monospaced().bold())
                     if let values = entry.values {
                         Text(verbatim: values).font(.callout.monospaced())
@@ -26,7 +26,7 @@ struct ExchangeLogView: View {
                 Spacer(minLength: 0)
                 Text(entry.date, format: .dateTime.hour().minute().second())
                     .font(.footnote.monospacedDigit())
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.mutedForeground)
             }
             .padding(.vertical, 4)
             // One swipe reads one message.
@@ -38,7 +38,7 @@ struct ExchangeLogView: View {
                     en: "Nothing yet. Open a flow to see the messages.",
                     zh: "暂无记录。打开流程后即可在这里看到消息。"
                 ))
-                .foregroundColor(.secondary)
+                .foregroundColor(.mutedForeground)
                 .multilineTextAlignment(.center)
                 .padding(32)
             }

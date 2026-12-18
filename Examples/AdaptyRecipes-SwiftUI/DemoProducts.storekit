@@ -34,12 +34,12 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "All recipes unlocked",
+              "description": "All premium content unlocked",
               "displayName": "Premium yearly",
               "locale": "en_US"
             },
             {
-              "description": "解锁全部食谱",
+              "description": "解锁全部高级内容",
               "displayName": "年度高级版",
               "locale": "zh_Hans"
             }
@@ -61,12 +61,12 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "All recipes unlocked",
+              "description": "All premium content unlocked",
               "displayName": "Premium yearly, 50% off",
               "locale": "en_US"
             },
             {
-              "description": "解锁全部食谱",
+              "description": "解锁全部高级内容",
               "displayName": "年度高级版 5折",
               "locale": "zh_Hans"
             }
@@ -88,12 +88,12 @@
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "All recipes unlocked",
+              "description": "All premium content unlocked",
               "displayName": "Premium monthly",
               "locale": "en_US"
             },
             {
-              "description": "解锁全部食谱",
+              "description": "解锁全部高级内容",
               "displayName": "月度高级版",
               "locale": "zh_Hans"
             }
