@@ -21,6 +21,9 @@ final class DemoStore: ObservableObject {
         let id = UUID()
         let flow: LoadedFlow
         let isIntro: Bool
+        /// Set by `quiz_completed`. From then on, the wheel updates the answers: it may still be settling after the tap,
+        /// or the user may come back and change it. A value changed and left without a new tap is kept too.
+        var hasQuizAnswer = false
         var configuration: AdaptyUI.FlowConfiguration? { flow.configuration }
     }
 
@@ -341,18 +344,34 @@ final class DemoStore: ObservableObject {
 
     /// Answers at once: the flow applies a value sent during its own actions once they finish.
     private func finishQuiz(_ newAnswers: QuizAnswers) {
-        let selection = Selection(answers: newAnswers)
-        if selection.goal == nil {
+        if Selection(answers: newAnswers).goal == nil {
             let known = DemoContent.goals.map(\.id).joined(separator: ", ")
             log.problem(
                 FlowContract.QuizCompleted.actionId,
                 "goal is \(newAnswers.goalId ?? "missing"), expected one of: \(known)"
             )
         }
+        activeFlow?.hasQuizAnswer = true
+        reply(to: newAnswers)
+    }
+
+    /// The wheel reports `minutes` only once it stops. A quick tap on the flow's button sends `quiz_completed`
+    /// with the old minutes, and the new ones come a moment later: the app then answers again with the new count,
+    /// so the result screen and the main screen agree. The same happens when the user goes back to the wheel and turns it,
+    /// even if they then close the quiz without a new tap. Before `quiz_completed` the element's own message is enough.
+    func minutesPicked(_ minutes: Int) {
+        guard isFlowPresented, activeFlow?.hasQuizAnswer == true,
+              var newAnswers = answers, newAnswers.minutes != minutes else { return }
+        newAnswers.minutes = minutes
+        reply(to: newAnswers)
+    }
+
+    /// Keeps the answers and sends the flow the count for them.
+    private func reply(to newAnswers: QuizAnswers) {
         answers = newAnswers
         memory.answers = newAnswers
 
-        let values = FlowContract.PlanReady.values(for: selection, isPremium: isPremium)
+        let values = FlowContract.PlanReady.values(for: Selection(answers: newAnswers), isPremium: isPremium)
         activeFlow?.flow.sendAppMessage(FlowContract.SetVariables.message(values))
         log.add(.toFlow, FlowContract.SetVariables.type, values)
     }
@@ -560,13 +579,17 @@ extension DemoStore {
     static func live() -> DemoStore {
         let log = ExchangeLog()
         let settings = DemoSettings.app
-        return DemoStore(
-            client: LiveAdaptyClient(accessLevelId: settings.accessLevelId, elementsResolver: DemoElementsResolver(log: log)),
+        let resolver = DemoElementsResolver(log: log)
+        let store = DemoStore(
+            client: LiveAdaptyClient(accessLevelId: settings.accessLevelId, elementsResolver: resolver),
             settings: settings,
             memory: IntroMemory(settings: settings),
             log: log,
             links: .live,
             fallbackFile: Bundle.main.url(forResource: "fallback", withExtension: "json")
         )
+        // The SDK client needs the resolver before the store exists, so the store is set afterwards.
+        resolver.store = store
+        return store
     }
 }

@@ -13,8 +13,14 @@ import SwiftUI
 /// Gives the flow the native views for its custom elements.
 /// For an unknown type it returns `nil`, and the flow shows the fallback from the builder.
 @MainActor
-struct DemoElementsResolver: AdaptyUICustomElementsResolver {
+final class DemoElementsResolver: AdaptyUICustomElementsResolver {
     let log: ExchangeLog
+    /// Hears every value of the wheel. Weak: the store owns the SDK client, which keeps this resolver.
+    weak var store: DemoStore?
+
+    init(log: ExchangeLog) {
+        self.log = log
+    }
 
     func view(
         forType type: String,
@@ -23,7 +29,7 @@ struct DemoElementsResolver: AdaptyUICustomElementsResolver {
     ) -> AnyView? {
         switch type {
         case FlowContract.MinutesPicker.elementType:
-            AnyView(MinutesPickerElement(log: log, context: context))
+            AnyView(MinutesPickerElement(log: log, context: context) { [weak store] in store?.minutesPicked($0) })
         default:
             nil
         }
@@ -33,13 +39,16 @@ struct DemoElementsResolver: AdaptyUICustomElementsResolver {
 struct MinutesPickerElement: View {
     let log: ExchangeLog
     let context: AdaptyUICustomElementContext
+    /// Tells the app each value the element sends to the flow: see `DemoStore.minutesPicked`.
+    let onSend: @MainActor (Int) -> Void
     private let start: MinutesPickerStart
 
     @State private var minutes: Int
 
-    init(log: ExchangeLog, context: AdaptyUICustomElementContext) {
+    init(log: ExchangeLog, context: AdaptyUICustomElementContext, onSend: @escaping @MainActor (Int) -> Void) {
         self.log = log
         self.context = context
+        self.onSend = onSend
         start = MinutesPickerStart(flowValue: context.variableValue(Double.self, byKey: FlowContract.MinutesPicker.value))
         _minutes = State(initialValue: start.minutes)
     }
@@ -58,10 +67,12 @@ struct MinutesPickerElement: View {
         .onChange(of: minutes) { send($0) }
     }
 
+    /// A wheel reports a new value only once it stops, so this can come after the user has already tapped on.
     private func send(_ minutes: Int) {
         let message = [FlowContract.MinutesPicker.value: minutes]
         context.sendMessage(message)
         log.add(.toFlow, FlowContract.MinutesPicker.elementType, message, coalesce: true)
+        onSend(minutes)
     }
 }
 

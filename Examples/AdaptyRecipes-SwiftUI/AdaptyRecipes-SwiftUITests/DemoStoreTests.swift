@@ -382,6 +382,102 @@ struct DemoStoreTests {
         #expect(store.log.entries.contains { $0.kind == .problem && $0.name == "quiz_completed" })
     }
 
+    // MARK: - The wheel settles after the answer
+
+    // A wheel picker reports a new value only once it stops, so a quick tap on the flow's button
+    // sends `quiz_completed` with the old minutes, and the new ones come a moment later.
+
+    @Test func wheelSettlingAfterTheAnswerSendsTheNewCount() async throws {
+        let options = FlowContract.MinutesPicker.options
+        let tapped = TestContent.shortestMinutes
+        func count(_ goalId: String, _ minutes: Int) -> Int {
+            Selection(answers: QuizAnswers(goalId: goalId, minutes: minutes)).items.count
+        }
+        // A goal and a wheel value whose count differs from the tapped one, if the content has any.
+        let changing = DemoContent.goals.lazy.compactMap { goal in
+            options.first { count(goal.id, $0) != count(goal.id, tapped) }.map { (goalId: goal.id, minutes: $0) }
+        }.first
+        let goalId = changing?.goalId ?? TestContent.goal
+        let settledMinutes = changing?.minutes ?? options.max()!
+        let memory = IntroMemory.empty()
+        let store = DemoStore.test(client: client, memory: memory)
+        await store.loadIntro()
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": goalId, "minutes": tapped]))
+
+        store.minutesPicked(settledMinutes)
+
+        let settled = QuizAnswers(goalId: goalId, minutes: settledMinutes)
+        let newCount = count(goalId, settledMinutes)
+        #expect(client.sentMessages.count == 2)
+        #expect(client.sentMessages.last?["type"] as? String == "set_variables")
+        let values = try #require(client.sentMessages.last?["values"] as? [String: any Sendable])
+        #expect(values["match_count"] as? Int == newCount)
+        // Valid content may give every goal the same count for every wheel value: then there is no new count to see.
+        if changing != nil {
+            #expect(values["match_count"] as? Int != count(goalId, tapped))
+        }
+        #expect(values["plan_ready"] as? Bool == true)
+        #expect(store.answers == settled)
+        #expect(memory.answers == settled)
+        let replies = store.log.entries.filter { $0.kind == .toFlow && $0.name == "set_variables" }
+        #expect(replies.count == 2)
+        #expect(replies.first?.values?.contains("match_count: \(newCount)") == true)
+    }
+
+    /// The element already sends the value to the flow; the app answers only `quiz_completed`.
+    @Test func wheelBeforeTheAnswerSendsNothing() async {
+        let memory = IntroMemory.empty()
+        let earlier = QuizAnswers(goalId: TestContent.goal, minutes: 15)
+        memory.answers = earlier
+        memory.isIntroFinished = true
+        let store = DemoStore.test(client: client, memory: memory)
+        await store.loadIntro()
+
+        store.minutesPicked(25)
+
+        #expect(client.sentMessages.isEmpty)
+        #expect(store.answers == earlier)
+        #expect(memory.answers == earlier)
+    }
+
+    @Test func wheelAtTheAnsweredValueSendsNothingMore() async {
+        let store = DemoStore.test(client: client)
+        await store.loadIntro()
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.goal, "minutes": 15]))
+
+        store.minutesPicked(15)
+
+        #expect(client.sentMessages.count == 1)
+    }
+
+    @Test func wheelAfterTheQuizClosedSendsNothing() async {
+        let store = DemoStore.test(client: client)
+        await store.loadIntro()
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.goal, "minutes": 15]))
+        store.closeFlow()
+
+        store.minutesPicked(25)
+
+        #expect(client.sentMessages.count == 1)
+        #expect(store.answers == QuizAnswers(goalId: TestContent.goal, minutes: 15))
+    }
+
+    /// An answered quiz does not carry over to the next flow.
+    @Test func wheelInTheOfferAfterAnAnsweredQuizSendsNothing() async {
+        let store = DemoStore.test(client: client)
+        await store.loadIntro()
+        store.handle(.custom(id: "quiz_completed", arguments: ["goal": TestContent.goal, "minutes": 15]))
+        store.closeFlow()
+        store.flowDidDisappear()
+        await store.openOffer()
+        #expect(store.activeFlow?.isIntro == false)
+
+        store.minutesPicked(25)
+
+        #expect(client.sentMessages.count == 1)
+        #expect(store.answers == QuizAnswers(goalId: TestContent.goal, minutes: 15))
+    }
+
     @Test func otherCustomActionsAreOnlyLogged() async {
         let store = DemoStore.test(client: client)
         await store.loadIntro()
