@@ -45,7 +45,7 @@ struct DemoStorePurchaseTests {
         #expect(isText(
             store.message?.text,
             either: "The purchase went through, but it did not unlock Premium. The details are in Profile > Data exchange.",
-            or: "购买已完成，但没有开通高级版。详情见“我的 > 数据交换”。"
+            or: "购买已完成，但高级版未能开通。详情见“我的 > 数据交换”。"
         ))
     }
 

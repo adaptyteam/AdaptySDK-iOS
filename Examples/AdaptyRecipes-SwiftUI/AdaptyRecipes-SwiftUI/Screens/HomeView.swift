@@ -240,7 +240,7 @@ private struct ItemLink<Content: View>: View {
             if store.isLocked(item) {
                 Button { Task { await store.openOffer() } } label: { content() }
                     .disabled(!store.canStartFlow)
-                    .accessibilityHint(LocalizedText(en: "Opens the offer", zh: "打开优惠").value)
+                    .accessibilityHint(LocalizedText(en: "Opens the offer", zh: "查看优惠").value)
             } else {
                 NavigationLink(value: item.id) { content() }
             }
@@ -256,7 +256,7 @@ private struct LockIcon: View {
     var body: some View {
         if store.isLocked(item) {
             Image(systemName: "lock.fill")
-                .foregroundColor(.secondary)
+                .foregroundColor(.mutedForeground)
                 .accessibilityLabel(LocalizedText(en: "Premium", zh: "高级版").value)
         }
     }
@@ -268,6 +268,6 @@ struct MinutesText: View {
     var body: some View {
         Text(.init(en: "\(minutes) min", zh: "\(minutes) 分钟"))
             .font(.subheadline)
-            .foregroundColor(.secondary)
+            .foregroundColor(.mutedForeground)
     }
 }

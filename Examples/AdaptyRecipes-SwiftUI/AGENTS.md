@@ -40,9 +40,9 @@ Rows 1 to 4 are always needed. The paywall and the offer are needed when the use
 | `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset` | The launch screen color: set it to the same color as `accentColor` |
 | `DemoProducts.storekit` | Test products and prices: change it only when the user has real App Store products (see [below](#products-and-test-purchases)) |
 
-You do not need to change other files, except one line in `AdaptyRecipes-SwiftUI/Flow/AdaptyClient.swift` for an account in the EU region (see [Build and test](#build-and-test)). New Swift files in `AdaptyRecipes-SwiftUI/` join the project automatically.
+You do not need to change other files, except one line in `Flow/AdaptyClient.swift` for an account in the EU region (see [Build and test](#build-and-test)). New Swift files in `AdaptyRecipes-SwiftUI/` join the project automatically.
 
-Use only the **public** SDK key (`public_live_...`). Never put a secret key into the app. Do not run `adapty apps get` or `adapty apps update`: they print the secret key. `adapty apps list --page-size 100 --json` gives the public key as `sdk_key`.
+Use only the **public** SDK key (`public_live_...`). Never put a secret key into the app. Do not run `adapty apps get` or `adapty apps update`: they print the secret key. `adapty apps list` gives the public key as `sdk_key`: read it only in step 7.
 
 If the user asks you to commit, leave `AppConfig.swift` out, or commit it with the key empty.
 
@@ -50,15 +50,15 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
 
 ## Steps
 
-0. Prepare the tools. Check the login with `adapty auth whoami`. If `adapty auth status` shows `Region: eu`, the account is in the EU region: see [Build and test](#build-and-test). No Region line means the US region. Check that you have the current `flow-generator` skill: its `references/flowkit.py` has `def on_app_value`, and its `references/flow-schema.md` has trap 25 "A value only the app knows is an app-set variable". Check the copy in the base directory shown when the skill loads, not another copy on disk. An older skill cannot build this demo: update it (below). Run only the missing parts of the setup below. If `adapty` is not found, ask the user first.
+0. Prepare the tools. Check the login with `adapty auth whoami`. If `adapty auth status` shows `Region: eu`, the account is in the EU region: see [Build and test](#build-and-test). No Region line means the US region. Check that you have the current `flow-generator` skill: its `references/flowkit.py` has `def on_app_value`, and its `references/flow-schema.md` has trap 25 "A value only the app knows is an app-set variable". Check the copy in the base directory shown when the skill loads, not another copy on disk. An older skill cannot build this demo: update it (below). Do the skill check before any other step. If the skill is old, stop after the update and the restart request. Run only the missing parts of the setup below. If `adapty` is not found, ask the user first.
    Codex: the CLI, `npx` and `xcodebuild` need the network or write outside this folder. If one fails with a network or permission error, run it again with the user's approval: the login is not missing.
-   - `npm install -g adapty` (in mainland China, if npm is slow, add `--registry=https://registry.npmmirror.com`), then `adapty auth login`: it opens a browser. For the EU region, use `ADAPTY_REGION=eu adapty auth login` or `adapty auth login --region eu`, see [Build and test](#build-and-test). Then `adapty skills install --agent <claude-code|codex>` with your own name: without `--agent` it may ask a question you cannot answer. Gemini CLI: `adapty skills install` fails, so run `gemini skills install https://github.com/adaptyteam/adapty-skills --path plugin/skills --consent` instead. The new skills load only in a new session: ask the user to restart you and send their request again.
-   - To update an old skill, run the commands for your agent, then ask the user to restart you, as above. For Claude Code and Codex, `adapty skills install` does not update skills that are already there.
+   - `npm install -g adapty` (in mainland China, if npm is slow, add `--registry=https://registry.npmmirror.com`), then `adapty auth login`. From your shell it prints a code and a link and waits for the user: run it in the background with output to a log file, and send the user the code and the link at once. For the EU region, use `ADAPTY_REGION=eu adapty auth login`, see [Build and test](#build-and-test). Then `adapty skills install --agent <claude-code|codex>` with your own name: without `--agent` it may ask a question you cannot answer. Gemini CLI: `adapty skills install` fails, so run `gemini skills install https://github.com/adaptyteam/adapty-skills --path plugin/skills --consent` instead. The new skills load only in a new session: ask the user to restart you and send their request again.
+   - To update an old skill, run the commands for your agent, then ask the user to restart you, as above. If an update command asks for confirmation or fails with a permission or network error, ask the user to run the commands in their own terminal, then restart you. For Claude Code and Codex, `adapty skills install` does not update skills that are already there.
      - Claude Code: `claude plugin marketplace update adapty`, then `claude plugin update adapty-skills@adapty`
      - Codex: `codex plugin marketplace upgrade adapty`, then `codex plugin add adapty-skills@adapty`
-     - Gemini CLI: run `gemini skills install https://github.com/adaptyteam/adapty-skills --path plugin/skills --consent` again: it replaces the old skills
+     - Gemini CLI: run the `gemini skills install` command above again: it replaces the old skills
    - The skills come from GitHub. If an install or update fails in mainland China, GitHub is likely blocked: ask the user to turn on their proxy (TUN mode, or `export https_proxy=…` in this shell), then run it again.
-   - Find the user's Adapty app: `adapty apps list --page-size 100 --json`. If there are several apps, ask which one to use, and suggest a separate app for the demo: the demo adds products whose store IDs cannot be changed later. If they have none, ask, then `adapty apps create --title "<name>" --platform ios --apple-bundle-id com.adapty.adaptydemoapp > /dev/null`. Any bundle ID works in the simulator: if the user gives their own, use it. For a device, see [Build and test](#build-and-test). `apps create` prints the whole app record, which can include the secret key: `> /dev/null` hides it, and errors still show. Then run `apps list` again and take the app ID and the public key (`sdk_key`) only from there.
+   - Find the user's Adapty app: `adapty apps list --page-size 100 --json | jq -r '.data[] | "\(.id) \(.title)"'`. Do not print the whole list: it holds the public keys. If there are several apps, ask which one to use, and suggest a separate app for the demo: the demo adds products whose store IDs cannot be changed later. If they have none, ask, then `adapty apps create --title "<name>" --platform ios --apple-bundle-id com.adapty.adaptydemoapp > /dev/null`. Any bundle ID works in the simulator: if the user gives their own, use it, and for a device see [Build and test](#build-and-test). `> /dev/null` hides the app record, which can include the secret key; errors still show. Then list the apps again and take the app ID.
 1. Ask the user, in one message:
    - What is the product, and what do its users want to achieve? Skip this if they already told you.
    - Do they want a paywall after the quiz, and a discount offer (a second flow)? Both need test products (see [below](#products-and-test-purchases)).
@@ -73,7 +73,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    - No text is empty in either language.
    - White text sits on `accentColor`, and black text on `offerColor`. Each pair needs a contrast of at least 4.5:1.
    - Mark two cards per goal `isPremium: true`: with an offer flow, these cards are locked and open the offer. Keep the short free card of each goal from the first rule free.
-   - The launch screen shows `AdaptyRecipes-SwiftUI/Supporting Files/Assets.xcassets/AccentColor.colorset/Contents.json`. Put the same color there as in `accentColor`: change only `red`, `green` and `blue`, written as hex strings like `"0x0E"`.
+   - The launch screen shows `AccentColor.colorset/Contents.json` (see [What to change](#what-to-change)). Put the same color there as in `accentColor`: change only `red`, `green` and `blue`, written as hex strings like `"0x0E"`.
 3. Build the flow with `flow-generator`, following [What the demo must show](#what-the-demo-must-show) and the contract below. Write the texts in two locales, `en` and `zh-Hans`. For the paywall and the offer, first create the products (see [below](#products-and-test-purchases)), then build those screens. If the user asks for a paywall or an offer later, ask for the links as in step 1, and whether they want the other one too. Then create the products, change the published flow (or build the offer flow), and repeat steps 4 to 7: publish after the user agrees, the placements, the fallback file, and with an offer `offerPlacementId`.
    The app already has the `minutes_picker` element and handles `quiz_completed`. If `flow-generator` offers to write a custom element view or action handlers, or to hand the app code to another skill, decline: the app side is done.
    Some steps of `flow-generator` do not apply here:
@@ -100,7 +100,7 @@ The unit tests in `AdaptyRecipes-SwiftUITests/` check the rules for `DemoContent
    ```
 
    The file holds every placement of the app as it is now, so download it again after each publish. `--sdk-version` is the version of this SDK, in `../../Sources/Versions.swift`: the SDK rejects a file made for another version. Git ignores the file: do not commit it.
-7. Put the public key (`sdk_key`) and the placement IDs into `AppConfig.swift`. Without an offer flow, set `offerPlacementId` to `""`. Ask the user whether the app will run in mainland China (a workshop in China counts); if yes, set `useChinaCluster` to `true`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
+7. Put the public key and the placement IDs into `AppConfig.swift`. Read the key only now: `adapty apps list --page-size 100 --json | jq -r '.data[] | select(.id == "<APP_ID>") | .sdk_key'`. Without an offer flow, set `offerPlacementId` to `""`. Ask the user whether the app will run in mainland China (a workshop in China counts); if yes, set `useChinaCluster` to `true`. Build with `xcodebuild` (see [Build and test](#build-and-test)), then ask the user to press Run in Xcode: only a run from Xcode gets the test prices and purchases.
    For a stage demo, also ask the user to mark the simulator as a test device, so a newly published flow shows at the next load, without the cache: App settings > General > Test devices, ID type Adapty profile ID, with the ID from Profile in the app or from the Xcode console line `Adapty profile ID: …`. A reinstall of the app changes the ID.
 8. Check the result with the list at the end of this guide.
 
@@ -138,7 +138,7 @@ All of them are **Set by the app**.
 
    This app uses SDK 4.8, so the button needs no SDK-version branch (`sdk_version_at_least('4.4')` / `sdk_version_below('4.4')`) that `flow-generator` adds to a path that waits for the app's answer: run the two actions directly.
 3. **Loading.** Usually the answer is already there when this screen appears.
-   - **On Screen Appear**, a condition: if `plan_ready` is `true`, go to the result screen after 1 second (1000 ms), so the user sees the screen. Use whole seconds: on iOS a delay rounds up to the next whole second, so 1.2 seconds becomes 2. Give the navigation a transition animation: without one, the delay is ignored. Otherwise go to the result screen after 5 seconds: this is the safety exit.
+   - **On Screen Appear**, a condition: if `plan_ready` is `true`, go to the result screen after 1 second (1000 ms), so the user sees the screen. Use whole seconds: on iOS a delay rounds up to the next whole second. Give the navigation a transition animation: without one, the delay is ignored. Otherwise go to the result screen after 5 seconds: this is the safety exit.
    - An **On app value** trigger on `plan_ready`: if `true`, go to the result screen after the same 1 second. It catches an answer that comes late.
 4. **Result.** Shows `match_count`, for example "5 recipes, up to 15 min". Hide the number while it is `0`. Show the time only while `minutes_applied` is `true`. Use the singular when the count is 1.
    The button on this screen runs a condition: if `is_premium` is `true`, **Close**. Otherwise go to the paywall.
@@ -175,7 +175,7 @@ For a paywall, create these products in the user's Adapty app. The App Store pro
 
 Use the access level `premium`: in `adapty access-levels list --app <APP_ID> --json --page-size 100`, take its `id` (a UUID), not `sdk_id`. `AppConfig.accessLevelId` is different: it keeps the `sdk_id`, `premium`. Show the products to the user and ask before you create them: the store IDs cannot be changed later.
 
-First run `adapty products list --app <APP_ID> --page-size 100 --json`. If a product with the same App Store product ID is already there (a rehearsal may have created it), use its `id` and do not create it again.
+First run `adapty products list --app <APP_ID> --page-size 100 --json`. If a product with the same App Store product ID is already there, use its `id` and do not create it again.
 
 ```bash
 adapty products create --app <APP_ID> --access-level-id <PREMIUM_ID> --title "Premium yearly" \
@@ -217,10 +217,10 @@ Ask the user before you change this file. With this line, `useChinaCluster` has 
 - The launch screen has the same color as the app
 - The quiz opens on the first launch
 - Two different goals give two different main screens
-- Profile > Data exchange shows `quiz_completed` with both arguments, then `set_variables` with four values
+- Profile > Data exchange (我的 > 数据交换) shows `quiz_completed` with both arguments, then `set_variables` with four values
 - The flow leaves the loading screen in about a second, well before the 5 second safety exit
 - On the Time screen, go back and forward: the picker keeps the value
-- Profile > Data exchange shows "Fallback file loaded" and, with an offer, "Offer preloaded"
+- Profile > Data exchange shows "Fallback file loaded" (备用文件已加载) and, with an offer, "Offer preloaded" (优惠已预加载)
 
 ## If something is wrong
 
@@ -229,9 +229,9 @@ Ask the user before you change this file. With this line, `useChinaCluster` has 
 | "The flow did not load" | The device is offline, the flow is not published or not in the placement, the placement ID differs, or the key is from another Adapty app. In mainland China, `useChinaCluster` must be `true`. The screen lists these checks |
 | The main screen ignores the quiz | Open Profile > Data exchange. No `quiz_completed`: the custom action is missing or has another name. A red line: the `goal` value is not in `DemoContent.goals` |
 | The loading screen always takes 5 seconds | `plan_ready` is not "Set by the app", has another type, or the condition is on another screen |
-| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz" ("Take the quiz" before the first answers): it loads the flow again. On an ordinary device the offer is read from the cache: close and reopen the app to get a new one. Adapty caches flows for ordinary devices: mark the simulator as a test device (step 7) |
+| The old version of the flow | Publishing can take a minute or two. Then tap "Retake the quiz" ("Take the quiz" before the first answers) to load the flow again. On an ordinary device Adapty caches flows, and the offer comes from the cache: close and reopen the app, or mark the simulator as a test device (step 7). Then stop the app and press Run again, or wait a minute: the SDK checks test devices about once a minute |
 | A red "fallback" line in Data exchange | The file was made for another SDK version, or it is not valid JSON. Download it again with `--sdk-version` from `../../Sources/Versions.swift` |
-| No "Fallback file loaded" in Data exchange | The file is not at `AdaptyRecipes-SwiftUI/Supporting Files/fallback.json`, or the app was not built again after you added it |
+| No "Fallback file loaded" (备用文件已加载) in Data exchange | The file is not at `AdaptyRecipes-SwiftUI/Supporting Files/fallback.json`, or the app was not built again after you added it |
 | The paywall has no prices | The app does not run from Xcode, or the product IDs in Adapty differ from `DemoProducts.storekit` |
 | The time picker does not appear | The type is not `minutes_picker`. The preview in the Adapty app and in the builder always shows the fallback |
 | The picker jumps back to 15 | The `minutes` row of the element works in one direction only. It needs both |

@@ -511,7 +511,7 @@ final class DemoStore: ObservableObject {
 
     private static let premiumNotUnlocked = LocalizedText(
         en: "The purchase went through, but it did not unlock Premium. The details are in Profile > Data exchange.",
-        zh: "购买已完成，但没有开通高级版。详情见“我的 > 数据交换”。"
+        zh: "购买已完成，但高级版未能开通。详情见“我的 > 数据交换”。"
     ).value
 
     private static func seeDataExchange(placementId: String) -> String {

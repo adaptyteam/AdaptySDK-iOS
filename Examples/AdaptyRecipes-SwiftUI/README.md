@@ -7,7 +7,7 @@ A small recipe app that shows how an app and an [Adapty flow](https://adapty.io/
 3. The flow shows the number and, if you add one, a paywall for this goal.
 4. The main screen shows the recipes that fit the answers.
 
-Everything that they told each other is in **Profile > Data exchange**.
+Everything that they told each other is in **Profile > Data exchange** (我的 > 数据交换).
 
 Once your agent downloads the fallback file of your Adapty app ([AGENTS.md](AGENTS.md), step 6), the app opens the flows on a bad network too.
 

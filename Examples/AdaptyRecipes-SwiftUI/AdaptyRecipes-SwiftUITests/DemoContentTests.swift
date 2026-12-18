@@ -114,3 +114,23 @@ struct ReadableAccentTests {
         #expect(AccentShade.foreground(for: 0xFFD84D, dark: true) == 0xFFD84D)
     }
 }
+
+/// Muted text, like the minutes and the lock, stays readable on a projector.
+struct MutedTextTests {
+    @Test func lightAppearanceUsesTheDarkMutedColor() {
+        let light = UIColor.mutedForeground.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        #expect(AccentShade.hex(of: light) == 0x4D5852)
+    }
+
+    /// The cards are filled with the accent at 10% over white, a little darker than white.
+    @Test func lightMutedTextIsReadableOnWhiteAndOnTheCards() {
+        let card = AccentShade.mix(AccentShade.hex(of: UIColor(DemoContent.accentColor)), with: 0xFFFFFF, amount: 0.9)
+        #expect(AccentShade.contrast(AccentShade.mutedLight, 0xFFFFFF) >= 4.5)
+        #expect(AccentShade.contrast(AccentShade.mutedLight, card) >= 4.5)
+    }
+
+    @Test func darkAppearanceKeepsTheSystemSecondaryColor() {
+        let dark = UITraitCollection(userInterfaceStyle: .dark)
+        #expect(UIColor.mutedForeground.resolvedColor(with: dark) == UIColor.secondaryLabel.resolvedColor(with: dark))
+    }
+}

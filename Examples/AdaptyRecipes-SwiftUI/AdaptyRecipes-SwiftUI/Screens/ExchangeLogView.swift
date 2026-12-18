@@ -29,6 +29,8 @@ struct ExchangeLogView: View {
                     .foregroundColor(.secondary)
             }
             .padding(.vertical, 4)
+            // One swipe reads one message.
+            .accessibilityElement(children: .combine)
         }
         .overlay {
             if log.entries.isEmpty {

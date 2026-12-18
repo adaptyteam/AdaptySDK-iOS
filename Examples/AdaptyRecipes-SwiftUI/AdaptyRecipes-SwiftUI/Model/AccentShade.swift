@@ -15,6 +15,9 @@ extension Color {
         return UIColor(Color(hex: shade))
     })
 
+    /// Muted text, like the minutes and the lock: readable on a projector.
+    static let mutedForeground = Color(uiColor: .mutedForeground)
+
     init(hex: UInt32) {
         self.init(
             red: Double((hex >> 16) & 0xFF) / 255,
@@ -24,10 +27,19 @@ extension Color {
     }
 }
 
+extension UIColor {
+    /// The system secondary color is about 3.4:1 on white, too faint on a projector. The dark appearance keeps it.
+    static let mutedForeground = UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(Color(hex: AccentShade.mutedLight))
+    }
+}
+
 /// Keeps text in the accent color readable: a dark brand color gets lighter in the dark appearance.
 enum AccentShade {
     /// The lightest dark background the accent text sits on: a grouped list cell.
     static let darkCell: UInt32 = 0x2C2C2E
+    /// Muted text in the light appearance: 7.4:1 on white.
+    static let mutedLight: UInt32 = 0x4D5852
 
     static func foreground(for hex: UInt32, dark: Bool) -> UInt32 {
         guard dark else { return hex }

@@ -28,6 +28,12 @@ final class ExchangeLog: ObservableObject {
     @Published private(set) var entries: [ExchangeEntry] = []
 
     private let limit = 100
+    /// Each entry also goes to the Xcode console.
+    private let console: @MainActor (String) -> Void
+
+    init(console: @escaping @MainActor (String) -> Void = { print($0) }) {
+        self.console = console
+    }
 
     /// `coalesce` replaces the newest entry when it has the same kind and name, so a value that changes
     /// many times in a row, like a picker's, takes one line.
@@ -44,15 +50,22 @@ final class ExchangeLog: ObservableObject {
         } else {
             insert(entry)
         }
+        // A merged entry goes to the console too, so the console shows the same last value as Data exchange.
+        write(entry)
     }
 
     func problem(_ name: String, _ message: String) {
-        insert(ExchangeEntry(kind: .problem, name: name, values: message))
+        let entry = ExchangeEntry(kind: .problem, name: name, values: message)
+        insert(entry)
+        write(entry)
     }
 
     private func insert(_ entry: ExchangeEntry) {
         entries.insert(entry, at: 0)
         entries.removeLast(max(0, entries.count - limit))
-        print("[Exchange] \(entry.kind) \(entry.name) \(entry.values ?? "")")
+    }
+
+    private func write(_ entry: ExchangeEntry) {
+        console("[Exchange] \(entry.kind) \(entry.name) \(entry.values ?? "")")
     }
 }

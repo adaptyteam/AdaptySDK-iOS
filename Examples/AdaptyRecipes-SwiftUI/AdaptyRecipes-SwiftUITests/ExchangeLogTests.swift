@@ -78,6 +78,26 @@ struct ExchangeLogTests {
         #expect(log.entries.count == 2)
     }
 
+    /// The Xcode console shows the same picker value as Data exchange: the last one.
+    @Test func everyPickerValueReachesTheConsole() {
+        let console = ConsoleLines()
+        let log = ExchangeLog(console: { console.lines.append($0) })
+
+        log.add(.toFlow, "minutes_picker", ["minutes": 15], coalesce: true)
+        log.add(.toFlow, "minutes_picker", ["minutes": 20], coalesce: true)
+
+        #expect(console.lines == ["[Exchange] toFlow minutes_picker minutes: 15", "[Exchange] toFlow minutes_picker minutes: 20"])
+    }
+
+    @Test func problemReachesTheConsole() {
+        let console = ConsoleLines()
+        let log = ExchangeLog(console: { console.lines.append($0) })
+
+        log.problem("restore", "no connection")
+
+        #expect(console.lines == ["[Exchange] problem restore no connection"])
+    }
+
     @Test func problemKeepsItsMessage() {
         let log = ExchangeLog()
 
