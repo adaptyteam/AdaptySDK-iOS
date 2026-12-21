@@ -14,7 +14,7 @@ import Testing
 extension StorageCacheTests {
     @Suite("Data overloads (read/writeOrRead without decode)")
     struct DataOverloadTests {
-        private let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "obj1")
+        private let key = Cache.ItemKey(scope: .shared, itemType: .flow, itemId: "obj1")
         private let payload = TestPayload(id: "a", value: 1)
         private let altPayload = TestPayload(id: "b", value: 2)
 

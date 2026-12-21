@@ -10,15 +10,15 @@ import Foundation
 extension AdaptyOnboarding {
     static func cacheKey(variationId: String) -> Cache.ItemKey {
         .init(
-            profileId: nil,
+            scope: .shared,
             itemType: .onboarding,
             itemId: variationId
         )
     }
 
-    static func cacheKey(placementId: String, for userId: AdaptyUserId) -> Cache.ItemKey {
+    static func cacheKey(placementId: String, for audienceCriteria: AdaptyPlacement.AudienceCriteria?) -> Cache.ItemKey {
         .init(
-            profileId: userId.profileId,
+            scope: .init(audienceCriteria),
             itemType: .onboardingVariants,
             itemId: placementId
         )

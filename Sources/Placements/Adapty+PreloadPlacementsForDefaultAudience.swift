@@ -127,7 +127,6 @@ public extension Adapty {
                             try await session.preloadPlacementVariationsForDefaultAudience(
                                 type,
                                 apiKeyPrefix: apiKeyPrefix,
-                                userId: userId,
                                 placementId: placementId,
                                 locale: locale,
                                 disableServerCache: isTestUser,

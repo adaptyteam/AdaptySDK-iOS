@@ -11,6 +11,9 @@
 import Foundation
 
 extension StorageCacheTests {
+    @StorageActor
+    private static let defaultLimits = (Cache.maxBytes, Cache.evictionGracePeriod)
+
     /// Creates a unique tmp-root and overrides `Cache.rootDirectory`. Returns the
     /// root URL where this test's cache lives. Tests are responsible for cleanup
     /// via `cleanupCacheTest(_:)` (typically through `defer`).
@@ -24,8 +27,8 @@ extension StorageCacheTests {
             .appendingPathComponent("AdaptyTests-Cache", isDirectory: true)
             .appendingPathComponent("\(safeName)-\(UUID().uuidString)", isDirectory: true)
         Cache.rootDirectory = root
-        Cache.totalBytesUpperBound = nil
-        Cache.nextEvictionScanAllowedAt = nil
+        (Cache.maxBytes, Cache.evictionGracePeriod) = defaultLimits
+        resetCacheCounters()
         return root
     }
 
@@ -70,11 +73,6 @@ extension StorageCacheTests {
 
     /// Marker error for decoders, to distinguish "intentional failure from our code" from any other.
     struct TestDecodeError: Error {}
-
-    /// Convenience for tests: build an `AdaptyUserId` from a profileId.
-    static func userId(_ profileId: String) -> AdaptyUserId {
-        AdaptyUserId(profileId: profileId, customerId: nil)
-    }
 
     /// Thread-unsafe (but safe inside `@StorageActor`) container for side-effect
     /// capture from accept-closures.
