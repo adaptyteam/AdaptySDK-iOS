@@ -346,9 +346,9 @@ extension KeyedDecodingContainer {
         return value
     }
 
-    /// The method may travel next to the arguments; when present it must match.
+    /// The method may travel next to the arguments; when present it must match; an explicit null is malformed.
     func checkMethod(_ key: Key, _ method: String) throws {
-        guard contains(key), try !decodeNil(forKey: key) else { return }
+        guard contains(key) else { return }
         let value = try decode(String.self, forKey: key)
         guard value == method else { throw SlotWireError(.unknownValue, "unexpected method \(value)") }
     }

@@ -59,6 +59,13 @@ struct ReferenceRendererIntegrationTests {
         let firstB = try #require(rendererA.sets.firstIndex { $0.slots.contains { $0.handle == keyB } })
         #expect(rendererA.sets[firstB...].allSatisfy { !$0.slots.contains { $0.handle == keyA } })
         #expect(rendererA.ignoredForeignSlots > 0)
+
+        // The same on the wire, before any version filter, once a late event of A's close had its frame.
+        await nextFrame()
+        await hostB.settle()
+        let lists = runtime.events.lists
+        let firstWireB = try #require(lists.firstIndex { $0.slots.contains { $0.handle == keyB } })
+        #expect(lists[firstWireB...].allSatisfy { !$0.slots.contains { $0.handle == keyA } })
         hostB.drop()
     }
 
@@ -302,7 +309,15 @@ private final class Runtime {
 private final class WireEvents: EventHandler, @unchecked Sendable {
     private let lock = NSLock()
     private var listeners: [@MainActor (SlotSetV1) -> Void] = []
+    private var received: [SlotSetV1] = []
     private(set) var decodeFailures = 0
+
+    /// Every decoded list in arrival order.
+    var lists: [SlotSetV1] {
+        lock.lock()
+        defer { lock.unlock() }
+        return received
+    }
 
     func listen(_ listener: @escaping @MainActor (SlotSetV1) -> Void) {
         lock.lock()
@@ -321,10 +336,11 @@ private final class WireEvents: EventHandler, @unchecked Sendable {
             lock.unlock()
             return
         }
+        let snapshot = decoded.snapshot
         lock.lock()
+        received.append(snapshot)
         let listeners = listeners
         lock.unlock()
-        let snapshot = decoded.snapshot
         if Thread.isMainThread {
             MainActor.assumeIsolated { listeners.forEach { $0(snapshot) } }
         } else {
@@ -765,6 +781,14 @@ private final class FallbackResolver: AdaptyUICustomElementsResolver {
 }
 
 // MARK: - Polling
+
+/// Returns on a display frame after this call.
+@MainActor
+private func nextFrame() async {
+    await withCheckedContinuation { continuation in
+        _ = DisplayLinkFrameScheduler().postFrame { continuation.resume() }
+    }
+}
 
 @MainActor
 private func pollUntil(

@@ -184,6 +184,7 @@ struct ElementSessionTests {
         let harness = try Harness()
         try harness.attach(harness.open("v"))
         try harness.attach(harness.open("w"))
+        defer { harness.log.onEmit = nil }
         harness.log.onEmit = { _ in harness.sessions.closeRuntime() }
         harness.frames.tick()
         #expect(harness.log.sets.count == 1)
@@ -197,6 +198,7 @@ struct ElementSessionTests {
         let harness = try Harness()
         try harness.attach(harness.open("v"))
         try harness.attach(harness.open("w"))
+        defer { harness.log.onEmit = nil }
         harness.log.onEmit = { set in
             guard set.viewId == "v" else { return }
             do { try harness.attach(harness.open("x")) } catch { Issue.record(error) }
@@ -578,7 +580,7 @@ struct ElementSessionTests {
 
     @Test("handles are valid on the wire and never repeat in the process")
     func handlesAreUniqueInTheProcess() throws {
-        let first = try Harness(counters: .process), second = try Harness(counters: .process)
+        let first = try Harness(counters: nil), second = try Harness(counters: nil)
         var handles: [String] = []
         func attachSome(_ harness: Harness, _ viewId: String) throws {
             let session = try harness.open(viewId)
@@ -611,7 +613,7 @@ struct ElementSessionTests {
 
     @Test("versions grow in the order the lists were written, across registries and runtimes")
     func versionsAreUniqueInTheProcess() throws {
-        let first = try Harness(counters: .process), second = try Harness(counters: .process)
+        let first = try Harness(counters: nil), second = try Harness(counters: nil)
         var versions: [Int64] = []
         func write(_ harness: Harness, _ viewId: String) throws {
             let session = try harness.open(viewId)
@@ -1059,11 +1061,16 @@ private struct Harness {
     /// Every list given to `onChanged`.
     let log = EmitLog()
 
-    init(counters: SlotCounters = SlotCounters()) throws {
+    /// `nil` omits the argument: the default counters of the registry.
+    init(counters: SlotCounters? = SlotCounters()) throws {
         let frames = FakeFrames()
         self.frames = frames
         fixture = try SessionContextFixture()
-        sessions = HostedElementSessions(scheduler: frames, counters: counters)
+        sessions = if let counters {
+            HostedElementSessions(scheduler: frames, counters: counters)
+        } else {
+            HostedElementSessions(scheduler: frames)
+        }
         sessions.onChanged = log.record
     }
 
