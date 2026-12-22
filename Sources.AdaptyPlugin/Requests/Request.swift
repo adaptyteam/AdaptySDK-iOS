@@ -77,12 +77,6 @@ enum Request {
 
             AdaptyUIOpenUrl.self,
             AdaptyUIRequestAppReview.self,
-
-            // Experimental custom elements wire v1
-            AdaptyUISubscribeCustomElements.self,
-            AdaptyUIUnsubscribeCustomElements.self,
-            AdaptyUISendCustomElementMessage.self,
-            AdaptyUISurrenderCustomElement.self,
         ]
         allRequests.append(contentsOf: adaptyUiRequests)
 

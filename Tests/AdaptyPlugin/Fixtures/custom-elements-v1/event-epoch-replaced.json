@@ -28,16 +28,9 @@
           },
           "is_enabled": true
         },
-        "visibility": {
-          "visible": true,
-          "interactive": true
-        },
         "offer": {
           "token": 1,
-          "kind": "bounded",
           "max_width": 240,
-          "width_source": "parent",
-          "height_policy": "content_advisory",
           "direction": "ltr"
         }
       }

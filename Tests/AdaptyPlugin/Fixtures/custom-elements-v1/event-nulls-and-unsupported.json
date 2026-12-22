@@ -45,17 +45,9 @@
           },
           "is_enabled": false
         },
-        "visibility": {
-          "visible": true,
-          "interactive": false
-        },
         "offer": {
           "token": 9007199254740991,
-          "kind": "bounded",
           "max_width": 187.5,
-          "proposed_height": null,
-          "width_source": "parent",
-          "height_policy": "content_advisory",
           "direction": "ltr"
         }
       }

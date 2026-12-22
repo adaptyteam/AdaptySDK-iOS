@@ -28,10 +28,6 @@
           },
           "is_enabled": true
         },
-        "visibility": {
-          "visible": false,
-          "interactive": false
-        },
         "offer": null
       }
     ]

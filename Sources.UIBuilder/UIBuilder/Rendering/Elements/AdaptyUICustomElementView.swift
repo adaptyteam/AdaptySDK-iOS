@@ -16,11 +16,9 @@ import SwiftUI
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUICustomElementView: View {
     private let element: VC.CustomElement
-    private let widthSource: AdaptySlotWidthSource
 
-    init(_ element: VC.CustomElement, widthSource: AdaptySlotWidthSource = .unknown) {
+    init(_ element: VC.CustomElement) {
         self.element = element
-        self.widthSource = widthSource
     }
 
     @Environment(\.colorScheme)
@@ -42,42 +40,36 @@ struct AdaptyUICustomElementView: View {
     var body: some View {
         let registry = customElementsViewModel.hostedElements
         let occurrence = HostedElementOccurrence(screenInstanceId: screen.id, customType: element.type, customId: element.id)
-        // D1: a composite that surrendered this occurrence is skipped before any hosted node is built.
-        let surrendered = registry.surrenderedClaimants(of: occurrence)
-        switch customElementsViewModel.resolveCustomElement(
-            type: element.type,
-            id: element.id,
-            context: context,
-            surrendered: surrendered
-        ) {
-        case let .ordinary(view):
-            // Identity by `custom_id` isolates elements from each other: without
-            // it, two custom elements taking the same slot of the tree in turn
-            // reuse one local state.
-            // A composite reached through a foreign resolver lands here with its
-            // standalone hosting view: no authored fallback, no surrender latch.
-            view.id(element.id)
-        case let .hosted(factory, claimant):
-            AdaptyUIHostedElementSlot(
-                source: .occurrence(registry, occurrence, claimant: claimant),
-                factory: factory,
-                context: context,
-                hostWidth: hostWidth,
-                widthSource: widthSource,
-                fallback: element.fallback.map(fallbackView)
-            )
-            // Keyed by occurrence for the same reason as above: another element or screen
-            // instance taking this position gets its own slot, sizing and attachment. The
-            // claimant is part of the key: after a surrender a nested composite claiming the
-            // occurrence gets a fresh slot instead of the surrendered one's ended attachment.
-            .id(HostedSlotIdentity(occurrence: occurrence, claimant: claimant))
-        case .unserved:
-            // A surrendered occurrence was served: its fallback is expected, not a configuration gap.
-            unservedBody(logsUnserved: surrendered.isEmpty)
+        // A surrendered occurrence goes straight to the authored fallback: no resolver is asked. It
+        // was served, so its fallback is expected, not a configuration gap.
+        if registry.isSurrendered(occurrence) {
+            unservedBody(logsUnserved: false)
+        } else {
+            switch customElementsViewModel.resolveCustomElement(type: element.type, id: element.id, context: context) {
+            case let .ordinary(view):
+                // Identity by `custom_id` isolates elements from each other: without
+                // it, two custom elements taking the same slot of the tree in turn
+                // reuse one local state.
+                view.id(element.id)
+            case let .hosted(factory):
+                AdaptyUIHostedElementSlot(
+                    registry: registry,
+                    occurrence: occurrence,
+                    factory: factory,
+                    context: context,
+                    hostWidth: hostWidth,
+                    fallback: element.fallback.map(fallbackView)
+                )
+                // Keyed by occurrence for the same reason as above: another element or screen
+                // instance taking this position gets its own slot, sizing and attachment.
+                .id(occurrence)
+            case .unserved:
+                unservedBody(logsUnserved: true)
+            }
         }
     }
 
-    /// The same view in the hosted slot (before the first usable frame) and after a surrender, so
+    /// The same view in the hosted slot (no usable frame yet, or ended) and after a surrender, so
     /// both lay out alike.
     private func fallbackView(_ index: VC.ElementIndex) -> AnyView {
         AnyView(AdaptyUIElementView(index, screenHolderBuilder: { EmptyView() }))

@@ -263,9 +263,9 @@ public struct AdaptyUICustomElementContext {
         _ = dispatchMessage(arguments)
     }
 
-    /// `sendMessage` with its outcome: `accepted` once handed to the script, `unavailable` when
-    /// the hand-off failed (logged). No queue and no enabled gate: hosted sends add those.
-    func dispatchMessage(_ arguments: [String: any Sendable]) -> AdaptySlotSendResult {
+    /// `sendMessage` with its outcome: `false` when the hand-off failed (logged). No enabled gate:
+    /// hosted sends add it.
+    func dispatchMessage(_ arguments: [String: any Sendable]) -> Bool {
         dispatchMessage(arguments) { [stateViewModel] message in
             try stateViewModel.stateHolder.current.send(message: message)
         }
@@ -275,7 +275,7 @@ public struct AdaptyUICustomElementContext {
     func dispatchMessage(
         _ arguments: [String: any Sendable],
         handOff: (VS.AppMessage) throws -> Void
-    ) -> AdaptySlotSendResult {
+    ) -> Bool {
         do {
             let message = try VS.AppMessage(
                 id: Log.stamp,
@@ -284,12 +284,12 @@ public struct AdaptyUICustomElementContext {
                 payload: arguments
             )
             try handOff(message)
-            return .accepted
+            return true
         } catch {
             Log.ui.error(
                 "custom element \(element.type):\(element.id) sendMessage error: \(error)"
             )
-            return .unavailable
+            return false
         }
     }
 }

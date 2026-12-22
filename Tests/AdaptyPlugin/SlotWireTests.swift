@@ -28,7 +28,7 @@ struct SlotWireTests {
                 let parts = line.split(whereSeparator: \.isWhitespace)
                 if parts.count == 2 { result[String(parts[1])] = String(parts[0]) }
             }
-        #expect(manifest.count == 18)
+        #expect(manifest.count == 14)
         #expect(Set(manifest.keys) == Set(try Fixtures.names()))
         for (name, hash) in manifest {
             let digest = try SHA256.hash(data: Fixtures.data(name)).map { String(format: "%02x", $0) }.joined()
@@ -39,7 +39,7 @@ struct SlotWireTests {
     @Test("every valid fixture decodes and re-encodes to the same JSON; additive fields are dropped")
     func everyFixtureRoundTrips() throws {
         let valid = try Fixtures.names().filter { !$0.hasSuffix(".invalid.json") }
-        #expect(valid.count == 15)
+        #expect(valid.count == 11)
         for name in valid {
             let original = try Fixtures.object(name)
             if name.hasPrefix("event-") {
@@ -62,10 +62,10 @@ struct SlotWireTests {
                 encodedResponse = try parse(.success())
             case _ where name.hasPrefix("send-"):
                 encodedRequest = try parse(SlotWire.encode(decode(SlotSendRequestV1.self, request)))
-                encodedResponse = try parse(.success(decode(SlotSendReplyV1.self, success)))
-            case _ where name.hasPrefix("surrender-"):
+                encodedResponse = try parse(.success(#require(success as? Bool)))
+            case "surrender.json":
                 encodedRequest = try parse(SlotWire.encode(decode(SlotSurrenderRequestV1.self, request)))
-                encodedResponse = try parse(.success(decode(SlotSurrenderReplyV1.self, success)))
+                encodedResponse = try parse(.success())
             default:
                 Issue.record("unclassified fixture \(name)")
                 continue
@@ -98,22 +98,11 @@ struct SlotWireTests {
             "logo": .image(url: "https://example.com/logo.png"),
         ])
         #expect(slot.context.isEnabled == false)
-        #expect(slot.visibility == AdaptySlotVisibility(visible: true, interactive: false))
-        #expect(slot.offer == SlotOfferV1(
-            token: 9_007_199_254_740_991,
-            kind: .bounded,
-            maxWidth: 187.5,
-            proposedHeight: nil,
-            widthSource: .parent,
-            heightPolicy: .contentAdvisory,
-            direction: .ltr
-        ))
+        #expect(slot.offer == SlotOfferV1(token: 9_007_199_254_740_991, maxWidth: 187.5, direction: .ltr))
 
-        let both = try decode(SlotSetChangedEventV1.self, Fixtures.object("event-bootstrap-vs-unbounded.json")).snapshot.slots
-        #expect(both.map(\.offer?.kind) == [.bootstrap, .unbounded])
-        #expect(both.map(\.offer?.maxWidth) == [nil, nil])
-        #expect(both.map(\.offer?.direction) == [.ltr, .rtl])
-        #expect(both.map(\.offer?.widthSource) == [.unknown, .content])
+        let unlimited = try decode(SlotSetChangedEventV1.self, Fixtures.object("event-offer-unlimited.json")).snapshot.slots
+        #expect(unlimited.map(\.offer?.maxWidth) == [nil, nil])
+        #expect(unlimited.map(\.offer?.direction) == [.ltr, .rtl])
 
         let offerNull = try decode(SlotSetChangedEventV1.self, Fixtures.object("event-offer-null.json"))
         #expect(offerNull.snapshot.slots.first?.offer == nil)
@@ -127,14 +116,8 @@ struct SlotWireTests {
             key: SlotKey(epoch: 1, handle: "h1"),
             payload: ["action": .string("like"), "count": .number(1), "meta": .object(["source": .null])]
         ))
-        let statuses = try ["accepted", "detached", "disabled", "queue-full", "timed-out"].map {
-            try decode(SlotSendReplyV1.self, Fixtures.success("send-\($0).json")).status
-        }
-        #expect(statuses == [.accepted, .detached, .disabled, .queueFull, .timedOut])
-
-        let surrender = try decode(SlotSurrenderRequestV1.self, Fixtures.request("surrender-applied.json"))
-        #expect(surrender == SlotSurrenderRequestV1(viewId: "v1", key: SlotKey(epoch: 1, handle: "h1"), reason: .rendererFailed))
-        #expect(try decode(SlotSurrenderReplyV1.self, Fixtures.success("surrender-repeat.json")).applied == false)
+        let surrender = try decode(SlotSurrenderRequestV1.self, Fixtures.request("surrender.json"))
+        #expect(surrender == SlotSurrenderRequestV1(viewId: "v1", key: SlotKey(epoch: 1, handle: "h1")))
         #expect(try decode(SlotUnsubscribeRequestV1.self, Fixtures.request("unsubscribe.json")).subscriptionId == "s1")
     }
 
@@ -159,7 +142,6 @@ struct SlotWireTests {
             ("version omitted", .missingField, mutated(snapshot: { $0["version"] = nil })),
             ("offer omitted", .missingField, mutated(slot: { $0["offer"] = nil })),
             ("payload omitted", .missingField, mutated(slot: { $0.edit("context") { $0["payload"] = nil } })),
-            ("visibility omitted", .missingField, mutated(slot: { $0["visibility"] = nil })),
             ("null epoch with slots", .preHostState, mutated(snapshot: { $0["epoch"] = NSNull(); $0["version"] = 0 })),
             ("null epoch with version", .preHostState, mutated(snapshot: { $0["epoch"] = NSNull(); $0["slots"] = [Any]() })),
             ("negative epoch", .counterOutOfRange, mutated(snapshot: { $0["epoch"] = -1 })),
@@ -171,12 +153,9 @@ struct SlotWireTests {
             ("long handle", .invalidHandle, mutated(slot: { $0["handle"] = String(repeating: "h", count: 65) })),
             ("empty handle", .invalidHandle, mutated(slot: { $0["handle"] = "" })),
             ("non-ASCII handle", .invalidHandle, mutated(slot: { $0["handle"] = "hé" })),
-            ("bounded without max", .maxWidthMismatch, mutated(slot: { $0.edit("offer") { $0["max_width"] = NSNull() } })),
-            ("unbounded with max", .maxWidthMismatch, mutated(slot: { $0.edit("offer") { $0["kind"] = "unbounded" } })),
+            ("max omitted", .missingField, mutated(slot: { $0.edit("offer") { $0["max_width"] = nil } })),
             ("negative max", .invalidDimension, mutated(slot: { $0.edit("offer") { $0["max_width"] = -1 } })),
-            ("unknown kind", .unknownValue, mutated(slot: { $0.edit("offer") { $0["kind"] = "fixed" } })),
             ("unknown direction", .unknownValue, mutated(slot: { $0.edit("offer") { $0["direction"] = "auto" } })),
-            ("unknown height policy", .unknownValue, mutated(slot: { $0.edit("offer") { $0["height_policy"] = "fixed" } })),
             ("string is_enabled", .wrongType, mutated(slot: { $0.edit("context") { $0["is_enabled"] = "true" } })),
             ("numeric string", .wrongType, mutated(slot: { $0.edit("context") { $0.edit("strings") { $0["title"] = 1 } } })),
             ("unknown asset type", .unknownValue, mutated(slot: { $0.edit("context") { $0.edit("assets") { $0["accent"] = ["type": "gradient"] } } })),
@@ -200,10 +179,8 @@ struct SlotWireTests {
             ("fractional send epoch", .notInteger, #"{"view_id":"v","epoch":1.5,"handle":"h","payload":{}}"#, SlotSendRequestV1.self),
             ("send payload not an object", .wrongType, #"{"view_id":"v","epoch":1,"handle":"h","payload":[1]}"#, SlotSendRequestV1.self),
             ("send without payload", .missingField, #"{"view_id":"v","epoch":1,"handle":"h"}"#, SlotSendRequestV1.self),
-            ("unknown reason", .unknownValue, #"{"view_id":"v","epoch":1,"handle":"h","reason":"crashed"}"#, SlotSurrenderRequestV1.self),
-            ("negative surrender epoch", .counterOutOfRange, #"{"view_id":"v","epoch":-1,"handle":"h","reason":"renderer_failed"}"#, SlotSurrenderRequestV1.self),
+            ("negative surrender epoch", .counterOutOfRange, #"{"view_id":"v","epoch":-1,"handle":"h"}"#, SlotSurrenderRequestV1.self),
             ("foreign method", .unknownValue, #"{"method":"adapty_ui_send_app_message","view_id":"v","subscription_id":"s"}"#, SlotSubscribeRequestV1.self),
-            ("unknown status", .unknownValue, #"{"status":"lost"}"#, SlotSendReplyV1.self),
         ]
         for (label, reason, json, type) in requests {
             expectRejected(label, reason) { _ = try SlotWire.decode(type, from: Data(json.utf8)) }
@@ -244,7 +221,6 @@ struct SlotWireTests {
         for fragment in [#""offer":null"#, #""payload":null"#, #""title":null"#, #""comment":null"#, #""hero":null"#] {
             #expect(encoded.contains(fragment), "\(fragment) in \(encoded)")
         }
-        #expect(!encoded.contains("proposed_height"))
 
         // The plugin's own reply envelope keeps them as well.
         let reply = AdaptyJsonData.success(SlotSubscribeReplyV1(subscriptionId: "s1", snapshot: noHost)).asAdaptyJsonString
@@ -255,7 +231,6 @@ struct SlotWireTests {
 
     @Test("the encoder checks the same invariants as the decoder")
     func encoderRejectsInvalidValues() {
-        let bounded = SlotOfferV1(token: 1, kind: .bounded, maxWidth: nil, proposedHeight: nil, widthSource: .parent, heightPolicy: .contentAdvisory, direction: .ltr)
         let cases: [(String, SlotWireError.Reason, any Encodable)] = [
             ("duplicate handles", .duplicateHandle, SlotSetV1(viewId: "v", epoch: 1, version: 1, slots: [Self.record("h1"), Self.record("h1")])),
             ("bad handle", .invalidHandle, SlotSetV1(viewId: "v", epoch: 1, version: 1, slots: [Self.record("h:1")])),
@@ -265,12 +240,11 @@ struct SlotWireTests {
             ("negative epoch", .counterOutOfRange, SlotSetV1(viewId: "v", epoch: -1, version: 1, slots: [])),
             ("single record: negative content version", .counterOutOfRange, Self.record("h1", contentVersion: -1)),
             ("single record: bad handle", .invalidHandle, Self.record("")),
-            ("bounded without max", .maxWidthMismatch, bounded),
-            ("infinite max", .invalidDimension, SlotOfferV1(token: 1, kind: .bounded, maxWidth: .infinity, proposedHeight: nil, widthSource: .parent, heightPolicy: .contentAdvisory, direction: .ltr)),
-            ("negative proposed height", .invalidDimension, SlotOfferV1(token: 1, kind: .unbounded, maxWidth: nil, proposedHeight: -1, widthSource: .content, heightPolicy: .contentAdvisory, direction: .ltr)),
+            ("infinite max", .invalidDimension, SlotOfferV1(token: 1, maxWidth: .infinity, direction: .ltr)),
+            ("negative max", .invalidDimension, SlotOfferV1(token: 1, maxWidth: -1, direction: .ltr)),
             ("NaN binding", .nonFiniteNumber, SlotContextV1(payload: nil, strings: [:], bindings: ["x": .number(.nan)], assets: [:], isEnabled: true)),
             ("send with bad handle", .invalidHandle, SlotSendRequestV1(viewId: "v", key: SlotKey(epoch: 1, handle: "a b"), payload: [:])),
-            ("surrender with negative epoch", .counterOutOfRange, SlotSurrenderRequestV1(viewId: "v", key: SlotKey(epoch: -1, handle: "h"), reason: .rendererFailed)),
+            ("surrender with negative epoch", .counterOutOfRange, SlotSurrenderRequestV1(viewId: "v", key: SlotKey(epoch: -1, handle: "h"))),
         ]
         for (label, reason, value) in cases {
             expectRejected(label, reason) { _ = try SlotWire.encode(value) }
@@ -405,26 +379,15 @@ struct SlotWireTests {
         #expect(SlotProjection.asset(nil) == .missing)
     }
 
-    @Test("offers project in points; a maximum only for bounded")
+    @Test("offers project in points; an unlimited or absent maximum is null")
     func offerProjectsToLogicalUnits() throws {
-        let bounded = Self.offer(token: 7, kind: .bounded, maxWidth: 240, proposedHeight: 40, direction: .rightToLeft)
-        #expect(SlotProjection.offer(bounded) == SlotOfferV1(
-            token: 7,
-            kind: .bounded,
-            maxWidth: 240,
-            proposedHeight: 40,
-            widthSource: .parent,
-            heightPolicy: .contentAdvisory,
-            direction: .rtl
-        ))
-        let unbounded = SlotProjection.offer(Self.offer(token: 8, kind: .unbounded, maxWidth: 300, proposedHeight: nil, direction: .leftToRight))
-        #expect(unbounded.maxWidth == nil && unbounded.proposedHeight == nil && unbounded.direction == .ltr)
-        let encoded = try text(SlotWire.encode(unbounded))
-        #expect(encoded.contains(#""max_width":null"#) && !encoded.contains("proposed_height"))
-        #expect(SlotProjection.offer(Self.offer(token: 9, kind: .bootstrap, maxWidth: 10, proposedHeight: nil)).maxWidth == nil)
-        #expect(SlotProjection.offer(Self.offer(token: 9, kind: .bounded, maxWidth: nil, proposedHeight: nil)).maxWidth == 0)
-        #expect(SlotProjection.offer(Self.offer(token: 9, kind: .bounded, maxWidth: -5, proposedHeight: .nan)).maxWidth == 0)
-        #expect(SlotProjection.offer(Self.offer(token: 9, kind: .bounded, maxWidth: -5, proposedHeight: .nan)).proposedHeight == nil)
+        #expect(SlotProjection.offer(Self.offer(token: 7, maxWidth: 240, direction: .rightToLeft))
+            == SlotOfferV1(token: 7, maxWidth: 240, direction: .rtl))
+        let unlimited = SlotProjection.offer(Self.offer(token: 8, maxWidth: nil))
+        #expect(unlimited == SlotOfferV1(token: 8, maxWidth: nil, direction: .ltr))
+        #expect(try text(SlotWire.encode(unlimited)) == #"{"direction":"ltr","max_width":null,"token":8}"#)
+        #expect(SlotProjection.offer(Self.offer(token: 9, maxWidth: -5)).maxWidth == 0)
+        #expect(SlotProjection.offer(Self.offer(token: 9, maxWidth: .infinity)).maxWidth == nil)
     }
 
     @Test("a live UIBuilder context projects its declared values")
@@ -442,7 +405,7 @@ struct SlotWireTests {
             isEnabled: false
         ))
 
-        let occurrence = SlotOccurrence(handle: "h1", customType: "rating", customId: "hero", context: projected, visibility: Self.visible)
+        let occurrence = SlotOccurrence(handle: "h1", customType: "rating", customId: "hero", context: projected)
         #expect(!occurrence.updateContext(SlotProjection.context(fixture.context(isEnabled: false))))
         try fixture.setRating(5)
         #expect(occurrence.updateContext(SlotProjection.context(fixture.context(isEnabled: false))))
@@ -510,8 +473,8 @@ struct SlotWireTests {
         // Two occurrences of the same element, each projecting its own context.
         let sourceA = FakeSource(bindings: ["rating": 4])
         let sourceB = FakeSource(bindings: ["rating": 4])
-        let a = SlotOccurrence(handle: "h1", customType: "review_card", customId: "r", context: SlotProjection.context(sourceA), visibility: Self.visible)
-        let b = SlotOccurrence(handle: "h2", customType: "review_card", customId: "r", context: SlotProjection.context(sourceB), visibility: Self.visible)
+        let a = SlotOccurrence(handle: "h1", customType: "review_card", customId: "r", context: SlotProjection.context(sourceA))
+        let b = SlotOccurrence(handle: "h2", customType: "review_card", customId: "r", context: SlotProjection.context(sourceB))
         #expect(a.contentVersion == 1 && b.contentVersion == 1)
 
         sourceA.bindings["rating"] = 5
@@ -530,66 +493,46 @@ struct SlotWireTests {
         #expect(slots?.map { ($0["content_version"] as? NSNumber)?.int64Value } == [2, 1])
     }
 
-    @Test("offer and visibility changes keep the content version")
+    @Test("offer changes keep the content version")
     func offerOnlyChangeKeepsContentVersion() {
         let source = FakeSource(bindings: ["rating": 4])
         let occurrence = SlotOccurrence(
             handle: "h1",
             customType: "review_card",
             customId: "r",
-            context: SlotProjection.context(source),
-            visibility: AdaptySlotVisibility(visible: false, interactive: false)
+            context: SlotProjection.context(source)
         )
         #expect(occurrence.record.offer == nil)
         let before = occurrence.record
 
-        let offer = Self.offer(token: 1, kind: .bounded, maxWidth: 240, proposedHeight: nil)
+        let offer = Self.offer(token: 1, maxWidth: 240)
         #expect(occurrence.updateOffer(SlotProjection.offer(offer)))
         #expect(!occurrence.updateOffer(SlotProjection.offer(offer)))
-        #expect(occurrence.updateOffer(SlotProjection.offer(Self.offer(token: 2, kind: .bounded, maxWidth: 250, proposedHeight: nil))))
-        #expect(occurrence.updateVisibility(Self.visible))
-        #expect(!occurrence.updateVisibility(Self.visible))
+        #expect(occurrence.updateOffer(SlotProjection.offer(Self.offer(token: 2, maxWidth: 250))))
 
         let record = occurrence.record
         #expect(record.contentVersion == 1)
         #expect(record.offer?.token == 2)
         #expect(record.offer?.maxWidth == 250)
-        #expect(record.visibility == Self.visible)
         // A record is a value: the earlier one is unchanged.
-        #expect(before.offer == nil && before.visibility.visible == false)
+        #expect(before.offer == nil)
     }
 }
 
 // MARK: - Helpers
 
 private extension SlotWireTests {
-    static let visible = AdaptySlotVisibility(visible: true, interactive: true)
-
     static func record(
         _ handle: String,
         contentVersion: Int64 = 1,
         context: SlotContextV1 = SlotContextV1(payload: "{}", strings: ["title": "T"], bindings: ["rating": .number(4)], assets: [:], isEnabled: true),
         offer: SlotOfferV1? = nil
     ) -> SlotRecordV1 {
-        SlotRecordV1(handle: handle, customType: "review_card", customId: "r", contentVersion: contentVersion, context: context, offer: offer, visibility: visible)
+        SlotRecordV1(handle: handle, customType: "review_card", customId: "r", contentVersion: contentVersion, context: context, offer: offer)
     }
 
-    static func offer(
-        token: Int64,
-        kind: AdaptySlotOfferKind,
-        maxWidth: CGFloat?,
-        proposedHeight: CGFloat?,
-        direction: LayoutDirection = .leftToRight
-    ) -> AdaptySlotOffer {
-        AdaptySlotOffer(
-            token: token,
-            kind: kind,
-            maxWidthPoints: maxWidth,
-            displayScale: 3,
-            proposedHeightPoints: proposedHeight,
-            widthSource: .parent,
-            direction: direction
-        )
+    static func offer(token: Int64, maxWidth: CGFloat?, direction: LayoutDirection = .leftToRight) -> AdaptySlotOffer {
+        AdaptySlotOffer(token: token, maxWidthPoints: maxWidth, direction: direction)
     }
 
     func decode<T: Decodable>(_ type: T.Type, _ json: Any) throws -> T {
@@ -669,15 +612,15 @@ private indirect enum Shape: Sendable {
     case object([String: Shape])
     case array(Shape)
 
-    static let offer = Shape.object(["token": .strict, "kind": .strict, "max_width": .strict, "proposed_height": .strict, "width_source": .strict, "height_policy": .strict, "direction": .strict])
+    static let offer = Shape.object(["token": .strict, "max_width": .strict, "direction": .strict])
     static let context = Shape.object(["payload": .strict, "strings": .strict, "bindings": .strict, "assets": .strict, "is_enabled": .strict])
-    static let slot = Shape.object(["handle": .strict, "custom_type": .strict, "custom_id": .strict, "content_version": .strict, "context": context, "offer": offer, "visibility": .object(["visible": .strict, "interactive": .strict])])
+    static let slot = Shape.object(["handle": .strict, "custom_type": .strict, "custom_id": .strict, "content_version": .strict, "context": context, "offer": offer])
     static let snapshot = Shape.object(["view_id": .strict, "epoch": .strict, "version": .strict, "slots": .array(slot)])
     static let event = Shape.object(["id": .strict, "subscription_id": .strict, "snapshot": snapshot])
     static let subscribeResponse = Shape.object(["success": .object(["subscription_id": .strict, "snapshot": snapshot])])
 }
 
-/// Drops additive fields, and an explicit null of the optional `proposed_height`.
+/// Drops additive fields.
 private func strip(_ value: Any, _ shape: Shape) -> Any {
     switch shape {
     case .strict:
@@ -689,7 +632,6 @@ private func strip(_ value: Any, _ shape: Shape) -> Any {
         var result = [String: Any]()
         for (key, field) in fields {
             guard let item = object[key] else { continue }
-            if key == "proposed_height", item is NSNull { continue }
             result[key] = strip(item, field)
         }
         return result

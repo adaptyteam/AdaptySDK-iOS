@@ -9,71 +9,57 @@
 import SwiftUI
 import Testing
 
-/// Resolution precedence of custom elements: opt-in hosted lookup, then the
-/// ordinary resolver (per-view if given, else global at lookup time), then unserved.
+/// Resolution precedence of custom elements: opt-in hosted lookup, then the global resolver
+/// at lookup time, then unserved.
 @Suite("Hosted custom element resolution", .serialized)
 @MainActor
 struct HostedResolutionTests {
-    @Test("A hosted claim wins over the ordinary resolver")
+    @Test("A hosted claim wins over the global resolver")
     func hostedClaimWins() throws {
-        try withGlobalResolver(nil) {
+        let global = CountingResolver(serves: true)
+        try withGlobalResolver(global) {
             let fixture = try Fixture()
-            let ordinary = CountingResolver(serves: true)
             let probe = LookupProbe(claims: true)
-            let composite = AdaptyUIHostedElements(ordinary: ordinary, lookup: probe.lookup)
+            let hosted = AdaptyUIHostedElements(lookup: probe.lookup)
 
-            let resolution = fixture.resolve(with: composite)
-
-            #expect(resolution.kind == .hosted)
+            #expect(fixture.resolve(with: hosted).kind == .hosted)
             #expect(probe.lookups == 1)
-            #expect(ordinary.calls == 0)
-            // The public witness returns a standalone hosting view and still does not call the ordinary resolver.
-            #expect(composite.view(forType: "rating", id: "hero", context: fixture.context) != nil)
-            #expect(ordinary.calls == 0)
+            // The public witness has no view for a claimed type.
+            #expect(hosted.view(forType: "rating", id: "hero", context: fixture.context) == nil)
+            #expect(global.calls == 0)
             #expect(probe.factoryInvocations == 0)
-
-            // A composite wrapping another composite keeps the inner claim.
-            let innerProbe = LookupProbe(claims: true)
-            let inner = AdaptyUIHostedElements(ordinary: nil, lookup: innerProbe.lookup)
-            let outer = AdaptyUIHostedElements(ordinary: inner, lookup: LookupProbe(claims: false).lookup)
-            #expect(fixture.resolve(with: outer).kind == .hosted)
-            #expect(innerProbe.lookups == 1)
         }
     }
 
-    @Test("A hosted decline falls to the explicit ordinary resolver, else the global one at lookup time")
-    func hostedDeclineFallsToOrdinary() throws {
+    @Test("A hosted decline falls to the global resolver set at lookup time")
+    func hostedDeclineFallsToGlobal() throws {
         try withGlobalResolver(nil) {
             let fixture = try Fixture()
-            let ordinary = CountingResolver(serves: true)
-            let explicit = AdaptyUIHostedElements(ordinary: ordinary, lookup: LookupProbe(claims: false).lookup)
+            let hosted = AdaptyUIHostedElements(lookup: LookupProbe(claims: false).lookup)
 
-            #expect(fixture.resolve(with: explicit).kind == .ordinary)
-            #expect(ordinary.calls == 1)
-
-            // The global resolver is registered after the composite is built.
-            let composite = AdaptyUIHostedElements(ordinary: nil, lookup: LookupProbe(claims: false).lookup)
+            // The global resolver is registered after the flow configuration is built.
             let global = CountingResolver(serves: true)
             AdaptyUIBuilder.setCustomElementsResolver(global)
 
-            #expect(fixture.resolve(with: composite).kind == .ordinary)
+            #expect(fixture.resolve(with: hosted).kind == .ordinary)
             #expect(global.calls == 1)
-            #expect(composite.view(forType: "rating", id: "hero", context: fixture.context) != nil)
+            #expect(hosted.view(forType: "rating", id: "hero", context: fixture.context) != nil)
+            #expect(global.calls == 2)
         }
     }
 
     @Test("Both declining leaves the element unserved")
     func bothDeclineIsUnserved() throws {
+        let hosted = AdaptyUIHostedElements(lookup: LookupProbe(claims: false).lookup)
+        let declining = CountingResolver(serves: false)
+        try withGlobalResolver(declining) {
+            let fixture = try Fixture()
+            #expect(fixture.resolve(with: hosted).kind == .unserved)
+            #expect(declining.calls == 1)
+        }
         try withGlobalResolver(nil) {
             let fixture = try Fixture()
-            let ordinary = CountingResolver(serves: false)
-            let composite = AdaptyUIHostedElements(ordinary: ordinary, lookup: LookupProbe(claims: false).lookup)
-
-            #expect(fixture.resolve(with: composite).kind == .unserved)
-            #expect(ordinary.calls == 1)
-
-            let alone = AdaptyUIHostedElements(ordinary: nil, lookup: LookupProbe(claims: false).lookup)
-            #expect(fixture.resolve(with: alone).kind == .unserved)
+            #expect(fixture.resolve(with: hosted).kind == .unserved)
             #expect(fixture.resolve(with: nil).kind == .unserved)
         }
     }
@@ -86,11 +72,6 @@ struct HostedResolutionTests {
 
             let perView: [String: AdaptyUICustomElementBuilder] = ["other": .init { _, _, _ in Text("other") }]
             #expect(fixture.resolve(with: perView).kind == .unserved)
-
-            let declining = CountingResolver(serves: false)
-            let composite = AdaptyUIHostedElements(ordinary: declining, lookup: LookupProbe(claims: false).lookup)
-            #expect(fixture.resolve(with: composite).kind == .unserved)
-            #expect(declining.calls == 1)
             #expect(global.calls == 0)
 
             #expect(fixture.resolve(with: nil).kind == .ordinary)
@@ -98,34 +79,24 @@ struct HostedResolutionTests {
         }
     }
 
-    @Test("A composite with no ordinary resolver registered as the global one resolves once")
-    func compositeAsGlobalWithNilOrdinaryDoesNotRecurse() throws {
+    @Test("A hosted resolver registered as the global one resolves once")
+    func hostedResolverAsGlobalDoesNotRecurse() throws {
         let probe = LookupProbe(claims: false)
-        let composite = AdaptyUIHostedElements(ordinary: nil, lookup: probe.lookup)
-        try withGlobalResolver(composite) {
+        let hosted = AdaptyUIHostedElements(lookup: probe.lookup)
+        try withGlobalResolver(hosted) {
             let fixture = try Fixture()
 
             #expect(fixture.resolve(with: nil).kind == .unserved)
             #expect(probe.lookups == 1)
-            #expect(composite.view(forType: "rating", id: "hero", context: fixture.context) == nil)
+            #expect(hosted.view(forType: "rating", id: "hero", context: fixture.context) == nil)
             #expect(probe.lookups == 2)
         }
 
-        // outer -> inner -> global (= outer) is a cycle too.
-        let outerProbe = LookupProbe(claims: false)
-        let innerProbe = LookupProbe(claims: false)
-        let inner = AdaptyUIHostedElements(ordinary: nil, lookup: innerProbe.lookup)
-        let outer = AdaptyUIHostedElements(ordinary: inner, lookup: outerProbe.lookup)
-        try withGlobalResolver(outer) {
+        // A foreign global resolver forwarding to the hosted one is a cycle too.
+        try withGlobalResolver(ForwardingResolver(hosted)) {
             let fixture = try Fixture()
-
-            #expect(fixture.resolve(with: outer).kind == .unserved)
-            #expect(outerProbe.lookups == 1)
-            #expect(innerProbe.lookups == 1)
-
-            #expect(fixture.resolve(with: inner).kind == .unserved)
-            #expect(outerProbe.lookups == 2)
-            #expect(innerProbe.lookups == 2)
+            #expect(fixture.resolve(with: hosted).kind == .unserved)
+            #expect(probe.lookups == 3)
         }
     }
 
@@ -134,11 +105,9 @@ struct HostedResolutionTests {
         try withGlobalResolver(nil) {
             let fixture = try Fixture()
             let probe = LookupProbe(claims: true)
-            let composite = AdaptyUIHostedElements(ordinary: CountingResolver(serves: true), lookup: probe.lookup)
+            let hosted = AdaptyUIHostedElements(lookup: probe.lookup)
 
-            let resolution = fixture.resolve(with: composite)
-
-            #expect(resolution.kind == .hosted)
+            #expect(fixture.resolve(with: hosted).kind == .hosted)
             #expect(probe.lookups == 1)
             #expect(probe.factoryInvocations == 0)
         }
@@ -146,20 +115,20 @@ struct HostedResolutionTests {
 
     @Test("An existing dictionary resolver compiles and resolves as ordinary")
     func existingDictionaryResolverCompiles() throws {
-        try withGlobalResolver(nil) {
+        let dictionary: [String: AdaptyUICustomElementBuilder] = [
+            "rating": .init { _, _, context in
+                Text(context.isEnabled ? "enabled" : "disabled")
+            },
+        ]
+        try withGlobalResolver(dictionary) {
             let fixture = try Fixture()
-            let dictionary: [String: AdaptyUICustomElementBuilder] = [
-                "rating": .init { _, _, context in
-                    Text(context.isEnabled ? "enabled" : "disabled")
-                },
-            ]
             let erased: any AdaptyUICustomElementsResolver = dictionary
 
             #expect(erased.view(forType: "rating", id: "hero", context: fixture.context) != nil)
             #expect(fixture.resolve(with: dictionary).kind == .ordinary)
 
-            let composite = AdaptyUIHostedElements(ordinary: dictionary, lookup: LookupProbe(claims: false).lookup)
-            #expect(fixture.resolve(with: composite).kind == .ordinary)
+            let hosted = AdaptyUIHostedElements(lookup: LookupProbe(claims: false).lookup)
+            #expect(fixture.resolve(with: hosted).kind == .ordinary)
 
             #expect(fixture.context.isEnabled)
             #expect(try Fixture(isEnabled: false).context.isEnabled == false)
@@ -232,11 +201,23 @@ private final class CountingResolver: AdaptyUICustomElementsResolver {
 }
 
 @MainActor
+private final class ForwardingResolver: AdaptyUICustomElementsResolver {
+    let inner: AdaptyUIHostedElements
+
+    init(_ inner: AdaptyUIHostedElements) {
+        self.inner = inner
+    }
+
+    func view(forType type: String, id: String, context: AdaptyUICustomElementContext) -> AnyView? {
+        inner.view(forType: type, id: id, context: context)
+    }
+}
+
+@MainActor
 private final class FakeRenderer: AdaptyHostedElementRenderer {
-    func attached(_: any AdaptySlotAttachment, context _: AdaptyUICustomElementContext, visibility _: AdaptySlotVisibility) {}
+    func attached(_: any AdaptySlotAttachment, context _: AdaptyUICustomElementContext) {}
     func update(context _: AdaptyUICustomElementContext) {}
     func offer(_: AdaptySlotOffer) {}
-    func visibilityChanged(_: AdaptySlotVisibility) {}
     func disposed() {}
 }
 

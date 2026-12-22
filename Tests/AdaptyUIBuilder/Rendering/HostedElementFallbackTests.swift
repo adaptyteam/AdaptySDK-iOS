@@ -10,44 +10,37 @@ import SwiftUI
 import Testing
 import UIKit
 
-/// Surrender, authored fallback, readiness and the input gate of a hosted custom element (D1, D4).
+/// Surrender, authored fallback, readiness and the input gate of a hosted custom element.
 @Suite("Hosted custom element fallback", .serialized)
 @MainActor
 struct HostedElementFallbackTests {
-    @Test("Surrender is latched per occurrence: the ordinary resolver takes it, the other occurrence stays hosted")
+    @Test("Surrender is latched per occurrence: the authored fallback takes it, the other occurrence stays hosted")
     func surrenderIsLatchedPerOccurrence() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: true)
+        try await withHarness(globalServesRating: true) { harness in
             harness.model.showsSide = true
             try await harness.waitUntil { harness.probe.renderers.count == 2 }
             let hero = try #require(harness.renderer("hero"))
             let side = try #require(harness.renderer("side"))
+            let registry = harness.configuration.customElementsViewModel.hostedElements
 
-            // A send waiting for the bind settles `detached` on surrender.
-            var results: [AdaptySlotSendResult] = []
-            hero.attachment.send(["n": 1]) { results.append($0) }
-            #expect(results.isEmpty)
-
-            hero.attachment.surrender(.rendererUnavailable)
-            #expect(results == [.detached])
-            #expect(hero.attachment.surrenderReason == .rendererUnavailable)
+            hero.attachment.surrender()
+            #expect(registry.isSurrendered(try #require(hero.attachment.occurrence)))
+            #expect(!registry.isSurrendered(try #require(side.attachment.occurrence)))
             #expect(hero.attachment.isRetired)
             #expect(hero.attachment.beginBinding(child: UIView()) == nil)
-            hero.attachment.send(["n": 2]) { results.append($0) }
-            #expect(results == [.detached, .detached])
+            #expect(!hero.attachment.send(["n": 1]))
 
-            try await harness.waitUntil { harness.usable == ["cta:side", "rating:hero"] }
+            try await harness.waitUntil { harness.usable == ["cta:hero", "cta:side"] }
             try await harness.waitUntil { hero.events == ["attached", "disposed"] }
             #expect(side.events == ["attached"])
             #expect(!side.attachment.isRetired && side.attachment.container.window != nil)
 
             // Re-evaluating the bodies does not claim the occurrence again; a repeat is a no-op.
             harness.configuration.customElementsViewModel.objectWillChange.send()
-            hero.attachment.surrender(.rendererFailed)
+            hero.attachment.surrender()
             await harness.settle()
             #expect(harness.probe.renderers.count == 2)
             #expect(hero.events == ["attached", "disposed"])
-            #expect(hero.attachment.surrenderReason == .rendererUnavailable)
 
             // The latch outlives a non-terminal release; the other occurrence attaches again.
             harness.configuration.customElementsViewModel.releaseHostedElements()
@@ -56,23 +49,39 @@ struct HostedElementFallbackTests {
             harness.model.shown = true
             try await harness.waitUntil { harness.probe.renderers.count == 3 }
             #expect(harness.probe.renderers[2].id == "side")
-            try await harness.waitUntil { harness.usable == ["cta:side", "rating:hero"] }
+            try await harness.waitUntil { harness.usable == ["cta:hero", "cta:side"] }
         }
     }
 
-    @Test("Without an ordinary resolver a surrendered ready slot hands over to the authored fallback in one update")
-    func surrenderWithoutOrdinaryShowsAuthoredFallback() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+    @Test("Surrender goes straight to the authored fallback: the global resolver is not asked")
+    func surrenderGoesStraightToTheAuthoredFallback() async throws {
+        try await withHarness(globalServesRating: true) { harness in
+            try await harness.waitUntil { harness.probe.renderers.count == 1 }
+            let hero = try #require(harness.renderer("hero"))
+
+            hero.attachment.surrender()
+            try await harness.waitUntil { harness.usable == ["cta:hero"] }
+            harness.configuration.customElementsViewModel.objectWillChange.send()
+            harness.model.identity += 1
+            await harness.settle()
+            #expect(harness.usable == ["cta:hero"])
+            #expect(harness.global.asked["rating:hero"] == nil)
+            #expect(harness.global.asked["cta:hero", default: 0] > 0)
+        }
+    }
+
+    @Test("A surrendered ready slot hands over to the authored fallback in one update")
+    func surrenderShowsAuthoredFallbackInOneUpdate() async throws {
+        try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let content = ContentButton("content:hero")
             try harness.bindMounted(content, to: hero.attachment).submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
             try await harness.waitUntil { harness.usable == ["content:hero"] }
 
-            hero.attachment.surrender(.rendererUnavailable)
+            hero.attachment.surrender()
             #expect(!hero.attachment.container.isGateOpen)
-            // The next candidate is in place in the same update: no frame without a usable subtree.
+            // The fallback is in place in the same update: no frame without a usable subtree.
             harness.controller.view.layoutIfNeeded()
             #expect(harness.usable == ["cta:hero"])
             #expect(content.superview == nil)
@@ -86,10 +95,24 @@ struct HostedElementFallbackTests {
         }
     }
 
+    @Test("A retired ready slot that stays mounted shows its fallback")
+    func retiredReadySlotShowsFallback() async throws {
+        try await withHarness { harness in
+            try await harness.waitUntil { harness.probe.renderers.count == 1 }
+            let hero = try #require(harness.renderer("hero"))
+            try harness.bindMounted(ContentButton("content:hero"), to: hero.attachment)
+                .submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
+            try await harness.waitUntil { harness.usable == ["content:hero"] }
+
+            hero.attachment.retire()
+            try await harness.waitUntil { harness.usable == ["cta:hero"] }
+            #expect(harness.probe.renderers.count == 1)
+        }
+    }
+
     @Test("The authored fallback stays until the first usable frame: mounted and at least 1 px wide")
     func fallbackShownUntilFirstUsableFrame() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+        try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             try await harness.waitUntil { harness.usable == ["cta:hero"] }
@@ -129,8 +152,7 @@ struct HostedElementFallbackTests {
 
     @Test("A sample that came before the mount counts once the mount is confirmed")
     func sampleBeforeMountCountsOnceMounted() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+        try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let content = ContentButton("content:hero")
@@ -145,82 +167,9 @@ struct HostedElementFallbackTests {
         }
     }
 
-    @Test("No usable frame 3 s after the slot first became visible surrenders renderer_unavailable")
-    func readinessDeadlineSurrenders() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
-            try await harness.waitUntil { harness.probe.renderers.count == 1 }
-            let hero = try #require(harness.renderer("hero"))
-            try await harness.waitUntil { hero.visibilities.last?.visible == true }
-            await harness.settle()
-
-            // Scheduled once, when the first visibility was published.
-            #expect(harness.deadlines.live.map(\.delay) == [3_000])
-            #expect(harness.timeline == ["visible:hero", "deadline:3000"])
-            #expect(HostedSlotReadiness.deadlineMillis == 3_000)
-
-            let fallbackFrame = try #require(harness.frameInWindow("cta:hero"))
-            var results: [AdaptySlotSendResult] = []
-            hero.attachment.send(["n": 1]) { results.append($0) }
-            #expect(results.isEmpty)
-
-            harness.deadlines.fire()
-            #expect(hero.attachment.surrenderReason == .rendererUnavailable)
-            #expect(results == [.detached])
-            harness.controller.view.layoutIfNeeded()
-            #expect(harness.usable == ["cta:hero"])
-            // Laid out as before the surrender: no shift.
-            #expect(harness.frameInWindow("cta:hero") == fallbackFrame)
-            try await harness.waitUntil { hero.events == ["attached", "disposed"] }
-            await harness.settle()
-            #expect(harness.usable == ["cta:hero"])
-            #expect(harness.frameInWindow("cta:hero") == fallbackFrame)
-            #expect(harness.probe.renderers.count == 1)
-        }
-    }
-
-    @Test("The deadline starts at the first visibility and is not restarted by a window detach or re-adoption")
-    func readinessDeadlineStartsAtFirstVisibility() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
-            harness.model.topInset = 1_000
-            try await harness.waitUntil { harness.probe.renderers.count == 1 }
-            let hero = try #require(harness.renderer("hero"))
-            try await Task.sleep(for: .milliseconds(300))
-            await harness.settle()
-            #expect(hero.visibilities.allSatisfy { !$0.visible })
-            #expect(harness.deadlines.entries.isEmpty)
-
-            harness.model.topInset = 0
-            try await harness.waitUntil { hero.visibilities.last?.visible == true }
-            #expect(harness.deadlines.live.count == 1)
-
-            // Window detach: hidden, then visible again; the deadline is the same one.
-            let rootView = try #require(harness.controller.view)
-            rootView.removeFromSuperview()
-            try await pollUntil { hero.visibilities.last?.visible == false }
-            harness.window.addSubview(rootView)
-            try await harness.waitUntil { hero.visibilities.last?.visible == true }
-            // Re-adoption under a new view identity.
-            harness.model.identity += 1
-            await harness.settle()
-            try await harness.waitUntil { hero.visibilities.last?.visible == true }
-            #expect(harness.deadlines.entries.count == 1)
-            #expect(harness.deadlines.live.count == 1)
-            #expect(harness.probe.renderers.count == 1)
-
-            // The first usable frame cancels it.
-            try harness.bindMounted(ContentButton("content:hero"), to: hero.attachment)
-                .submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
-            #expect(harness.deadlines.live.isEmpty)
-            #expect(hero.attachment.surrenderReason == nil)
-        }
-    }
-
     @Test("Exactly one accessible subtree: the fallback before readiness, the content after")
     func exactlyOneAccessibleSubtree() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+        try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let content = ContentButton("content:hero")
@@ -239,8 +188,7 @@ struct HostedElementFallbackTests {
 
     @Test("A reservation (no authored fallback) exposes nothing before the first usable frame")
     func reservationExposesNothingBeforeReady() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+        try await withHarness { harness in
             harness.model.showsHero = false
             harness.model.showsBare = true
             try await harness.waitUntil { harness.renderer("bare") != nil }
@@ -257,50 +205,33 @@ struct HostedElementFallbackTests {
         }
     }
 
-    @Test("A collapsed slot (zero width) is neither visible nor interactive and hides the adopted subtree")
-    func collapsedSlotIsNotInteractive() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+    @Test("A first frame later than 3 s replaces the fallback on the same attachment")
+    func lateFirstFrameReplacesTheFallback() async throws {
+        try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
-            try harness.bindMounted(ContentButton("content:hero"), to: hero.attachment)
-                .submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
-            try await harness.waitUntil { harness.usable == ["content:hero"] && hero.visibilities.last?.visible == true }
+            let attachment = hero.attachment
+            let lease = try harness.bindMounted(ContentButton("content:hero"), to: attachment)
+            lease.submitMeasuredSize(CGSize(width: 0, height: 20), forOffer: 0)
 
-            harness.model.heroWidth = 0
-            try await harness.waitUntil { harness.slotSize("hero")?.width == 0 }
-            try await harness.waitUntil { hero.visibilities.last == AdaptySlotVisibility(visible: false, interactive: false) }
-            #expect(!hero.attachment.container.isGateOpen)
-            #expect(harness.usable.isEmpty)
+            try await Task.sleep(for: .milliseconds(3_200))
+            await harness.settle()
+            #expect(harness.usable == ["cta:hero"])
+            #expect(hero.events == ["attached"])
+            #expect(!attachment.isEnded)
+            #expect(harness.renderer("hero")?.attachment === attachment)
 
-            harness.model.heroWidth = nil
+            lease.submitMeasuredSize(CGSize(width: 120, height: 40), forOffer: 0)
             try await harness.waitUntil { harness.usable == ["content:hero"] }
-            try await harness.waitUntil { hero.visibilities.last == AdaptySlotVisibility(visible: true, interactive: true) }
-        }
-    }
-
-    @Test("Visibility follows the geometry and the effective enabled state, published after layout")
-    func visibilityFollowsGeometryAndEnabled() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
-            try await harness.waitUntil { harness.probe.renderers.count == 1 }
-            let hero = try #require(harness.renderer("hero"))
-            // `attached` comes before any layout: not visible yet.
-            #expect(hero.visibilities.first == AdaptySlotVisibility(visible: false, interactive: false))
-            try await harness.waitUntil { hero.visibilities.last == AdaptySlotVisibility(visible: true, interactive: true) }
-
-            harness.model.isEnabled = false
-            try await harness.waitUntil { hero.visibilities.last == AdaptySlotVisibility(visible: true, interactive: false) }
-            harness.model.isEnabled = true
-            try await harness.waitUntil { hero.visibilities.last == AdaptySlotVisibility(visible: true, interactive: true) }
-            #expect(hero.visibilities.count == 4)
+            #expect(harness.view("cta:hero") == nil)
+            #expect(harness.probe.renderers.count == 1)
+            #expect(hero.events == ["attached"])
         }
     }
 
     @Test("The slot clips the adopted subtree on both axes")
     func clipsOnBothAxes() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+        try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let child = ContentButton("content:hero")
@@ -317,27 +248,25 @@ struct HostedElementFallbackTests {
         }
     }
 
-    @Test("A renderer that fails in attached surrenders renderer_failed; the factory never runs again")
-    func failingRendererSurrendersRendererFailed() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: true, failingIds: ["hero"])
-            try await harness.waitUntil { harness.usable == ["rating:hero"] }
-            let hero = try #require(harness.renderer("hero"))
-            #expect(hero.attachment.surrenderReason == .rendererFailed)
+    @Test("A renderer that surrenders in attached leaves the authored fallback; the factory never runs again")
+    func failingRendererSurrendersToTheFallback() async throws {
+        try await withHarness(globalServesRating: true, failingIds: ["hero"]) { harness in
+            try await harness.waitUntil { harness.probe.renderers.count == 1 }
+            let hero = try #require(harness.probe.renderers.first)
+            try await harness.waitUntil { harness.usable == ["cta:hero"] }
             try await harness.waitUntil { hero.events == ["attached", "disposed"] }
 
             harness.configuration.customElementsViewModel.objectWillChange.send()
             harness.model.identity += 1
             await harness.settle()
             #expect(harness.probe.renderers.count == 1)
-            #expect(harness.usable == ["rating:hero"])
+            #expect(harness.usable == ["cta:hero"])
         }
     }
 
     @Test("A ready slot adopted again under a new view identity composes no fallback")
     func readySlotReadoptionShowsNoFallback() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+        try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let content = ContentButton("content:hero")
@@ -356,174 +285,27 @@ struct HostedElementFallbackTests {
 
     @Test("A surrendered attachment shown by no frame still ends: disposed once, one turn later")
     func surrenderedAttachmentEndsWithoutFrame() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false)
+        try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let registry = harness.configuration.customElementsViewModel.hostedElements
             let occurrence = HostedElementOccurrence(screenInstanceId: "elsewhere", customType: "rating", customId: "hero")
-            let claimant = ObjectIdentifier(harness)
             let attachment = registry.attach(
                 occurrence,
-                claimant: claimant,
-                factory: harness.probe.factory(for: "hero"),
+                factory: harness.probe.factory,
                 context: harness.fixture.context(for: harness.fixture.hero),
                 hostWidth: 320
             )
             let renderer = try #require(harness.probe.renderers.last)
-            attachment.surrender(.rendererFailed)
-            #expect(registry.surrenderedClaimants(of: occurrence) == [claimant])
+            attachment.surrender()
+            #expect(registry.isSurrendered(occurrence))
             #expect(renderer.events == ["attached"])
             try await pollUntil { renderer.events == ["attached", "disposed"] }
             #expect(registry.peek(occurrence) == nil)
         }
     }
-
-    enum OuterSurrender: String, CaseIterable, CustomTestStringConvertible {
-        /// The outer renderer fails in `attached` (`renderer_failed`).
-        case failure
-        /// No usable frame 3 s after the first visibility (`renderer_unavailable`).
-        case deadline
-        /// A ready outer slot loses its runtime (`renderer_unavailable` from the plugin).
-        case readyLoss
-
-        var testDescription: String { rawValue }
-    }
-
-    @Test("After the outer composite surrenders, a nested composite claims the occurrence on a fresh slot", arguments: OuterSurrender.allCases)
-    func nestedCompositeClaimsAfterOuterSurrender(_ surrender: OuterSurrender) async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness(ordinaryServesRating: false, failingIds: surrender == .failure ? ["hero"] : [], nested: true)
-            try await harness.waitUntil { harness.probe.renderers.count == 1 }
-            let outer = try #require(harness.probe.renderers.first)
-            let registry = harness.configuration.customElementsViewModel.hostedElements
-            let occurrence = HostedElementOccurrence(screenInstanceId: harness.fixture.screen.id, customType: "rating", customId: "hero")
-
-            switch surrender {
-            case .failure:
-                #expect(outer.attachment.surrenderReason == .rendererFailed)
-                try await harness.waitUntil { harness.innerProbe.renderers.count == 1 }
-            case .deadline:
-                #expect(harness.usable == ["cta:hero"])
-                try await harness.waitUntil { outer.visibilities.last?.visible == true }
-                harness.deadlines.fire()
-                #expect(outer.attachment.surrenderReason == .rendererUnavailable)
-                harness.controller.view.layoutIfNeeded()
-                #expect(harness.innerProbe.renderers.count == 1)
-            case .readyLoss:
-                try harness.bindMounted(ContentButton("content:hero"), to: outer.attachment)
-                    .submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
-                try await harness.waitUntil { harness.usable == ["content:hero"] }
-                outer.attachment.surrender(.rendererUnavailable)
-                harness.controller.view.layoutIfNeeded()
-                #expect(harness.innerProbe.renderers.count == 1)
-            }
-            // The outer one is latched and never claims again; the nested one attached once.
-            #expect(registry.surrenderedClaimants(of: occurrence) == [harness.outerClaimant])
-            let inner = try #require(harness.innerProbe.renderers.single)
-            #expect(inner.attachment !== outer.attachment)
-            #expect(inner.attachment.claimant == harness.innerClaimant)
-            #expect(!inner.attachment.isReady)
-            // Exactly one usable subtree: the fallback until the nested renderer's first usable frame.
-            #expect(harness.usable == ["cta:hero"])
-            #expect(inner.attachment.container.window != nil)
-            try await harness.waitUntil { outer.events == ["attached", "disposed"] }
-
-            // The nested slot has its own deadline from its first visibility.
-            try await harness.waitUntil { inner.visibilities.last?.visible == true }
-            #expect(harness.deadlines.live.count == 1)
-            #expect(harness.usable == ["cta:hero"])
-
-            let content = ContentButton("content:hero")
-            try harness.bindMounted(content, to: inner.attachment).submitMeasuredSize(CGSize(width: 90, height: 40), forOffer: 0)
-            try await harness.waitUntil { harness.usable == ["content:hero"] }
-            #expect(harness.deadlines.live.isEmpty)
-            try await harness.waitUntil { harness.slotSize("hero") == CGSize(width: 90, height: 40) }
-
-            harness.configuration.customElementsViewModel.objectWillChange.send()
-            await harness.settle()
-            #expect(harness.probe.renderers.count == 1)
-            #expect(harness.innerProbe.renderers.count == 1)
-            #expect(inner.events == ["attached"])
-            #expect(harness.usable == ["content:hero"])
-            #expect(registry.surrenderedClaimants(of: occurrence) == [harness.outerClaimant])
-        }
-    }
-
-    // MARK: Readiness (pure)
-
-    @Test("Readiness: the deadline fires at exactly 3000 ms after the first visibility")
-    func deadlineFiresAtExactly3000() {
-        let time = ManualTime()
-        var fired = 0
-        let readiness = HostedSlotReadiness(schedule: time.schedule) { fired += 1 }
-        time.advance(by: 500)
-        readiness.onVisible()
-        time.advance(by: 2_999)
-        #expect(fired == 0)
-        time.advance(by: 1)
-        #expect(fired == 1)
-        #expect(!readiness.isReady)
-    }
-
-    @Test("Readiness: a later visibility does not restart the deadline")
-    func laterVisibilityDoesNotRestartTheDeadline() {
-        let time = ManualTime()
-        var fired = 0
-        let readiness = HostedSlotReadiness(schedule: time.schedule) { fired += 1 }
-        readiness.onVisible()
-        time.advance(by: 2_000)
-        readiness.onVisible()
-        time.advance(by: 1_000)
-        #expect(fired == 1)
-        readiness.onVisible()
-        time.advance(by: 5_000)
-        #expect(fired == 1)
-    }
-
-    @Test("Readiness: a usable frame cancels the deadline and is latched")
-    func usableFrameCancelsAndLatches() {
-        let time = ManualTime()
-        var fired = 0
-        let readiness = HostedSlotReadiness(schedule: time.schedule) { fired += 1 }
-        readiness.onVisible()
-        #expect(readiness.markReady())
-        #expect(time.pending == 0)
-        #expect(!readiness.markReady())
-        #expect(readiness.isReady)
-        time.advance(by: 10_000)
-        #expect(fired == 0)
-        #expect(time.pending == 0)
-    }
-
-    @Test("Readiness: the end cancels the deadline; nothing starts afterwards")
-    func endCancelsTheDeadline() {
-        let time = ManualTime()
-        var fired = 0
-        let readiness = HostedSlotReadiness(schedule: time.schedule) { fired += 1 }
-        readiness.onVisible()
-        readiness.end()
-        #expect(time.pending == 0)
-        readiness.onVisible()
-        #expect(time.pending == 0)
-        time.advance(by: 10_000)
-        #expect(fired == 0)
-        #expect(!readiness.markReady())
-        #expect(time.pending == 0)
-    }
 }
 
 // MARK: - Harness
-
-@MainActor
-private func withGlobalResolver(
-    _ resolver: (any AdaptyUICustomElementsResolver)?,
-    _ body: () async throws -> Void
-) async rethrows {
-    let saved = AdaptyUIBuilder.customElementsResolver
-    AdaptyUIBuilder.setCustomElementsResolver(resolver)
-    defer { AdaptyUIBuilder.setCustomElementsResolver(saved) }
-    try await body()
-}
 
 @MainActor
 private func pollUntil(
@@ -546,77 +328,12 @@ private struct PollTimeout: Error, CustomStringConvertible {
     var description: String { "condition not met within \(timeout) at \(sourceLocation)" }
 }
 
-/// Timers the test fires by hand, in schedule order.
-@MainActor
-private final class DeadlineClock {
-    struct Entry {
-        let delay: Int64
-        let block: @MainActor () -> Void
-        var isCancelled = false
-    }
-
-    private(set) var entries: [Entry] = []
-    var onSchedule: ((Int64) -> Void)?
-
-    var live: [Entry] { entries.filter { !$0.isCancelled } }
-
-    var schedule: HostedDeadlineSchedule {
-        { [self] delay, block in
-            let index = entries.count
-            entries.append(Entry(delay: delay, block: block))
-            onSchedule?(delay)
-            return { [weak self] in self?.entries[index].isCancelled = true }
-        }
-    }
-
-    /// Fires the first live timer.
-    func fire() {
-        guard let index = entries.firstIndex(where: { !$0.isCancelled }) else { return }
-        entries[index].isCancelled = true
-        entries[index].block()
-    }
-}
-
-/// Monotonic time moved by hand; due timers fire on `advance`.
-@MainActor
-private final class ManualTime {
-    private struct Timer {
-        let id: Int
-        let fireAt: Int64
-        let block: @MainActor () -> Void
-    }
-
-    private var now: Int64 = 0
-    private var timers: [Timer] = []
-    private var nextId = 0
-
-    var pending: Int { timers.count }
-
-    var schedule: HostedDeadlineSchedule {
-        { [self] delay, block in
-            nextId += 1
-            let id = nextId
-            timers.append(Timer(id: id, fireAt: now + delay, block: block))
-            return { [weak self] in self?.timers.removeAll { $0.id == id } }
-        }
-    }
-
-    func advance(by millis: Int64) {
-        now += millis
-        while let index = timers.firstIndex(where: { $0.fireAt <= now }) {
-            timers.remove(at: index).block()
-        }
-    }
-}
-
 @MainActor
 private final class HarnessModel: ObservableObject {
     @Published var shown = true
     @Published var showsHero = true
     @Published var showsSide = false
     @Published var showsBare = false
-    @Published var heroWidth: CGFloat?
-    @Published var topInset: CGFloat = 0
     @Published var identity = 0
     @Published var isEnabled = true
 }
@@ -642,11 +359,13 @@ private struct MarkerView: UIViewRepresentable {
     func updateUIView(_: UIButton, context _: Context) {}
 }
 
-/// Serves `cta` (the authored fallback of the fixture) and, when asked, `rating` itself.
+/// The global resolver: serves `cta` (the authored fallback of the fixture) and, when asked,
+/// `rating` too. Counts what it was asked.
 @MainActor
 private final class OrdinaryResolver: AdaptyUICustomElementsResolver {
     let servesRating: Bool
     let markers: MarkerLog
+    private(set) var asked: [String: Int] = [:]
 
     init(servesRating: Bool, markers: MarkerLog) {
         self.servesRating = servesRating
@@ -654,6 +373,7 @@ private final class OrdinaryResolver: AdaptyUICustomElementsResolver {
     }
 
     func view(forType type: String, id: String, context _: AdaptyUICustomElementContext) -> AnyView? {
+        asked["\(type):\(id)", default: 0] += 1
         guard type == "cta" || (servesRating && type == "rating") else { return nil }
         return AnyView(MarkerView(identifier: "\(type):\(id)", markers: markers).frame(width: 100, height: 30))
     }
@@ -670,42 +390,29 @@ private final class ContentButton: UIButton {
 
 @MainActor
 private final class RecordingRenderer: AdaptyHostedElementRenderer {
-    let fails: Bool
-    let timeline: (String) -> Void
+    let failingIds: Set<String>
     private(set) var events: [String] = []
-    private(set) var visibilities: [AdaptySlotVisibility] = []
     private(set) var slot: (any AdaptySlotAttachment)?
 
     var attachment: HostedSlotAttachment { slot as! HostedSlotAttachment }
-    var id: String? { (slot as? HostedSlotAttachment)?.occurrence?.customId }
+    var id: String? { (slot as? HostedSlotAttachment)?.occurrence.customId }
 
-    init(fails: Bool, timeline: @escaping (String) -> Void) {
-        self.fails = fails
-        self.timeline = timeline
+    init(failingIds: Set<String>) {
+        self.failingIds = failingIds
     }
 
-    func attached(_ slot: any AdaptySlotAttachment, context _: AdaptyUICustomElementContext, visibility: AdaptySlotVisibility) {
+    func attached(_ slot: any AdaptySlotAttachment, context _: AdaptyUICustomElementContext) {
         self.slot = slot
         events.append("attached")
-        record(visibility)
-        if fails { slot.surrender(.rendererFailed) }
+        if let id, failingIds.contains(id) { slot.surrender() }
     }
 
     func update(context _: AdaptyUICustomElementContext) {}
 
     func offer(_: AdaptySlotOffer) {}
 
-    func visibilityChanged(_ visibility: AdaptySlotVisibility) {
-        record(visibility)
-    }
-
     func disposed() {
         events.append("disposed")
-    }
-
-    private func record(_ visibility: AdaptySlotVisibility) {
-        visibilities.append(visibility)
-        if visibility.visible, let id { timeline("visible:\(id)") }
     }
 }
 
@@ -713,57 +420,54 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
 private final class FactoryProbe {
     private(set) var renderers: [RecordingRenderer] = []
     var failingIds: Set<String> = []
-    var timeline: (String) -> Void = { _ in }
 
-    func factory(for id: String) -> AdaptyHostedFactory {
+    var factory: AdaptyHostedFactory {
         { [self] in
-            let renderer = RecordingRenderer(fails: failingIds.contains(id), timeline: timeline)
+            let renderer = RecordingRenderer(failingIds: failingIds)
             renderers.append(renderer)
             return renderer
         }
     }
 }
 
-/// A flow whose per-view resolver is a hosted composite claiming `rating`; its ordinary resolver
-/// serves the authored fallback (`cta`) and, optionally, `rating`.
+/// Runs `body` with a harness whose ordinary resolver is registered as the global one.
+@MainActor
+private func withHarness(
+    globalServesRating: Bool = false,
+    failingIds: Set<String> = [],
+    _ body: (Harness) async throws -> Void
+) async throws {
+    let markers = MarkerLog()
+    let global = OrdinaryResolver(servesRating: globalServesRating, markers: markers)
+    try await withGlobalResolver(global) {
+        try await body(Harness(global: global, markers: markers, failingIds: failingIds))
+    }
+}
+
+/// A flow whose per-view resolver is a hosted composite claiming `rating`; the global resolver
+/// serves the authored fallback (`cta`).
 @MainActor
 private final class Harness {
     let fixture: Fixture
     let probe = FactoryProbe()
-    let innerProbe = FactoryProbe()
-    let outerClaimant: ObjectIdentifier
-    let innerClaimant: ObjectIdentifier
-    let markers = MarkerLog()
+    let global: OrdinaryResolver
+    let markers: MarkerLog
     let model = HarnessModel()
-    let deadlines = DeadlineClock()
-    private(set) var timeline: [String] = []
     let window: UIWindow
     let controller: UIViewController
 
     var configuration: AdaptyUIBuilder.FlowConfiguration { fixture.configuration }
 
-    /// With `nested`, the composite's ordinary resolver is another composite claiming `rating`
-    /// through `innerProbe`, whose own ordinary resolver serves the fallback.
-    init(ordinaryServesRating: Bool, failingIds: Set<String> = [], nested: Bool = false) throws {
+    init(global: OrdinaryResolver, markers: MarkerLog, failingIds: Set<String>) throws {
+        self.global = global
+        self.markers = markers
         let probe = probe
-        let innerProbe = innerProbe
         probe.failingIds = failingIds
-        let ordinary = OrdinaryResolver(servesRating: ordinaryServesRating, markers: markers)
-        let inner = AdaptyUIHostedElements(ordinary: ordinary) { type, id in
-            type == "rating" ? innerProbe.factory(for: id) : nil
-        }
-        let composite = AdaptyUIHostedElements(ordinary: nested ? inner : ordinary) { type, id in
-            type == "rating" ? probe.factory(for: id) : nil
-        }
-        outerClaimant = ObjectIdentifier(composite)
-        innerClaimant = ObjectIdentifier(inner)
-        fixture = try Fixture(resolver: composite)
+        fixture = try Fixture(resolver: AdaptyUIHostedElements { type, _ in
+            type == "rating" ? probe.factory : nil
+        })
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         controller = UIHostingController(rootView: HarnessRoot(model: model, fixture: fixture))
-        probe.timeline = { [weak self] in self?.timeline.append($0) }
-        innerProbe.timeline = { [weak self] in self?.timeline.append("inner-\($0)") }
-        deadlines.onSchedule = { [weak self] in self?.timeline.append("deadline:\($0)") }
-        fixture.configuration.customElementsViewModel.hostedElements.deadlineSchedule = deadlines.schedule
         window.rootViewController = controller
         window.makeKeyAndVisible()
         controller.view.layoutIfNeeded()
@@ -774,7 +478,7 @@ private final class Harness {
     }
 
     func renderer(_ id: String) -> RecordingRenderer? {
-        (probe.renderers + innerProbe.renderers).last { $0.id == id && !$0.attachment.isEnded }
+        probe.renderers.last { $0.id == id && !$0.attachment.isEnded }
             ?? probe.renderers.last { $0.id == id }
     }
 
@@ -866,11 +570,9 @@ private struct HarnessRoot: View {
     var body: some View {
         let configuration = fixture.configuration
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(width: 1, height: model.topInset)
             if model.shown {
                 if model.showsHero {
                     AdaptyUICustomElementView(fixture.hero)
-                        .frame(width: model.heroWidth, alignment: .topLeading)
                         .id(model.identity)
                 }
                 if model.showsSide {

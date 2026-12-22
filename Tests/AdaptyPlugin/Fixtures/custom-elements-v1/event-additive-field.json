@@ -29,17 +29,9 @@
           "is_enabled": true,
           "future_context_field": null
         },
-        "visibility": {
-          "visible": true,
-          "interactive": true,
-          "future_visibility_field": "focused"
-        },
         "offer": {
           "token": 8,
-          "kind": "bounded",
           "max_width": 240,
-          "width_source": "parent",
-          "height_policy": "content_advisory",
           "direction": "ltr",
           "future_offer_field": 12
         },

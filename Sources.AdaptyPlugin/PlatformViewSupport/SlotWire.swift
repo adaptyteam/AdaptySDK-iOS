@@ -5,7 +5,6 @@
 
 #if canImport(UIKit)
 
-@_spi(AdaptyCustomElementsHosting) import AdaptyUIBuilder
 import Foundation
 
 // Experimental custom elements wire v1 (cross_platform.yaml: SlotSetV1 and the adapty_ui_*custom_element*
@@ -15,9 +14,8 @@ import Foundation
 // MARK: - Errors
 
 /// Malformed wire data, or a value that breaks a wire invariant.
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotWireError: Error, Equatable, CustomStringConvertible {
-    public enum Reason: String, Sendable {
+struct SlotWireError: Error, Equatable, CustomStringConvertible {
+    enum Reason: String, Sendable {
         /// Not JSON, trailing data, NaN.
         case malformed
         case missingField
@@ -29,30 +27,27 @@ public struct SlotWireError: Error, Equatable, CustomStringConvertible {
         case duplicateHandle
         /// `epoch: null` with a version other than 0 or with slots.
         case preHostState
-        /// `max_width` must be a number exactly for a bounded offer.
-        case maxWidthMismatch
         case invalidDimension
         case nonFiniteNumber
         /// Unknown enum string, asset type, method or event id.
         case unknownValue
     }
 
-    public let reason: Reason
-    public let detail: String
+    let reason: Reason
+    let detail: String
 
     init(_ reason: Reason, _ detail: String) {
         self.reason = reason
         self.detail = detail
     }
 
-    public var description: String { "\(reason.rawValue): \(detail)" }
+    var description: String { "\(reason.rawValue): \(detail)" }
 }
 
 // MARK: - DTOs
 
 /// Any JSON value with finite numbers. Integers above 2^53−1 lose precision (JS numbers).
-@_spi(AdaptyCustomElementsHosting)
-public indirect enum SlotJSON: Equatable, Sendable {
+indirect enum SlotJSON: Equatable, Sendable {
     case null
     case bool(Bool)
     case number(Double)
@@ -62,8 +57,7 @@ public indirect enum SlotJSON: Equatable, Sendable {
 }
 
 /// `missing`: declared but not resolved (JSON null); `unsupported`: a kind wire v1 cannot carry.
-@_spi(AdaptyCustomElementsHosting)
-public enum SlotAssetV1: Equatable, Sendable {
+enum SlotAssetV1: Equatable, Sendable {
     /// `#RRGGBBAA`.
     case color(String)
     case image(url: String)
@@ -72,15 +66,14 @@ public enum SlotAssetV1: Equatable, Sendable {
 }
 
 /// Projected element context; declared keys only.
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotContextV1: Equatable, Sendable {
-    public let payload: String?
-    public let strings: [String: String?]
-    public let bindings: [String: SlotJSON]
-    public let assets: [String: SlotAssetV1]
-    public let isEnabled: Bool
+struct SlotContextV1: Equatable, Sendable {
+    let payload: String?
+    let strings: [String: String?]
+    let bindings: [String: SlotJSON]
+    let assets: [String: SlotAssetV1]
+    let isEnabled: Bool
 
-    public init(
+    init(
         payload: String?,
         strings: [String: String?],
         bindings: [String: SlotJSON],
@@ -95,59 +88,38 @@ public struct SlotContextV1: Equatable, Sendable {
     }
 }
 
-@_spi(AdaptyCustomElementsHosting)
-public enum SlotDirectionV1: String, Sendable {
+enum SlotDirectionV1: String, Sendable {
     case ltr, rtl
 }
 
-/// Widths in points; `maxWidth` is non-nil exactly for a bounded offer.
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotOfferV1: Equatable, Sendable {
-    public let token: Int64
-    public let kind: AdaptySlotOfferKind
-    public let maxWidth: Double?
-    public let proposedHeight: Double?
-    public let widthSource: AdaptySlotWidthSource
-    public let heightPolicy: AdaptySlotHeightPolicy
-    public let direction: SlotDirectionV1
+/// `maxWidth` in points; `nil` when the width is unlimited or not offered yet.
+struct SlotOfferV1: Equatable, Sendable {
+    let token: Int64
+    let maxWidth: Double?
+    let direction: SlotDirectionV1
 
-    public init(
-        token: Int64,
-        kind: AdaptySlotOfferKind,
-        maxWidth: Double?,
-        proposedHeight: Double?,
-        widthSource: AdaptySlotWidthSource,
-        heightPolicy: AdaptySlotHeightPolicy,
-        direction: SlotDirectionV1
-    ) {
+    init(token: Int64, maxWidth: Double?, direction: SlotDirectionV1) {
         self.token = token
-        self.kind = kind
         self.maxWidth = maxWidth
-        self.proposedHeight = proposedHeight
-        self.widthSource = widthSource
-        self.heightPolicy = heightPolicy
         self.direction = direction
     }
 }
 
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotRecordV1: Equatable, Sendable {
-    public let handle: String
-    public let customType: String
-    public let customId: String
-    public let contentVersion: Int64
-    public let context: SlotContextV1
-    public let offer: SlotOfferV1?
-    public let visibility: AdaptySlotVisibility
+struct SlotRecordV1: Equatable, Sendable {
+    let handle: String
+    let customType: String
+    let customId: String
+    let contentVersion: Int64
+    let context: SlotContextV1
+    let offer: SlotOfferV1?
 
-    public init(
+    init(
         handle: String,
         customType: String,
         customId: String,
         contentVersion: Int64,
         context: SlotContextV1,
-        offer: SlotOfferV1?,
-        visibility: AdaptySlotVisibility
+        offer: SlotOfferV1?
     ) {
         self.handle = handle
         self.customType = customType
@@ -155,19 +127,17 @@ public struct SlotRecordV1: Equatable, Sendable {
         self.contentVersion = contentVersion
         self.context = context
         self.offer = offer
-        self.visibility = visibility
     }
 }
 
 /// All active slots of one embedded view, ordered by (`epoch`, `version`); `epoch == nil` only before the first host.
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotSetV1: Equatable, Sendable {
-    public let viewId: String
-    public let epoch: Int64?
-    public let version: Int64
-    public let slots: [SlotRecordV1]
+struct SlotSetV1: Equatable, Sendable {
+    let viewId: String
+    let epoch: Int64?
+    let version: Int64
+    let slots: [SlotRecordV1]
 
-    public init(viewId: String, epoch: Int64?, version: Int64, slots: [SlotRecordV1]) {
+    init(viewId: String, epoch: Int64?, version: Int64, slots: [SlotRecordV1]) {
         self.viewId = viewId
         self.epoch = epoch
         self.version = version
@@ -175,7 +145,7 @@ public struct SlotSetV1: Equatable, Sendable {
     }
 
     /// Orders after `other` by (epoch, version); a nil epoch orders below every epoch.
-    public func supersedes(_ other: SlotSetV1) -> Bool {
+    func supersedes(_ other: SlotSetV1) -> Bool {
         switch (epoch, other.epoch) {
         case (nil, _): false
         case (.some, nil): true
@@ -196,108 +166,81 @@ public struct SlotKey: Hashable, Sendable {
     }
 }
 
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotSetChangedEventV1: Equatable, Sendable {
-    public let subscriptionId: String
-    public let snapshot: SlotSetV1
+struct SlotSetChangedEventV1: Equatable, Sendable {
+    let subscriptionId: String
+    let snapshot: SlotSetV1
 
-    public init(subscriptionId: String, snapshot: SlotSetV1) {
+    init(subscriptionId: String, snapshot: SlotSetV1) {
         self.subscriptionId = subscriptionId
         self.snapshot = snapshot
     }
 }
 
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotSubscribeRequestV1: Equatable, Sendable {
-    public let viewId: String
-    public let subscriptionId: String
+struct SlotSubscribeRequestV1: Equatable, Sendable {
+    let viewId: String
+    let subscriptionId: String
 
-    public init(viewId: String, subscriptionId: String) {
+    init(viewId: String, subscriptionId: String) {
         self.viewId = viewId
         self.subscriptionId = subscriptionId
     }
 }
 
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotSubscribeReplyV1: Equatable, Sendable {
-    public let subscriptionId: String
-    public let snapshot: SlotSetV1
+struct SlotSubscribeReplyV1: Equatable, Sendable {
+    let subscriptionId: String
+    let snapshot: SlotSetV1
 
-    public init(subscriptionId: String, snapshot: SlotSetV1) {
+    init(subscriptionId: String, snapshot: SlotSetV1) {
         self.subscriptionId = subscriptionId
         self.snapshot = snapshot
     }
 }
 
 /// The reply is plain `true`.
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotUnsubscribeRequestV1: Equatable, Sendable {
-    public let subscriptionId: String
+struct SlotUnsubscribeRequestV1: Equatable, Sendable {
+    let subscriptionId: String
 
-    public init(subscriptionId: String) {
+    init(subscriptionId: String) {
         self.subscriptionId = subscriptionId
     }
 }
 
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotSendRequestV1: Equatable, Sendable {
-    public let viewId: String
-    public let key: SlotKey
-    public let payload: [String: SlotJSON]
+struct SlotSendRequestV1: Equatable, Sendable {
+    let viewId: String
+    let key: SlotKey
+    let payload: [String: SlotJSON]
 
-    public init(viewId: String, key: SlotKey, payload: [String: SlotJSON]) {
+    init(viewId: String, key: SlotKey, payload: [String: SlotJSON]) {
         self.viewId = viewId
         self.key = key
         self.payload = payload
     }
 }
 
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotSendReplyV1: Equatable, Sendable {
-    public let status: AdaptySlotSendResult
+struct SlotSurrenderRequestV1: Equatable, Sendable {
+    let viewId: String
+    let key: SlotKey
 
-    public init(status: AdaptySlotSendResult) {
-        self.status = status
-    }
-}
-
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotSurrenderRequestV1: Equatable, Sendable {
-    public let viewId: String
-    public let key: SlotKey
-    public let reason: AdaptySlotFailure
-
-    public init(viewId: String, key: SlotKey, reason: AdaptySlotFailure) {
+    init(viewId: String, key: SlotKey) {
         self.viewId = viewId
         self.key = key
-        self.reason = reason
-    }
-}
-
-@_spi(AdaptyCustomElementsHosting)
-public struct SlotSurrenderReplyV1: Equatable, Sendable {
-    public let applied: Bool
-
-    public init(applied: Bool) {
-        self.applied = applied
     }
 }
 
 // MARK: - Codec entry points
 
-@_spi(AdaptyCustomElementsHosting)
-public enum SlotWire {
-    public static let protocolVersion = 1
-    public static let maxCounter: Int64 = 9_007_199_254_740_991
+enum SlotWire {
+    static let protocolVersion = 1
+    static let maxCounter: Int64 = 9_007_199_254_740_991
 
-    public static let methodSubscribe = "adapty_ui_subscribe_custom_elements"
-    public static let methodUnsubscribe = "adapty_ui_unsubscribe_custom_elements"
-    public static let methodSend = "adapty_ui_send_custom_element_message"
-    public static let methodSurrender = "adapty_ui_surrender_custom_element"
-    public static let eventChanged = "flow_view_custom_elements_changed"
+    static let methodSubscribe = "adapty_ui_subscribe_custom_elements"
+    static let methodUnsubscribe = "adapty_ui_unsubscribe_custom_elements"
+    static let methodSend = "adapty_ui_send_custom_element_message"
+    static let methodSurrender = "adapty_ui_surrender_custom_element"
+    static let eventChanged = "flow_view_custom_elements_changed"
 
     /// `^[A-Za-z0-9_-]{1,64}$`
-    public static func isValidHandle(_ handle: String) -> Bool {
+    static func isValidHandle(_ handle: String) -> Bool {
         let bytes = handle.utf8
         guard (1 ... 64).contains(bytes.count) else { return false }
         return bytes.allSatisfy { byte in
@@ -312,7 +255,7 @@ public enum SlotWire {
     }
 
     /// Strict decode of a whole document (no NaN, no trailing data); every failure is a `SlotWireError`.
-    public static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws(SlotWireError) -> T {
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws(SlotWireError) -> T {
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch let error as SlotWireError {
@@ -325,7 +268,7 @@ public enum SlotWire {
     }
 
     /// Sorted keys; JSON null members are kept.
-    public static func encode(_ value: some Encodable) throws(SlotWireError) -> Data {
+    static func encode(_ value: some Encodable) throws(SlotWireError) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         do {
@@ -386,11 +329,7 @@ extension SlotRecordV1 {
 extension SlotOfferV1 {
     func validate() throws(SlotWireError) {
         try SlotWire.checkCounter(token, "token")
-        guard (kind == .bounded) == (maxWidth != nil) else {
-            throw SlotWireError(.maxWidthMismatch, "max_width must be a number only for a bounded offer")
-        }
         if let maxWidth { try SlotWire.checkDimension(maxWidth, "max_width") }
-        if let proposedHeight { try SlotWire.checkDimension(proposedHeight, "proposed_height") }
     }
 }
 
@@ -506,111 +445,10 @@ extension KeyedEncodingContainer {
     }
 }
 
-// MARK: - Wire names
-
-extension AdaptySlotOfferKind {
-    var wire: String {
-        switch self {
-        case .bootstrap: "bootstrap"
-        case .bounded: "bounded"
-        case .unbounded: "unbounded"
-        }
-    }
-
-    init?(wire: String) {
-        switch wire {
-        case "bootstrap": self = .bootstrap
-        case "bounded": self = .bounded
-        case "unbounded": self = .unbounded
-        default: return nil
-        }
-    }
-}
-
-extension AdaptySlotWidthSource {
-    var wire: String {
-        switch self {
-        case .parent: "parent"
-        case .content: "content"
-        case .unknown: "unknown"
-        }
-    }
-
-    init?(wire: String) {
-        switch wire {
-        case "parent": self = .parent
-        case "content": self = .content
-        case "unknown": self = .unknown
-        default: return nil
-        }
-    }
-}
-
-extension AdaptySlotHeightPolicy {
-    var wire: String {
-        switch self {
-        case .contentAdvisory: "content_advisory"
-        }
-    }
-
-    init?(wire: String) {
-        switch wire {
-        case "content_advisory": self = .contentAdvisory
-        default: return nil
-        }
-    }
-}
-
-extension AdaptySlotSendResult {
-    var wire: String {
-        switch self {
-        case .accepted: "accepted"
-        case .detached: "detached"
-        case .disabled: "disabled"
-        case .unavailable: "unavailable"
-        case .invalid: "invalid"
-        case .timedOut: "timed_out"
-        case .queueFull: "queue_full"
-        }
-    }
-
-    init?(wire: String) {
-        switch wire {
-        case "accepted": self = .accepted
-        case "detached": self = .detached
-        case "disabled": self = .disabled
-        case "unavailable": self = .unavailable
-        case "invalid": self = .invalid
-        case "timed_out": self = .timedOut
-        case "queue_full": self = .queueFull
-        default: return nil
-        }
-    }
-}
-
-extension AdaptySlotFailure {
-    var wire: String {
-        switch self {
-        case .unsupportedContent: "unsupported_content"
-        case .rendererFailed: "renderer_failed"
-        case .rendererUnavailable: "renderer_unavailable"
-        }
-    }
-
-    init?(wire: String) {
-        switch wire {
-        case "unsupported_content": self = .unsupportedContent
-        case "renderer_failed": self = .rendererFailed
-        case "renderer_unavailable": self = .rendererUnavailable
-        default: return nil
-        }
-    }
-}
-
 // MARK: - Codable
 
 extension SlotJSON: Codable {
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
             self = .null
@@ -633,7 +471,7 @@ extension SlotJSON: Codable {
         }
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         switch self {
         case .null:
             var container = encoder.singleValueContainer()
@@ -672,7 +510,7 @@ extension SlotAssetV1: Codable {
         case type, value, url
     }
 
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         if try decoder.singleValueContainer().decodeNil() {
             self = .missing
             return
@@ -693,7 +531,7 @@ extension SlotAssetV1: Codable {
         }
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         switch self {
         case .missing:
             var container = encoder.singleValueContainer()
@@ -719,7 +557,7 @@ extension SlotContextV1: Codable {
         case isEnabled = "is_enabled"
     }
 
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         payload = try container.requiredNullable(String.self, forKey: .payload)
         strings = try container.map(.strings) { nested, key in
@@ -735,7 +573,7 @@ extension SlotContextV1: Codable {
         isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(payload, orNullForKey: .payload)
         try container.encodeMap(strings, forKey: .strings) { nested, key, value in
@@ -753,44 +591,26 @@ extension SlotContextV1: Codable {
 
 extension SlotOfferV1: Codable {
     private enum CodingKeys: String, CodingKey {
-        case token, kind
+        case token
         case maxWidth = "max_width"
-        case proposedHeight = "proposed_height"
-        case widthSource = "width_source"
-        case heightPolicy = "height_policy"
         case direction
     }
 
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         token = try container.counter(.token)
-        kind = try container.wireEnum(.kind, "kind", AdaptySlotOfferKind.init(wire:))
         maxWidth = try container.isNull(.maxWidth) ? nil : container.dimension(.maxWidth)
-        // Optional diagnostic field: absent and null are the same.
-        proposedHeight = try container.contains(.proposedHeight) && !container.decodeNil(forKey: .proposedHeight)
-            ? container.dimension(.proposedHeight)
-            : nil
-        widthSource = try container.wireEnum(.widthSource, "width_source", AdaptySlotWidthSource.init(wire:))
-        heightPolicy = try container.wireEnum(.heightPolicy, "height_policy", AdaptySlotHeightPolicy.init(wire:))
         direction = try container.wireEnum(.direction, "direction", SlotDirectionV1.init(rawValue:))
         try validate()
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         try validate()
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(token, forKey: .token)
-        try container.encode(kind.wire, forKey: .kind)
         try container.encode(maxWidth.map { $0 + 0 }, orNullForKey: .maxWidth)
-        if let proposedHeight { try container.encode(proposedHeight + 0, forKey: .proposedHeight) }
-        try container.encode(widthSource.wire, forKey: .widthSource)
-        try container.encode(heightPolicy.wire, forKey: .heightPolicy)
         try container.encode(direction.rawValue, forKey: .direction)
     }
-}
-
-private enum SlotVisibilityKeys: String, CodingKey {
-    case visible, interactive
 }
 
 extension SlotRecordV1: Codable {
@@ -799,10 +619,10 @@ extension SlotRecordV1: Codable {
         case customType = "custom_type"
         case customId = "custom_id"
         case contentVersion = "content_version"
-        case context, offer, visibility
+        case context, offer
     }
 
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         try container.required(.handle)
         handle = try container.decode(String.self, forKey: .handle)
@@ -814,18 +634,10 @@ extension SlotRecordV1: Codable {
         try container.required(.context)
         context = try container.decode(SlotContextV1.self, forKey: .context)
         offer = try container.requiredNullable(SlotOfferV1.self, forKey: .offer)
-        try container.required(.visibility)
-        let visibility = try container.nestedContainer(keyedBy: SlotVisibilityKeys.self, forKey: .visibility)
-        try visibility.required(.visible)
-        try visibility.required(.interactive)
-        self.visibility = try AdaptySlotVisibility(
-            visible: visibility.decode(Bool.self, forKey: .visible),
-            interactive: visibility.decode(Bool.self, forKey: .interactive)
-        )
         try validate()
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         try validate()
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(handle, forKey: .handle)
@@ -834,9 +646,6 @@ extension SlotRecordV1: Codable {
         try container.encode(contentVersion, forKey: .contentVersion)
         try container.encode(context, forKey: .context)
         try container.encode(offer, orNullForKey: .offer)
-        var nested = container.nestedContainer(keyedBy: SlotVisibilityKeys.self, forKey: .visibility)
-        try nested.encode(visibility.visible, forKey: .visible)
-        try nested.encode(visibility.interactive, forKey: .interactive)
     }
 }
 
@@ -846,7 +655,7 @@ extension SlotSetV1: Codable {
         case epoch, version, slots
     }
 
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         try container.required(.viewId)
         viewId = try container.decode(String.self, forKey: .viewId)
@@ -857,7 +666,7 @@ extension SlotSetV1: Codable {
         try validate()
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         try validate()
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(viewId, forKey: .viewId)
@@ -871,7 +680,7 @@ private enum SlotMessageKeys: String, CodingKey {
     case id, method
     case viewId = "view_id"
     case subscriptionId = "subscription_id"
-    case snapshot, epoch, handle, payload, reason, status, applied
+    case snapshot, epoch, handle, payload
 }
 
 fileprivate extension KeyedDecodingContainer where Key == SlotMessageKeys {
@@ -888,7 +697,7 @@ fileprivate extension KeyedDecodingContainer where Key == SlotMessageKeys {
 }
 
 extension SlotSetChangedEventV1: Codable {
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: SlotMessageKeys.self)
         let id = try container.string(.id)
         guard id == SlotWire.eventChanged else { throw SlotWireError(.unknownValue, "unexpected event id \(id)") }
@@ -897,7 +706,7 @@ extension SlotSetChangedEventV1: Codable {
         snapshot = try container.decode(SlotSetV1.self, forKey: .snapshot)
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: SlotMessageKeys.self)
         try container.encode(SlotWire.eventChanged, forKey: .id)
         try container.encode(subscriptionId, forKey: .subscriptionId)
@@ -906,14 +715,14 @@ extension SlotSetChangedEventV1: Codable {
 }
 
 extension SlotSubscribeRequestV1: Codable {
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: SlotMessageKeys.self)
         try container.checkMethod(.method, SlotWire.methodSubscribe)
         viewId = try container.string(.viewId)
         subscriptionId = try container.string(.subscriptionId)
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: SlotMessageKeys.self)
         try container.encode(SlotWire.methodSubscribe, forKey: .method)
         try container.encode(viewId, forKey: .viewId)
@@ -922,14 +731,14 @@ extension SlotSubscribeRequestV1: Codable {
 }
 
 extension SlotSubscribeReplyV1: Codable {
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: SlotMessageKeys.self)
         subscriptionId = try container.string(.subscriptionId)
         try container.required(.snapshot)
         snapshot = try container.decode(SlotSetV1.self, forKey: .snapshot)
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: SlotMessageKeys.self)
         try container.encode(subscriptionId, forKey: .subscriptionId)
         try container.encode(snapshot, forKey: .snapshot)
@@ -937,13 +746,13 @@ extension SlotSubscribeReplyV1: Codable {
 }
 
 extension SlotUnsubscribeRequestV1: Codable {
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: SlotMessageKeys.self)
         try container.checkMethod(.method, SlotWire.methodUnsubscribe)
         subscriptionId = try container.string(.subscriptionId)
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: SlotMessageKeys.self)
         try container.encode(SlotWire.methodUnsubscribe, forKey: .method)
         try container.encode(subscriptionId, forKey: .subscriptionId)
@@ -951,7 +760,7 @@ extension SlotUnsubscribeRequestV1: Codable {
 }
 
 extension SlotSendRequestV1: Codable {
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: SlotMessageKeys.self)
         try container.checkMethod(.method, SlotWire.methodSend)
         viewId = try container.string(.viewId)
@@ -961,7 +770,7 @@ extension SlotSendRequestV1: Codable {
         }
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         try key.validate()
         var container = encoder.container(keyedBy: SlotMessageKeys.self)
         try container.encode(SlotWire.methodSend, forKey: .method)
@@ -972,48 +781,21 @@ extension SlotSendRequestV1: Codable {
     }
 }
 
-extension SlotSendReplyV1: Codable {
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: SlotMessageKeys.self)
-        status = try container.wireEnum(.status, "status", AdaptySlotSendResult.init(wire:))
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: SlotMessageKeys.self)
-        try container.encode(status.wire, forKey: .status)
-    }
-}
-
 extension SlotSurrenderRequestV1: Codable {
-    public init(from decoder: any Decoder) throws {
+    init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: SlotMessageKeys.self)
         try container.checkMethod(.method, SlotWire.methodSurrender)
         viewId = try container.string(.viewId)
         key = try container.slotKey()
-        reason = try container.wireEnum(.reason, "reason", AdaptySlotFailure.init(wire:))
     }
 
-    public func encode(to encoder: any Encoder) throws {
+    func encode(to encoder: any Encoder) throws {
         try key.validate()
         var container = encoder.container(keyedBy: SlotMessageKeys.self)
         try container.encode(SlotWire.methodSurrender, forKey: .method)
         try container.encode(viewId, forKey: .viewId)
         try container.encode(key.epoch, forKey: .epoch)
         try container.encode(key.handle, forKey: .handle)
-        try container.encode(reason.wire, forKey: .reason)
-    }
-}
-
-extension SlotSurrenderReplyV1: Codable {
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: SlotMessageKeys.self)
-        try container.required(.applied)
-        applied = try container.decode(Bool.self, forKey: .applied)
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: SlotMessageKeys.self)
-        try container.encode(applied, forKey: .applied)
     }
 }
 

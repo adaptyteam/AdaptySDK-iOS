@@ -163,14 +163,16 @@ struct ElementSessionTests {
 
         let b = try harness.open("v")
         #expect(!a.isOpen && b.isOpen)
-        #expect(attachedA.retireCount == 1 && attachedA.surrenders.isEmpty)
-        #expect(a.lookup("rating", "hero") == nil)
+        #expect(attachedA.retireCount == 1 && attachedA.surrenderCount == 0)
+        // The declared type stays claimed by the fenced session; another one is not.
+        #expect(a.lookup("rating", "hero") != nil)
+        #expect(a.lookup("other", "hero") == nil)
 
         // A's configuration completes after B opened: the late renderer gets no handle and its
         // attachment ends at once; A's late close publishes nothing.
         let lateRenderer = lateFactory()
         let lateAttachment = FakeAttachment()
-        lateRenderer.attached(lateAttachment, context: harness.fixture.context(), visibility: Harness.visible)
+        lateRenderer.attached(lateAttachment, context: harness.fixture.context())
         #expect(lateAttachment.retireCount == 1)
         #expect((lateRenderer as? PluginSlotRenderer)?.handle == nil)
         a.close()
@@ -187,8 +189,8 @@ struct ElementSessionTests {
         #expect(harness.frames.pending.isEmpty)
     }
 
-    @Test("a send to a stale key settles detached at once and reaches no attachment")
-    func staleHandleSendIsDetached() async throws {
+    @Test("a send to a stale key is rejected and reaches no attachment")
+    func staleKeySendIsRejected() throws {
         let harness = try Harness()
         let a = try harness.open("v")
         let (attachedA, rendererA) = try harness.attach(a)
@@ -201,30 +203,24 @@ struct ElementSessionTests {
         #expect(keyA.handle == keyB.handle && keyA.epoch != keyB.epoch)
 
         // A's key, sent through the current session (the router's path) and through A itself.
-        let results = Box<[AdaptySlotSendResult]>([])
-        b.send(keyA, payload: ["probe": "A"]) { results.value.append($0) }
-        a.send(keyA, payload: ["probe": "A"]) { results.value.append($0) }
-        b.send(SlotKey(epoch: b.epoch, handle: "unknown"), payload: [:]) { results.value.append($0) }
-        // Settled synchronously, before `send` returns.
-        #expect(results.value == [.detached, .detached, .detached])
+        #expect(!b.send(keyA, payload: ["probe": "A"]))
+        #expect(!a.send(keyA, payload: ["probe": "A"]))
+        #expect(!b.send(SlotKey(epoch: b.epoch, handle: "unknown"), payload: [:]))
         #expect(attachedA.sent.isEmpty && attachedB.sent.isEmpty)
 
         // B's own key goes to B's attachment only.
-        let status = await harness.send(b, keyB, ["probe": "B"])
-        #expect(status == .accepted)
+        #expect(b.send(keyB, payload: ["probe": "B"]))
         #expect(attachedB.sent.count == 1 && attachedB.sent.first?["probe"] as? String == "B")
         #expect(attachedA.sent.isEmpty)
 
         // After a surrender the key is stale too.
-        #expect(b.surrender(keyB, reason: .rendererFailed))
-        results.value = []
-        b.send(keyB, payload: ["probe": "B"]) { results.value.append($0) }
-        #expect(results.value == [.detached])
+        b.surrender(keyB)
+        #expect(!b.send(keyB, payload: ["probe": "B"]))
         #expect(attachedB.sent.count == 1)
     }
 
-    @Test("a repeated surrender returns false and does not reach the attachment again")
-    func repeatSurrenderReturnsFalse() throws {
+    @Test("a repeated or stale surrender does not reach the attachment again")
+    func repeatSurrenderReachesTheAttachmentOnce() throws {
         let harness = try Harness()
         let log = EmitLog()
         _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
@@ -234,20 +230,18 @@ struct ElementSessionTests {
         harness.frames.tick()
         let key = try #require(renderer.key)
 
-        #expect(!a.surrender(SlotKey(epoch: a.epoch + 1, handle: key.handle), reason: .rendererFailed))
-        #expect(attachment.surrenders.isEmpty)
+        a.surrender(SlotKey(epoch: a.epoch + 1, handle: key.handle))
+        #expect(attachment.surrenderCount == 0)
 
-        #expect(a.surrender(key, reason: .rendererFailed))
-        #expect(attachment.surrenders == [.rendererFailed])
-        #expect(!a.surrender(key, reason: .rendererFailed))
-        #expect(!a.surrender(key, reason: .unsupportedContent))
-        #expect(attachment.surrenders == [.rendererFailed])
+        a.surrender(key)
+        a.surrender(key)
+        #expect(attachment.surrenderCount == 1)
         // The UIBuilder disposal after the surrender is a no-op for the session.
         renderer.disposed()
 
         harness.frames.tick()
         #expect(log.sets.last?.slots.map(\.handle) == [otherRenderer.key?.handle].compactMap { $0 })
-        #expect(other.surrenders.isEmpty)
+        #expect(other.surrenderCount == 0)
     }
 
     @Test("closing the runtime surrenders live attachments and releases every route and subscription")
@@ -261,33 +255,32 @@ struct ElementSessionTests {
         let (attachedA, rendererA) = try harness.attach(a)
         let (attachedW, _) = try harness.attach(w)
         let (gone, goneRenderer) = try harness.attach(w, id: "gone")
-        #expect(w.surrender(try #require(goneRenderer.key), reason: .rendererFailed))
+        w.surrender(try #require(goneRenderer.key))
         let lateFactory = try #require(a.lookup("rating", "late"))
         #expect(harness.frames.pending.count == 1)
 
         harness.sessions.closeRuntime()
 
-        // D4 runtime loss: renderer-dependent occurrences fall back (surrender), never a bare retire.
-        #expect(attachedA.surrenders == [.rendererUnavailable] && attachedA.retireCount == 0)
-        #expect(attachedW.surrenders == [.rendererUnavailable] && attachedW.retireCount == 0)
-        #expect(gone.surrenders == [.rendererFailed])
+        // Runtime loss: renderer-dependent occurrences fall back (surrender), never a bare retire.
+        #expect(attachedA.surrenderCount == 1 && attachedA.retireCount == 0)
+        #expect(attachedW.surrenderCount == 1 && attachedW.retireCount == 0)
+        #expect(gone.surrenderCount == 1)
         #expect(harness.frames.pending.isEmpty)
         #expect(harness.sessions.subscriptionCount == 0)
         #expect(harness.sessions.routeCount == 0)
         #expect(harness.sessions.attachmentCount == 0)
         #expect(!a.isOpen && !w.isOpen)
-        #expect(a.lookup("rating", "hero") == nil)
+        #expect(a.lookup("rating", "hero") != nil)
+        #expect(a.lookup("other", "hero") == nil)
         #expect(harness.sessions.current(viewId: "v") == nil)
 
         // Nothing reaches the old listeners, the old keys are stale, a late attach falls back.
         harness.frames.tick()
         #expect(log.sets.isEmpty)
-        let results = Box<[AdaptySlotSendResult]>([])
-        a.send(try #require(rendererA.key), payload: [:]) { results.value.append($0) }
-        #expect(results.value == [.detached])
+        #expect(!a.send(try #require(rendererA.key), payload: [:]))
         let late = FakeAttachment()
-        lateFactory().attached(late, context: harness.fixture.context(), visibility: Harness.visible)
-        #expect(late.surrenders == [.rendererUnavailable])
+        lateFactory().attached(late, context: harness.fixture.context())
+        #expect(late.surrenderCount == 1 && late.retireCount == 0)
         a.close()
         #expect(harness.frames.pending.isEmpty)
 
@@ -310,7 +303,7 @@ struct ElementSessionTests {
         let (_, second) = try harness.attach(a, id: "second")
         try harness.attach(w)
         first.offer(Harness.offer(token: 1))
-        second.visibilityChanged(AdaptySlotVisibility(visible: false, interactive: false))
+        second.offer(Harness.offer(token: 1))
         #expect(harness.frames.posted == 1)
         harness.frames.tick()
         #expect(log.sets.map(\.viewId).sorted() == ["v", "w"])
@@ -320,7 +313,7 @@ struct ElementSessionTests {
         // A change that is not material posts no frame.
         first.offer(Harness.offer(token: 1))
         first.update(context: harness.fixture.context())
-        second.visibilityChanged(AdaptySlotVisibility(visible: false, interactive: false))
+        second.offer(Harness.offer(token: 1))
         #expect(harness.frames.posted == 1)
 
         // Attach and dispose within one frame: the set is unchanged, nothing is published.
@@ -367,21 +360,20 @@ struct ElementSessionTests {
         #expect(session.resolver as AnyObject === resolver)
 
         try harness.fixture.setRating(4)
-        guard case let .hosted(factory, claimant) = resolver.resolution(type: "rating", id: "hero", context: harness.fixture.context()) else {
+        guard case let .hosted(factory) = resolver.resolution(type: "rating", id: "hero", context: harness.fixture.context()) else {
             Issue.record("the declared type is not claimed")
             return
         }
-        #expect(claimant == ObjectIdentifier(resolver))
         // An undeclared type is not claimed by the session; the process-global resolver is not read.
         #expect(session.lookup("other", "hero") == nil)
-        if case let .hosted(_, other) = resolver.resolution(type: "other", id: "hero", context: harness.fixture.context()), other == claimant {
+        if case .hosted = resolver.resolution(type: "other", id: "hero", context: harness.fixture.context()) {
             Issue.record("an undeclared type was claimed")
         }
 
         // A real UIBuilder attachment feeds the session with the projected live context.
         let registry = AdaptyUIHostedElementRegistry()
         let occurrence = HostedElementOccurrence(screenInstanceId: harness.fixture.screen.id, customType: "rating", customId: "hero")
-        let attachment = registry.attach(occurrence, claimant: claimant, factory: factory, context: harness.fixture.context(), hostWidth: 320)
+        let attachment = registry.attach(occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
         harness.frames.tick()
         let record = try #require(log.sets.last?.slots.first)
         #expect(record.customType == "rating" && record.customId == "hero")
@@ -395,28 +387,28 @@ struct ElementSessionTests {
         #expect(record.contentVersion == 1)
 
         try harness.fixture.setRating(5)
-        _ = registry.attach(occurrence, claimant: claimant, factory: factory, context: harness.fixture.context(), hostWidth: 320)
+        _ = registry.attach(occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
         harness.frames.tick()
         #expect(log.sets.last?.slots.first?.contentVersion == 2)
         #expect(log.sets.last?.slots.first?.context.bindings["rating"] == .number(5))
 
         // Closing the session retires the real attachment (no fallback latch).
         session.close()
-        #expect(attachment.isRetired && attachment.surrenderReason == nil)
+        #expect(attachment.isRetired && !registry.isSurrendered(occurrence))
         harness.frames.tick()
         #expect(log.sets.last?.slots == [] && log.sets.last?.epoch == session.epoch)
 
-        // Runtime loss surrenders a real attachment with renderer_unavailable.
+        // Runtime loss surrenders a real attachment.
         let next = try harness.open("v", types: ["rating"])
         let nextResolver = try #require(next.resolver as? AdaptyUIHostedElements)
-        guard case let .hosted(nextFactory, nextClaimant) = nextResolver.resolution(type: "rating", id: "hero", context: harness.fixture.context()) else {
+        guard case let .hosted(nextFactory) = nextResolver.resolution(type: "rating", id: "hero", context: harness.fixture.context()) else {
             Issue.record("the declared type is not claimed")
             return
         }
         let nextRegistry = AdaptyUIHostedElementRegistry()
-        let live = nextRegistry.attach(occurrence, claimant: nextClaimant, factory: nextFactory, context: harness.fixture.context(), hostWidth: 320)
+        let live = nextRegistry.attach(occurrence, factory: nextFactory, context: harness.fixture.context(), hostWidth: 320)
         harness.sessions.closeRuntime()
-        #expect(live.isRetired && live.surrenderReason == .rendererUnavailable)
+        #expect(live.isRetired && nextRegistry.isSurrendered(occurrence))
     }
 
     @Test("a live key binds through its attachment; a stale key does not")
@@ -449,30 +441,24 @@ struct ElementSessionTests {
         #expect(handles.allSatisfy(SlotWire.isValidHandle))
     }
 
-    @Test("open rejects an unsupported protocol; the setup variant returns nil and opens nothing")
-    func openRejectsUnsupportedProtocol() throws {
+    @Test("open without types changes nothing")
+    func openWithoutTypesChangesNothing() throws {
         let harness = try Harness()
-        #expect(throws: PluginElementSessionError.unsupportedProtocol(2)) {
-            try harness.sessions.open(viewId: "v", types: ["rating"], protocol: 2)
-        }
-        #expect(harness.sessions.openForSetup(viewId: "v", types: [], protocol: 1) == nil)
-        #expect(harness.sessions.openForSetup(viewId: "v", types: ["rating"], protocol: nil) == nil)
-        #expect(harness.sessions.openForSetup(viewId: "v", types: ["rating"], protocol: 2) == nil)
-        #expect(harness.sessions.routeCount == 0)
-        #expect(harness.frames.posted == 0)
+        #expect(harness.sessions.open(viewId: "v", types: []) == nil)
+        #expect(harness.sessions.routeCount == 0 && harness.frames.posted == 0)
 
-        let session = try #require(harness.sessions.openForSetup(viewId: "v", types: ["rating"], protocol: 1))
-        #expect(session.isOpen && session.viewId == "v")
-        #expect(harness.sessions.current(viewId: "v") === session)
+        let session = try harness.open("v")
+        #expect(harness.sessions.open(viewId: "v", types: []) == nil)
+        #expect(session.isOpen && harness.sessions.current(viewId: "v") === session)
     }
 
     @Test("epochs are process-monotonic across registries")
     func epochsAreProcessMonotonic() throws {
         let first = HostedElementSessions(scheduler: FakeFrames())
         let second = HostedElementSessions(scheduler: FakeFrames())
-        let e1 = try first.open(viewId: "v", types: ["rating"], protocol: 1).epoch
-        let e2 = try second.open(viewId: "v", types: ["rating"], protocol: 1).epoch
-        let e3 = try first.open(viewId: "w", types: ["rating"], protocol: 1).epoch
+        let e1 = try #require(first.open(viewId: "v", types: ["rating"])).epoch
+        let e2 = try #require(second.open(viewId: "v", types: ["rating"])).epoch
+        let e3 = try #require(first.open(viewId: "w", types: ["rating"])).epoch
         #expect(e1 >= 1 && e2 > e1 && e3 > e2)
         #expect(e3 <= SlotWire.maxCounter)
     }
@@ -514,6 +500,62 @@ struct ElementSessionTests {
         harness.sessions.unsubscribe(subscriptionId: "s")
         harness.sessions.unsubscribe(subscriptionId: "s")
         #expect(harness.sessions.routeCount == 0)
+    }
+
+    // MARK: - Fallback of an ended session
+
+    @Test("after a runtime loss a declared type never reaches the global resolver")
+    func runtimeLossKeepsDeclaredTypesFromTheGlobalResolver() async throws {
+        let global = ServingResolver()
+        try await withGlobalResolver(global) {
+            let sessions = HostedElementSessions(scheduler: FakeFrames())
+            weak var released: HostedElementSession?
+            let flow: FallbackFlow
+            do {
+                let session = try #require(sessions.open(viewId: "v", types: ["rating"]) as? HostedElementSession)
+                flow = try FallbackFlow(resolver: session.resolver)
+                released = session
+                try await flow.waitUntil { session.records().count == 1 && flow.usable == ["cta:hero"] }
+                sessions.closeRuntime()
+            }
+            try await flow.waitUntil { flow.usable == ["cta:hero"] }
+            #expect(released == nil)
+
+            guard case .hosted = flow.resolve() else {
+                Issue.record("the declared type is not claimed")
+                return
+            }
+            flow.model.otherScreen = true
+            await flow.settle()
+            #expect(flow.attachment != nil)
+            #expect(flow.usable == ["cta:hero"])
+            #expect(global.asked["rating:hero"] == nil)
+        }
+    }
+
+    @Test("a ready slot of a fenced session shows its fallback while it stays mounted")
+    func readySlotShowsFallbackAfterFenceWhileStillMounted() async throws {
+        let global = ServingResolver()
+        try await withGlobalResolver(global) {
+            let sessions = HostedElementSessions(scheduler: FakeFrames())
+            let a = try #require(sessions.open(viewId: "v", types: ["rating"]) as? HostedElementSession)
+            let flow = try FallbackFlow(resolver: a.resolver)
+            try await flow.waitUntil { a.records().count == 1 }
+
+            let key = SlotKey(epoch: a.epoch, handle: try #require(a.records().first?.handle))
+            let child = UIButton(frame: CGRect(x: 0, y: 0, width: 80, height: 40))
+            child.accessibilityIdentifier = "content:hero"
+            let binding = try #require(a.beginBinding(key, child: child))
+            binding.mountPoint.addSubview(child)
+            binding.didMount()
+            binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
+            try await flow.waitUntil { flow.usable == ["content:hero"] }
+
+            _ = sessions.open(viewId: "v", types: ["rating"])
+            try await flow.waitUntil { flow.usable == ["cta:hero"] }
+            #expect(child.superview == nil)
+            #expect(global.asked["rating:hero"] == nil)
+        }
     }
 
     @Test("the display-link scheduler runs a block once on a later frame and can cancel it")
@@ -588,12 +630,11 @@ private final class FakeBinding: AdaptySlotBinding {
 @MainActor
 private final class FakeAttachment: AdaptySlotAttachment {
     private(set) var retireCount = 0
-    private(set) var surrenders: [AdaptySlotFailure] = []
+    private(set) var surrenderCount = 0
     private(set) var sent: [[String: any Sendable]] = []
     private(set) var boundChildren: [UIView] = []
-    var result: AdaptySlotSendResult = .accepted
 
-    private var isEnded: Bool { retireCount > 0 || !surrenders.isEmpty }
+    private var isEnded: Bool { retireCount > 0 || surrenderCount > 0 }
 
     func beginBinding(child: UIView) -> (any AdaptySlotBinding)? {
         guard !isEnded else { return nil }
@@ -601,14 +642,14 @@ private final class FakeAttachment: AdaptySlotAttachment {
         return FakeBinding()
     }
 
-    func send(_ payload: [String: any Sendable], completion: @escaping @MainActor (AdaptySlotSendResult) -> Void) {
-        guard !isEnded else { return completion(.detached) }
+    func send(_ payload: [String: any Sendable]) -> Bool {
+        guard !isEnded else { return false }
         sent.append(payload)
-        completion(result)
+        return true
     }
 
-    func surrender(_ reason: AdaptySlotFailure) {
-        surrenders.append(reason)
+    func surrender() {
+        surrenderCount += 1
     }
 
     func retire() {
@@ -616,10 +657,181 @@ private final class FakeAttachment: AdaptySlotAttachment {
     }
 }
 
+/// The global resolver: serves every type, the declared ones too, and counts what it was asked.
+@MainActor
+private final class ServingResolver: AdaptyUICustomElementsResolver {
+    private(set) var asked: [String: Int] = [:]
+
+    func view(forType type: String, id: String, context _: AdaptyUICustomElementContext) -> AnyView? {
+        asked["\(type):\(id)", default: 0] += 1
+        return AnyView(MarkerView(identifier: "\(type):\(id)").frame(width: 100, height: 30))
+    }
+}
+
+private struct MarkerView: UIViewRepresentable {
+    let identifier: String
+
+    func makeUIView(context _: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setTitle(identifier, for: .normal)
+        button.accessibilityIdentifier = identifier
+        return button
+    }
+
+    func updateUIView(_: UIButton, context _: Context) {}
+}
+
+@MainActor
+private final class FallbackModel: ObservableObject {
+    /// Another screen instance: a new occurrence.
+    @Published var otherScreen = false
+}
+
+/// A rendered flow: `rating:hero` with the authored `cta:hero` fallback and `resolver` as its
+/// per-flow resolver.
+@MainActor
+private final class FallbackFlow {
+    let model = FallbackModel()
+    let configuration: AdaptyUIBuilder.FlowConfiguration
+    let screen: VC.Screen
+    private var window: UIWindow!
+
+    init(resolver: any AdaptyUICustomElementsResolver) throws {
+        let schema = try AdaptyUISchema(
+            from: """
+            {
+              "format": "5.2.0",
+              "screens": {
+                "main": {
+                  "content": {
+                    "type": "custom", "custom_id": "hero", "custom_type": "rating",
+                    "fallback": { "type": "custom", "custom_id": "hero", "custom_type": "cta" }
+                  }
+                }
+              }
+            }
+            """,
+            configuration: .init(device: .phone)
+        )
+        let viewConfiguration = try schema.extractUIConfiguration(
+            id: "element-session-fallback-test",
+            withLocaleId: "en",
+            envoriment: .elementSessionTest
+        )
+        configuration = AdaptyUIBuilder.FlowConfiguration(
+            logId: "element-session-fallback-test",
+            viewConfiguration: viewConfiguration,
+            products: [],
+            tagResolver: nil,
+            timerResolver: nil,
+            assetsResolver: nil,
+            customElementsResolver: resolver
+        )
+        screen = try #require(viewConfiguration.screens["main"])
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.rootViewController = UIHostingController(rootView: FallbackRoot(model: model, flow: self))
+        window.makeKeyAndVisible()
+        window.rootViewController?.view.layoutIfNeeded()
+    }
+
+    deinit {
+        MainActor.assumeIsolated { window.isHidden = true }
+    }
+
+    func instance(other: Bool) -> VS.ScreenInstance {
+        VS.ScreenInstance(
+            id: other ? "screen-instance-2" : "screen-instance",
+            navigatorId: "root",
+            configuration: screen,
+            contextPath: ["Screens", "main"]
+        )
+    }
+
+    var attachment: HostedSlotAttachment? {
+        configuration.customElementsViewModel.hostedElements.peek(
+            HostedElementOccurrence(screenInstanceId: instance(other: model.otherScreen).id, customType: "rating", customId: "hero")
+        )
+    }
+
+    func resolve() -> CustomElementResolution {
+        let element = VC.CustomElement(id: "hero", type: "rating", assets: nil, strings: nil, bindings: nil, payload: nil, fallback: nil)
+        let context = AdaptyUICustomElementContext(
+            element: element,
+            screen: instance(other: false),
+            colorScheme: .light,
+            showsDebugPlaceholders: false,
+            isEnabled: true,
+            stateRevision: 0,
+            assetsViewModel: configuration.assetsViewModel,
+            stateViewModel: configuration.stateViewModel,
+            productsViewModel: configuration.productsViewModel,
+            tagResolverViewModel: configuration.tagResolverViewModel
+        )
+        return configuration.customElementsViewModel.resolveCustomElement(type: "rating", id: "hero", context: context)
+    }
+
+    func settle() async {
+        for _ in 0 ..< 5 {
+            window.rootViewController?.view.setNeedsLayout()
+            window.rootViewController?.view.layoutIfNeeded()
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+        for _ in 0 ..< 150 where !condition() {
+            window.rootViewController?.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(condition(), sourceLocation: sourceLocation)
+    }
+
+    /// Identifiers of the marked views a user can see and reach, sorted.
+    var usable: [String] {
+        func views(_ root: UIView) -> [UIView] { [root] + root.subviews.flatMap(views) }
+        return views(window).compactMap { view in
+            guard let id = view.accessibilityIdentifier, view.window === window else { return nil }
+            var current: UIView? = view
+            while let node = current {
+                if node.isHidden || node.alpha < 0.01 || node.accessibilityElementsHidden || !node.isUserInteractionEnabled {
+                    return nil
+                }
+                current = node.superview
+            }
+            return view.bounds.isEmpty ? nil : id
+        }.sorted()
+    }
+}
+
+private struct FallbackRoot: View {
+    @ObservedObject var model: FallbackModel
+    let flow: FallbackFlow
+
+    var body: some View {
+        let configuration = flow.configuration
+        VStack(alignment: .leading, spacing: 0) {
+            AdaptyUIElementView(flow.screen.content, screenHolderBuilder: { EmptyView() })
+        }
+        .frame(width: 320, height: 200, alignment: .topLeading)
+        .withElementPool(flow.screen.poolElements)
+        .environmentObject(AdaptyUIEventBus())
+        .withScreenInstance(flow.instance(other: model.otherScreen))
+        .withCustomElementsHostWidth(320)
+        .environmentObjects(
+            stateViewModel: configuration.stateViewModel,
+            flowViewModel: configuration.flowViewModel,
+            productsViewModel: configuration.productsViewModel,
+            tagResolverViewModel: configuration.tagResolverViewModel,
+            timerViewModel: configuration.timerViewModel,
+            screensViewModel: configuration.screensViewModel,
+            assetsViewModel: configuration.assetsViewModel,
+            customElementsViewModel: configuration.customElementsViewModel
+        )
+    }
+}
+
 @MainActor
 private struct Harness {
-    static let visible = AdaptySlotVisibility(visible: true, interactive: true)
-
     let frames: FakeFrames
     let fixture: SessionContextFixture
     let sessions: HostedElementSessions
@@ -633,19 +845,11 @@ private struct Harness {
     }
 
     static func offer(token: Int64) -> AdaptySlotOffer {
-        AdaptySlotOffer(
-            token: token,
-            kind: .bounded,
-            maxWidthPoints: 240,
-            displayScale: 3,
-            proposedHeightPoints: nil,
-            widthSource: .parent,
-            direction: .leftToRight
-        )
+        AdaptySlotOffer(token: token, maxWidthPoints: 240, direction: .leftToRight)
     }
 
     func open(_ viewId: String, types: Set<String> = ["rating"]) throws -> HostedElementSession {
-        try #require(try sessions.open(viewId: viewId, types: types, protocol: 1) as? HostedElementSession)
+        try #require(sessions.open(viewId: viewId, types: types) as? HostedElementSession)
     }
 
     /// Attaches one slot through the session's real lookup → factory → renderer path.
@@ -654,14 +858,8 @@ private struct Harness {
         let factory = try #require(session.lookup(type, id))
         let renderer = try #require(factory() as? PluginSlotRenderer)
         let attachment = FakeAttachment()
-        renderer.attached(attachment, context: fixture.context(), visibility: Self.visible)
+        renderer.attached(attachment, context: fixture.context())
         return (attachment, renderer)
-    }
-
-    func send(_ session: some PluginElementSession, _ key: SlotKey, _ payload: [String: any Sendable]) async -> AdaptySlotSendResult {
-        await withCheckedContinuation { continuation in
-            session.send(key, payload: payload) { continuation.resume(returning: $0) }
-        }
     }
 }
 

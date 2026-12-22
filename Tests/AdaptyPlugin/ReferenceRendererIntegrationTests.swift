@@ -17,39 +17,25 @@ import UIKit
 /// reads slot sets from the decoded change events, binds through the host's session and answers
 /// offers with measured sizes. Flows are real UIBuilder renders whose script records custom element
 /// messages. The router is this runtime's own (the process router is not swapped, so this suite does
-/// not race `CustomElementRoutingTests`); the global resolver is never touched (the fallback flow has
-/// its own ordinary resolver); the strict token flag is set only around synchronous submits.
+/// not race `CustomElementRoutingTests`); the fallback flow holds the global resolver while it runs.
 @Suite("Reference renderer integration through the plugin session", .serialized)
 @MainActor
 struct ReferenceRendererIntegrationTests {
-    @Test("Host replaced while a send waits for bind: A detached, receipts A=0 B=0; B's send gives B=1")
-    func replacedHostPendingSendReachesNoScript() async throws {
+    @Test("Host replaced: a send with the old key is rejected and no script receives it")
+    func staleSendReachesNoScript() async throws {
         let runtime = Runtime()
         defer { runtime.restore() }
 
         let hostA = try await FlowHost.make(runtime, title: "A")
         let rendererA = ReferenceRenderer(runtime, host: hostA, subscriptionId: "sA")
-        rendererA.holdMount = true
         try await rendererA.subscribe()
-        try await hostA.waitUntil { rendererA.slots.count == 1 }
+        try await hostA.waitUntil { rendererA.slots.count == 1 && hostA.attachment?.isReady == true }
         let keyA = try #require(rendererA.slots.values.first?.key)
         let attachmentA = try #require(hostA.attachment)
-        #expect(rendererA.heldMounts.count == 1)
 
-        // A send through the plugin before A's bind is confirmed waits in A's queue.
-        let replyA = Box<String?>(nil)
-        let pendingA = Task { @MainActor in replyA.value = try await rendererA.send(keyA, probe: "A") }
-        try await pollUntil { attachmentA.pendingSendCount == 1 }
-        await hostA.settle()
-        #expect(replyA.value == nil)
-        // Still A's slot, not surrendered meanwhile (the readiness deadline is off in this suite).
-        #expect(runtime.sessions.current(viewId: FlowHost.viewId)?.records().map(\.handle) == [keyA.handle])
-
-        // B registers under the same view id: A is fenced and its pending send settles detached.
+        // B registers under the same view id: A is fenced.
         let hostB = try await FlowHost.make(runtime, title: "B")
-        try await pendingA.value
-        #expect(replyA.value == AdaptySlotSendResult.detached.rawValue)
-        #expect(attachmentA.isRetired && attachmentA.surrenderReason == nil)
+        #expect(attachmentA.isRetired)
 
         let rendererB = ReferenceRenderer(runtime, host: hostB, subscriptionId: "sB")
         try await rendererB.subscribe()
@@ -57,15 +43,13 @@ struct ReferenceRendererIntegrationTests {
         let keyB = try #require(rendererB.slots.values.first?.key)
         #expect(keyB.epoch > keyA.epoch)
 
-        // A's bind is confirmed late: nothing reaches either script.
-        rendererA.releaseHeldMounts()
+        #expect(try rendererA.send(keyA, probe: "A") == false)
         await hostA.settle()
         #expect(hostA.receipts.isEmpty)
         #expect(hostB.receipts.isEmpty)
-        #expect(try await rendererA.send(keyA, probe: "A2") == AdaptySlotSendResult.detached.rawValue)
 
         // B's send through the plugin reaches B's script only.
-        #expect(try await rendererB.send(keyB, probe: "B") == AdaptySlotSendResult.accepted.rawValue)
+        #expect(try rendererB.send(keyB, probe: "B") == true)
         #expect(hostB.receipts == ["r:B"])
         #expect(hostA.receipts.isEmpty)
 
@@ -151,22 +135,12 @@ struct ReferenceRendererIntegrationTests {
         #expect((attachment.sizing?.generation ?? 0) > generation)
     }
 
-    @Test("Delayed samples converge (default, Rev 11): every sample of the live lease updates the frame")
-    func delayedSamplesConvergeDefault() async throws {
-        let outcome = try await delayedSamples(strict: false)
+    @Test("Delayed samples converge: every sample of the live lease updates the frame")
+    func delayedSamplesConverge() async throws {
+        let outcome = try await delayedSamples()
         // The frame follows the displayed child after every late commit.
         #expect(outcome.tracked == [true, true, true])
         #expect(outcome.relayouts == outcome.frameChanges)
-        print("T7 delayedSamples default: relayouts=\(outcome.relayouts) tracked=\(outcome.tracked)")
-    }
-
-    @Test("Delayed samples converge (strict experiment): same final invariants, old tokens dropped")
-    func delayedSamplesConvergeStrict() async throws {
-        let outcome = try await delayedSamples(strict: true)
-        // Old-token commits are dropped: the slot keeps the stale frame while the child already shows the new one.
-        #expect(outcome.tracked == outcome.held.indices.map { $0 == outcome.held.count - 1 || outcome.held[$0] == outcome.first })
-        #expect(outcome.relayouts == (outcome.held.last == outcome.first ? 0 : 1))
-        print("T7 delayedSamples strict: relayouts=\(outcome.relayouts) tracked=\(outcome.tracked)")
     }
 
     @Test("A renderer surrender through the plugin shows the authored fallback once, in the same update")
@@ -175,40 +149,42 @@ struct ReferenceRendererIntegrationTests {
         let runtime = Runtime()
         defer { runtime.restore() }
 
-        // The fallback resolver is the flow's own: nothing reads the process-wide global resolver.
-        let host = try await FlowHost.make(runtime, title: "Reviews", fallback: FallbackResolver(markers: markers))
-        let renderer = ReferenceRenderer(runtime, host: host, subscriptionId: "s1")
-        try await renderer.subscribe()
-        try await host.waitForSteadyState(renderer)
-        try await host.waitUntil { host.usable == ["content:r"] }
-        let attachment = try #require(host.attachment)
-        let key = try #require(renderer.slots.values.first?.key)
-        let made = markers.made["cta:r", default: 0]
+        // The authored `cta` fallback is served by the global resolver.
+        try await withGlobalResolver(FallbackResolver(markers: markers)) {
+            let host = try await FlowHost.make(runtime, title: "Reviews", withFallback: true)
+            let renderer = ReferenceRenderer(runtime, host: host, subscriptionId: "s1")
+            try await renderer.subscribe()
+            try await host.waitForSteadyState(renderer)
+            try await host.waitUntil { host.usable == ["content:r"] }
+            let attachment = try #require(host.attachment)
+            let key = try #require(renderer.slots.values.first?.key)
+            let made = markers.made["cta:r", default: 0]
 
-        // The wrapper's error boundary path; the hand-over is checked within the surrender's main-actor turn.
-        #expect(try renderer.surrenderNow(key) == true)
-        #expect(attachment.surrenderReason == .rendererFailed)
-        host.layoutIfNeeded()
-        #expect(host.usable == ["cta:r"])
-        #expect(markers.made["cta:r", default: 0] == made + 1)
-        let fallbackFrame = host.frameInWindow("cta:r")
+            // The wrapper's error boundary path; the hand-over is checked within the surrender's main-actor turn.
+            #expect(try renderer.surrenderNow(key) == true)
+            #expect(host.configuration.customElementsViewModel.hostedElements.isSurrendered(host.occurrence))
+            host.layoutIfNeeded()
+            #expect(host.usable == ["cta:r"])
+            #expect(markers.made["cta:r", default: 0] == made + 1)
+            let fallbackFrame = host.frameInWindow("cta:r")
 
-        try await host.waitUntil { renderer.record == nil && renderer.sets.last?.slots.isEmpty == true }
-        try await host.waitUntil { attachment.isDisposed }
-        await host.settle()
-        #expect(markers.made["cta:r", default: 0] == made + 1)
-        #expect(host.usable == ["cta:r"])
-        #expect(host.frameInWindow("cta:r") == fallbackFrame)
+            try await host.waitUntil { renderer.record == nil && renderer.sets.last?.slots.isEmpty == true }
+            try await host.waitUntil { attachment.isDisposed }
+            await host.settle()
+            #expect(markers.made["cta:r", default: 0] == made + 1)
+            #expect(host.usable == ["cta:r"])
+            #expect(host.frameInWindow("cta:r") == fallbackFrame)
 
-        // Latched: no new slot, a repeat is not applied, the retired handle sends nothing.
-        #expect(try renderer.surrenderNow(key) == false)
-        #expect(try await renderer.send(key, probe: "late") == AdaptySlotSendResult.detached.rawValue)
-        await host.settle()
-        #expect(runtime.sessions.current(viewId: FlowHost.viewId)?.records().isEmpty == true)
-        #expect(renderer.sets.last?.slots.isEmpty == true)
-        #expect(markers.made["cta:r", default: 0] == made + 1)
-        #expect(host.receipts.isEmpty)
-        host.drop()
+            // Latched: no new slot, a repeat is harmless, the retired handle sends nothing.
+            #expect(try renderer.surrenderNow(key) == true)
+            #expect(try renderer.send(key, probe: "late") == false)
+            await host.settle()
+            #expect(runtime.sessions.current(viewId: FlowHost.viewId)?.records().isEmpty == true)
+            #expect(renderer.sets.last?.slots.isEmpty == true)
+            #expect(markers.made["cta:r", default: 0] == made + 1)
+            #expect(host.receipts.isEmpty)
+            host.drop()
+        }
     }
 
     // MARK: - Delayed samples
@@ -228,7 +204,7 @@ struct ReferenceRendererIntegrationTests {
 
     /// t1 is answered at once (ready); t2…t4 come from three resizes and their samples are held,
     /// then committed in order, one main turn apart. Final invariants are asserted here.
-    private func delayedSamples(strict: Bool) async throws -> DelayedOutcome {
+    private func delayedSamples() async throws -> DelayedOutcome {
         let runtime = Runtime()
         defer { runtime.restore() }
         let host = try await FlowHost.make(runtime, title: "Verified reviews from buyers")
@@ -238,7 +214,6 @@ struct ReferenceRendererIntegrationTests {
         let attachment = try #require(host.attachment)
 
         renderer.holdSamples = true
-        renderer.strictSamples = strict
         for (index, width) in [200, 140, 100].enumerated() {
             host.model.width = CGFloat(width)
             try await host.waitUntil { renderer.held.count == index + 1 }
@@ -262,7 +237,7 @@ struct ReferenceRendererIntegrationTests {
         await host.settle()
         let relayouts = (attachment.sizing?.generation ?? 0) - generation
 
-        // Final invariants, the same in both modes.
+        // Final invariants.
         #expect(attachment.frame == last.size)
         #expect(host.slotSize == last.size)
         #expect(renderer.label?.frame.size == last.size)
@@ -271,7 +246,7 @@ struct ReferenceRendererIntegrationTests {
         // Bounded offers only: no ideal width may be confirmed.
         #expect(attachment.sizingModel.idealWidth == nil)
         #expect(renderer.record?.offer?.token == last.token)
-        #expect(attachment.isReady && attachment.surrenderReason == nil)
+        #expect(attachment.isReady && !attachment.isEnded)
 
         host.drop()
         return DelayedOutcome(relayouts: relayouts, first: first, held: held.map(\.size), tracked: tracked)
@@ -305,29 +280,22 @@ private final class Runtime {
     }
 
     /// A request as wire JSON, decoded with the request DTO, routed, and the reply's `success` read back.
-    func call(_ method: String, _ args: [String: Any]) async throws -> [String: Any] {
+    func call(_ method: String, _ args: [String: Any]) throws -> Any {
         var body = args
         body["method"] = method
         let data = try JSONSerialization.data(withJSONObject: body)
         let reply: AdaptyJsonData = switch method {
         case SlotWire.methodSubscribe: router.subscribe(try SlotWire.decode(SlotSubscribeRequestV1.self, from: data))
-        case SlotWire.methodSend: await router.send(try SlotWire.decode(SlotSendRequestV1.self, from: data))
+        case SlotWire.methodSend: router.send(try SlotWire.decode(SlotSendRequestV1.self, from: data))
         case SlotWire.methodSurrender: router.surrender(try SlotWire.decode(SlotSurrenderRequestV1.self, from: data))
         default: router.unsubscribe(try SlotWire.decode(SlotUnsubscribeRequestV1.self, from: data))
         }
         return try Self.success(reply)
     }
 
-    func surrender(_ args: [String: Any]) throws -> [String: Any] {
-        var body = args
-        body["method"] = SlotWire.methodSurrender
-        let data = try JSONSerialization.data(withJSONObject: body)
-        return try Self.success(router.surrender(SlotWire.decode(SlotSurrenderRequestV1.self, from: data)))
-    }
-
-    private static func success(_ reply: AdaptyJsonData) throws -> [String: Any] {
+    private static func success(_ reply: AdaptyJsonData) throws -> Any {
         let object = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
-        return try #require(object["success"] as? [String: Any], "error reply: \(object)")
+        return try #require(object["success"], "error reply: \(object)")
     }
 }
 
@@ -397,18 +365,12 @@ private final class ReferenceRenderer {
     private weak var host: FlowHost?
     let subscriptionId: String
 
-    /// Binds without `didMount`; `releaseHeldMounts()` confirms later.
-    var holdMount = false
     /// Samples wait for `commitHeldSample()`.
     var holdSamples = false
-    /// Commits apply under the strict token experiment. The flag is process-wide and other suites
-    /// submit old tokens, so it is set only for the synchronous submit, never across a suspension.
-    var strictSamples: Bool?
 
     private(set) var applied: SlotSetV1?
     private(set) var sets: [SlotSetV1] = []
     private(set) var slots: [String: Slot] = [:]
-    private(set) var heldMounts: [any AdaptySlotBinding] = []
     private(set) var held: [Sample] = []
     private(set) var submitted: [Sample] = []
     private(set) var textChanges = 0
@@ -426,30 +388,22 @@ private final class ReferenceRenderer {
 
     func subscribe() async throws {
         runtime.events.listen(subscriptionId) { [weak self] in self?.apply($0) }
-        let reply = try await runtime.call(SlotWire.methodSubscribe, ["view_id": FlowHost.viewId, "subscription_id": subscriptionId])
+        let reply = try runtime.call(SlotWire.methodSubscribe, ["view_id": FlowHost.viewId, "subscription_id": subscriptionId])
         let data = try JSONSerialization.data(withJSONObject: reply)
         apply(try SlotWire.decode(SlotSubscribeReplyV1.self, from: data).snapshot)
     }
 
-    func send(_ key: SlotKey, probe: String) async throws -> String? {
-        let reply = try await runtime.call(SlotWire.methodSend, [
+    func send(_ key: SlotKey, probe: String) throws -> Bool? {
+        try runtime.call(SlotWire.methodSend, [
             "view_id": FlowHost.viewId, "epoch": key.epoch, "handle": key.handle, "payload": ["probe": probe],
-        ])
-        return reply["status"] as? String
+        ]) as? Bool
     }
 
     /// Surrender is answered synchronously by the router.
     func surrenderNow(_ key: SlotKey) throws -> Bool? {
-        let reply = try runtime.surrender([
-            "view_id": FlowHost.viewId, "epoch": key.epoch, "handle": key.handle, "reason": AdaptySlotFailure.rendererFailed.rawValue,
-        ])
-        return reply["applied"] as? Bool
-    }
-
-    func releaseHeldMounts() {
-        let bindings = heldMounts
-        heldMounts = []
-        bindings.forEach { $0.didMount() }
+        try runtime.call(SlotWire.methodSurrender, [
+            "view_id": FlowHost.viewId, "epoch": key.epoch, "handle": key.handle,
+        ]) as? Bool
     }
 
     func commitHeldSample() {
@@ -483,7 +437,7 @@ private final class ReferenceRenderer {
                 binding.mountPoint.addSubview(label)
                 slot = Slot(key: key, label: label, binding: binding)
                 slots[record.handle] = slot
-                if holdMount { heldMounts.append(binding) } else { binding.didMount() }
+                binding.didMount()
             }
             render(record, in: slot)
         }
@@ -513,14 +467,7 @@ private final class ReferenceRenderer {
     private func commit(_ sample: Sample) {
         guard let slot = slots[sample.key.handle], slot.key == sample.key else { return }
         slot.label.frame = CGRect(origin: .zero, size: sample.size)
-        if let strictSamples {
-            let saved = HostedSizingExperiments.strictTokenAcceptance
-            HostedSizingExperiments.strictTokenAcceptance = strictSamples
-            slot.binding.submitMeasuredSize(sample.size, forOffer: sample.token)
-            HostedSizingExperiments.strictTokenAcceptance = saved
-        } else {
-            slot.binding.submitMeasuredSize(sample.size, forOffer: sample.token)
-        }
+        slot.binding.submitMeasuredSize(sample.size, forOffer: sample.token)
         submitted.append(sample)
     }
 
@@ -570,20 +517,14 @@ private final class FlowHost {
     globalThis.receipts = (globalThis.receipts || []).concat([event.element.id + ':' + event.payload.probe]); } }
     """
 
-    /// With `fallback`, the flow gets the authored `cta` fallback and a per-flow composite: the
-    /// session's own lookup (its declared types, its renderer) with `fallback` as the ordinary
-    /// resolver, so the fallback never depends on the process-wide global resolver.
-    static func make(_ runtime: Runtime, title: String, fallback: FallbackResolver? = nil) async throws -> FlowHost {
+    /// With `withFallback`, the element gets the authored `cta` fallback.
+    static func make(_ runtime: Runtime, title: String, withFallback: Bool = false) async throws -> FlowHost {
         let setup = AdaptyPluginFlowSetup(sessions: runtime.sessions)
-        let ticket = setup.begin(viewId: viewId, types: types, protocol: SlotWire.protocolVersion)
-        let session = try #require(setup.session as? HostedElementSession)
+        let ticket = setup.begin(viewId: viewId, types: types)
         let loaded = try #require(try await setup.load(
             ticket: ticket,
             isHostCurrent: { true },
-            load: { resolver in
-                let flowResolver = fallback.map { AdaptyUIHostedElements(ordinary: $0, lookup: session.lookup) } ?? resolver
-                return try Self.load(title: title, withFallback: fallback != nil, resolver: flowResolver)
-            },
+            load: { try Self.load(title: title, withFallback: withFallback, resolver: $0) },
             release: { $0.configuration.customElementsViewModel.releaseHostedElements() }
         ))
         return try FlowHost(setup: setup, loaded: loaded)
@@ -633,8 +574,6 @@ private final class FlowHost {
             assetsResolver: nil,
             customElementsResolver: resolver
         )
-        // The 3 s readiness deadline is Task 3d's; here it must not race the waits.
-        configuration.customElementsViewModel.hostedElements.deadlineSchedule = { _, _ in {} }
         return try Loaded(configuration: configuration, screen: #require(viewConfiguration.screens["main"]))
     }
 
@@ -820,7 +759,7 @@ private struct MarkerView: UIViewRepresentable {
     func updateUIView(_: UIButton, context _: Context) {}
 }
 
-/// Ordinary resolver of the fallback flow, serving only `cta`, the authored fallback.
+/// The global resolver of the fallback flow, serving only `cta`, the authored fallback.
 @MainActor
 private final class FallbackResolver: AdaptyUICustomElementsResolver {
     let markers: MarkerLog

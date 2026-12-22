@@ -180,15 +180,11 @@ enum SlotProjection {
         return String(format: "#%02X%02X%02X%02X", byte(red), byte(green), byte(blue), byte(alpha))
     }
 
-    /// Points as they are; a maximum only for a bounded offer (a bounded offer without one becomes 0).
+    /// Points as they are.
     static func offer(_ offer: AdaptySlotOffer) -> SlotOfferV1 {
         SlotOfferV1(
             token: offer.token,
-            kind: offer.kind,
-            maxWidth: offer.kind == .bounded ? dimension(offer.maxWidthPoints) ?? 0 : nil,
-            proposedHeight: dimension(offer.proposedHeightPoints),
-            widthSource: offer.widthSource,
-            heightPolicy: offer.heightPolicy,
+            maxWidth: dimension(offer.maxWidthPoints),
             direction: offer.direction == .rightToLeft ? .rtl : .ltr
         )
     }
@@ -200,7 +196,7 @@ enum SlotProjection {
 }
 
 /// Published state of one hosted attachment. `contentVersion` grows only when the projected context
-/// changes; offer and visibility changes keep it.
+/// changes; offer changes keep it.
 @MainActor
 final class SlotOccurrence {
     let handle: String
@@ -209,14 +205,12 @@ final class SlotOccurrence {
     private(set) var contentVersion: Int64 = 1
     private(set) var context: SlotContextV1
     private(set) var offer: SlotOfferV1?
-    private(set) var visibility: AdaptySlotVisibility
 
-    init(handle: String, customType: String, customId: String, context: SlotContextV1, visibility: AdaptySlotVisibility) {
+    init(handle: String, customType: String, customId: String, context: SlotContextV1) {
         self.handle = handle
         self.customType = customType
         self.customId = customId
         self.context = context
-        self.visibility = visibility
     }
 
     /// `true` when the values changed (the version was bumped).
@@ -235,13 +229,6 @@ final class SlotOccurrence {
         return true
     }
 
-    @discardableResult
-    func updateVisibility(_ visibility: AdaptySlotVisibility) -> Bool {
-        guard visibility != self.visibility else { return false }
-        self.visibility = visibility
-        return true
-    }
-
     var record: SlotRecordV1 {
         SlotRecordV1(
             handle: handle,
@@ -249,8 +236,7 @@ final class SlotOccurrence {
             customId: customId,
             contentVersion: contentVersion,
             context: context,
-            offer: offer,
-            visibility: visibility
+            offer: offer
         )
     }
 }

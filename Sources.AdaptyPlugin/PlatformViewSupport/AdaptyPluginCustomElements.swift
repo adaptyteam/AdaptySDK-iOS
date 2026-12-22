@@ -17,8 +17,8 @@ import Foundation
 @_spi(AdaptyCustomElementsHosting)
 public extension AdaptyPlugin {
     /// Custom element sessions of this runtime; main thread only. A host opens its session through
-    /// `openForSetup` (or `AdaptyPluginFlowSetup`); the wrapper calls `closeRuntime()` when its
-    /// runtime ends (module invalidation).
+    /// `open` (or `AdaptyPluginFlowSetup`); the wrapper calls `closeRuntime()` when its runtime ends
+    /// (module invalidation).
     @MainActor
     static var customElementSessions: any PluginElementSessions {
         dispatchPrecondition(condition: .onQueue(.main))
@@ -30,41 +30,28 @@ public extension AdaptyPlugin {
 
 @_spi(AdaptyCustomElementsHosting)
 public extension AdaptyPlugin {
-    /// The ordered entry of the four custom element methods (subscribe, unsubscribe, send, surrender).
-    /// Decodes and routes synchronously on the main actor, so calls made in order reach the sessions
-    /// (and a send the attachment's FIFO) in that order; unlike `execute`, nothing hops between the
-    /// caller and the enqueue. `completion` runs exactly once: at once, or on a send's settlement.
-    /// Returns `false` for any other method (nothing ran; use `execute`).
+    /// Runs one of the four custom element methods (subscribe, unsubscribe, send, surrender)
+    /// synchronously on the main actor, so calls made in order take effect in that order; `execute`
+    /// does not know them. `nil` for any other method (nothing ran).
     @MainActor
-    @discardableResult
-    static func executeCustomElementRequest(
-        method: String,
-        withJson jsonData: AdaptyJsonData,
-        completion: @escaping @MainActor (AdaptyJsonData) -> Void
-    ) -> Bool {
+    static func executeCustomElementRequest(method: String, withJson jsonData: AdaptyJsonData) -> AdaptyJsonData? {
         let router = CustomElementRouter.current
-        func decoded<Request: AdaptyPluginRequest>(_ type: Request.Type, _ route: (Request) -> Void) {
+        func decoded<Request: Decodable>(_ type: Request.Type, _ route: (Request) -> AdaptyJsonData) -> AdaptyJsonData {
             do {
-                route(try jsonData.decode(type))
+                return route(try jsonData.decode(type))
             } catch {
-                let failure = AdaptyPluginError.decodingFailed(message: "Request params of method:\(Request.method) is invalid", error)
+                let failure = AdaptyPluginError.decodingFailed(message: "Request params of method:\(method) is invalid", error)
                 Log.plugin.error(failure.message)
-                completion(.failure(failure))
+                return .failure(failure)
             }
         }
-        switch method {
-        case SlotWire.methodSubscribe:
-            decoded(Request.AdaptyUISubscribeCustomElements.self) { completion(router.subscribe($0.wire)) }
-        case SlotWire.methodUnsubscribe:
-            decoded(Request.AdaptyUIUnsubscribeCustomElements.self) { completion(router.unsubscribe($0.wire)) }
-        case SlotWire.methodSend:
-            decoded(Request.AdaptyUISendCustomElementMessage.self) { router.send($0.wire, reply: completion) }
-        case SlotWire.methodSurrender:
-            decoded(Request.AdaptyUISurrenderCustomElement.self) { completion(router.surrender($0.wire)) }
-        default:
-            return false
+        return switch method {
+        case SlotWire.methodSubscribe: decoded(SlotSubscribeRequestV1.self, router.subscribe)
+        case SlotWire.methodUnsubscribe: decoded(SlotUnsubscribeRequestV1.self, router.unsubscribe)
+        case SlotWire.methodSend: decoded(SlotSendRequestV1.self, router.send)
+        case SlotWire.methodSurrender: decoded(SlotSurrenderRequestV1.self, router.surrender)
+        default: nil
         }
-        return true
     }
 }
 
@@ -113,29 +100,16 @@ final class CustomElementRouter {
         return .success()
     }
 
-    /// Replies once the attachment settles the send; no current session or a stale key is `detached` at once.
-    func send(_ request: SlotSendRequestV1) async -> AdaptyJsonData {
-        await withCheckedContinuation { continuation in
-            send(request) { continuation.resume(returning: $0) }
-        }
-    }
-
-    /// Enqueues the send synchronously (the attachment's FIFO sees the caller's order); `reply` runs
-    /// exactly once, on settlement.
-    func send(_ request: SlotSendRequestV1, reply: @escaping @MainActor (AdaptyJsonData) -> Void) {
-        guard let session = sessions.current(viewId: request.viewId) else {
-            reply(.success(SlotSendReplyV1(status: .detached)))
-            return
-        }
+    /// `false` without a current session or for a stale key.
+    func send(_ request: SlotSendRequestV1) -> AdaptyJsonData {
         let payload = request.payload.mapValues(\.plainValue)
-        session.send(request.key, payload: payload) { status in
-            reply(.success(SlotSendReplyV1(status: status)))
-        }
+        return .success(sessions.current(viewId: request.viewId)?.send(request.key, payload: payload) ?? false)
     }
 
+    /// Idempotent: a stale key is also `true`.
     func surrender(_ request: SlotSurrenderRequestV1) -> AdaptyJsonData {
-        let applied = sessions.current(viewId: request.viewId)?.surrender(request.key, reason: request.reason) ?? false
-        return .success(SlotSurrenderReplyV1(applied: applied))
+        sessions.current(viewId: request.viewId)?.surrender(request.key)
+        return .success()
     }
 
     /// Through the shared plugin handler, never a flow view's own handler: wrappers buffer the latter
@@ -206,10 +180,10 @@ public final class AdaptyPluginFlowSetup {
     }
 
     /// Ends the previous setup and starts a new one. A session opens only for a host declaring
-    /// `types` with a supported `protocol`; otherwise the flow is ordinary and nothing opens.
-    public func begin(viewId: String, types: Set<String>, protocol version: Int?) -> Ticket {
+    /// `types`; otherwise the flow is ordinary and nothing opens.
+    public func begin(viewId: String, types: Set<String>) -> Ticket {
         end()
-        session = sessions.openForSetup(viewId: viewId, types: types, protocol: version)
+        session = sessions.open(viewId: viewId, types: types)
         return Ticket(generation: generation)
     }
 
@@ -256,8 +230,6 @@ public final class AdaptyPluginFlowSetup {
         let isHosted = session != nil
         let configuration = try await load(session?.resolver)
         guard isHostCurrent(), isCurrent(ticket) else { return nil }
-        // Each setup gets its own configuration, hence its own UIBuilder registry, which keeps the
-        // session's composite alive: a latch keyed by the composite's identity cannot be reused.
         if isHosted { releaseConfiguration = { release(configuration) } }
         return configuration
     }

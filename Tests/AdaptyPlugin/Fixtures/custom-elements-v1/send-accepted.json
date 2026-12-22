@@ -13,8 +13,6 @@
     }
   },
   "response": {
-    "success": {
-      "status": "accepted"
-    }
+    "success": true
   }
 }

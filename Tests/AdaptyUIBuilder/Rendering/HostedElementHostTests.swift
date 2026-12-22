@@ -11,7 +11,7 @@ import Testing
 import UIKit
 
 /// Host of a hosted custom element: one renderer per attach that outlives transient view
-/// lifetime, the binding lease, and the host width input of the flow root.
+/// lifetime, the binding lease, sends, and the host width input of the flow root.
 @Suite("Hosted custom element host", .serialized)
 @MainActor
 struct HostedElementHostTests {
@@ -40,7 +40,7 @@ struct HostedElementHostTests {
         }
     }
 
-    @Test("the container gate takes input only while the element is enabled; drawing stays")
+    @Test("the container gate takes input only while the element is enabled and the slot has width; drawing stays")
     func containerGateFollowsEnabled() {
         let container = AdaptyUIHostedElementContainerView()
         container.frame = CGRect(x: 0, y: 0, width: 100, height: 40)
@@ -61,6 +61,13 @@ struct HostedElementHostTests {
 
         container.isEnabled = true
         #expect(container.isInputOpen && container.isUserInteractionEnabled && !container.accessibilityElementsHidden)
+
+        // A collapsed slot (zero width) draws and exposes nothing.
+        container.frame = CGRect(x: 0, y: 0, width: 0, height: 40)
+        #expect(!container.isGateOpen && !container.isInputOpen && container.isHidden)
+        #expect(container.accessibilityElementsHidden && !container.isUserInteractionEnabled)
+        container.frame = CGRect(x: 0, y: 0, width: 100, height: 40)
+        #expect(container.isGateOpen && container.isInputOpen && !container.isHidden)
 
         // Closed gate wins over enabled.
         container.isEnabled = false
@@ -147,7 +154,7 @@ struct HostedElementHostTests {
         let probe = FactoryProbe()
         let registry = AdaptyUIHostedElementRegistry()
         let attach = {
-            registry.attach(fixture.occurrence, claimant: ObjectIdentifier(probe), factory: probe.factory, context: fixture.context(), hostWidth: nil)
+            registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
         }
         let attachment = attach()
         let first = AdaptyUIHostedElementFrameView()
@@ -178,9 +185,8 @@ struct HostedElementHostTests {
         let fixture = try Fixture()
         let probe = FactoryProbe()
         let registry = AdaptyUIHostedElementRegistry()
-        let claimant = ObjectIdentifier(probe)
         let attach = {
-            registry.attach(fixture.occurrence, claimant: claimant, factory: probe.factory, context: fixture.context(), hostWidth: nil)
+            registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
         }
         func show(_ frame: AdaptyUIHostedElementFrameView, _ slot: AdaptyUIHostedSlotSizing) {
             let attachment = attach()
@@ -222,8 +228,7 @@ struct HostedElementHostTests {
         let fixture = try Fixture()
         let probe = FactoryProbe()
         let registry = AdaptyUIHostedElementRegistry()
-        let claimant = ObjectIdentifier(probe)
-        let attachment = registry.attach(fixture.occurrence, claimant: claimant, factory: probe.factory, context: fixture.context(), hostWidth: nil)
+        let attachment = registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
         let outgoing = AdaptyUIHostedElementFrameView()
         let outgoingSlot = AdaptyUIHostedSlotSizing()
         attachment.show(in: outgoing, sizing: outgoingSlot)
@@ -252,12 +257,12 @@ struct HostedElementHostTests {
         let fixture = try Fixture()
         let probe = FactoryProbe()
         let registry = AdaptyUIHostedElementRegistry()
-        let claimant = ObjectIdentifier(probe)
         let context = fixture.context()
         let model = HarnessModel()
         let root = AnimatedBranches(model: model) { tag in
             AdaptyUIHostedElementSlot(
-                source: .occurrence(registry, fixture.occurrence, claimant: claimant),
+                registry: registry,
+                occurrence: fixture.occurrence,
                 factory: probe.factory,
                 context: context,
                 hostWidth: 320,
@@ -298,12 +303,12 @@ struct HostedElementHostTests {
         let fixture = try Fixture()
         let probe = FactoryProbe()
         let registry = AdaptyUIHostedElementRegistry()
-        let claimant = ObjectIdentifier(probe)
         let context = fixture.context()
         let model = HarnessModel()
         let root = TwoSlots(model: model) { width in
             AdaptyUIHostedElementSlot(
-                source: .occurrence(registry, fixture.occurrence, claimant: claimant),
+                registry: registry,
+                occurrence: fixture.occurrence,
                 factory: probe.factory,
                 context: context,
                 hostWidth: width,
@@ -420,7 +425,6 @@ struct HostedElementHostTests {
             weakViewModel = viewModel
             _ = viewModel.hostedElements.attach(
                 fixture.occurrence,
-                claimant: ObjectIdentifier(probe),
                 factory: probe.factory,
                 context: fixture.context(),
                 hostWidth: nil
@@ -555,53 +559,98 @@ struct HostedElementHostTests {
         }
     }
 
-    @Test("The composite's public witness returns a standalone hosting view for a claimed type")
-    func compositeWitnessReturnsHostingViewForClaimedType() async throws {
-        try await withGlobalResolver(nil) {
-            let fixture = try Fixture()
-            let probe = FactoryProbe()
-            let composite = AdaptyUIHostedElements(ordinary: nil) { type, _ in
-                type == "rating" ? probe.factory : nil
-            }
+    // MARK: Send
 
-            let view = try #require(composite.view(forType: "rating", id: "hero", context: fixture.context()))
-            #expect(composite.view(forType: "other", id: "hero", context: fixture.context()) == nil)
-            #expect(probe.renderers.isEmpty)
+    @Test("A send before the bind is dispatched at once")
+    func sendBeforeBindIsDispatchedAtOnce() async throws {
+        let flow = try SendFlow()
+        try await flow.waitUntil { flow.renderers.count == 1 }
 
-            // Mounted, it attaches one renderer; removed, it disposes it (no registry, no fallback).
-            let model = HarnessModel()
-            let window = render(StandaloneRoot(model: model, content: view))
-            defer { window.isHidden = true }
-            try await pollUntil { probe.renderers.count == 1 }
-            #expect(probe.renderers.single?.events == ["attached:1"])
-            let attachment = try #require(probe.renderers.single?.slot as? HostedSlotAttachment)
-            #expect(attachment.hostWidth == nil)
+        #expect(flow.attachment.send(["probe": "A"]))
+        #expect(flow.receipts == ["hero:A"])
+    }
 
-            model.shown = false
-            try await pollUntil { probe.renderers.single?.events.last == "disposed" }
-            #expect(probe.renderers.single?.events == ["attached:1", "disposed"])
+    @Test("A disabled element's send is rejected, before and after the bind")
+    func disabledSendIsRejected() async throws {
+        let flow = try SendFlow()
+        try await flow.waitUntil { flow.renderers.count == 1 }
+        try flow.setOwnEnabled(false)
+        try await flow.waitUntil { flow.renderer.enabled.last == false }
 
-            // A foreign resolver wrapping the composite reaches it only through the witness:
-            // UIBuilder sees ordinary content.
-            let foreign = ForeignWrapper(inner: composite)
-            #expect(fixture.resolve(with: foreign).isOrdinary)
-            #expect(fixture.resolve(with: composite).isHosted)
-        }
+        #expect(!flow.attachment.send(["probe": "1"]))
+        _ = try flow.bindMounted()
+        #expect(!flow.attachment.send(["probe": "2"]))
+        #expect(flow.receipts.isEmpty)
+
+        try flow.setOwnEnabled(true)
+        try await flow.waitUntil { flow.renderer.enabled.last == true }
+        #expect(flow.attachment.send(["probe": "3"]))
+        #expect(flow.receipts == ["hero:3"])
+    }
+
+    @Test("A disabled ancestor makes the context disabled and the send rejected")
+    func disabledAncestorRejectsSend() async throws {
+        let flow = try SendFlow()
+        try await flow.waitUntil { flow.renderers.count == 1 }
+        _ = try flow.bindMounted()
+        try flow.setStackEnabled(false)
+        try await flow.waitUntil { flow.renderer.enabled.last == false }
+        #expect(flow.renderer.lastContext?.isEnabled == false)
+
+        #expect(!flow.attachment.send(["probe": "1"]))
+        #expect(flow.receipts.isEmpty)
+
+        try flow.setStackEnabled(true)
+        try await flow.waitUntil { flow.renderer.enabled.last == true }
+        #expect(flow.attachment.send(["probe": "2"]))
+        #expect(flow.receipts == ["hero:2"])
+    }
+
+    @Test("A send after retire or surrender is rejected", arguments: [false, true])
+    func sendAfterEndIsRejected(surrender: Bool) async throws {
+        let flow = try SendFlow()
+        try await flow.waitUntil { flow.renderers.count == 1 }
+        let attachment = flow.attachment
+        _ = try flow.bindMounted()
+
+        if surrender { attachment.surrender() } else { attachment.retire() }
+        #expect(!attachment.send(["probe": "1"]))
+        #expect(flow.receipts.isEmpty)
+    }
+
+    @Test("A hand-off that throws is rejected")
+    func dispatchFailureIsRejected() async throws {
+        let flow = try SendFlow(dispatch: { context, payload in
+            context.dispatchMessage(payload, handOff: { _ in throw HandOffFailure() })
+        })
+        try await flow.waitUntil { flow.renderers.count == 1 }
+
+        #expect(!flow.attachment.send(["probe": "1"]))
+        #expect(flow.receipts.isEmpty)
+    }
+
+    @Test("The public void sendMessage still dispatches directly: no enabled gate")
+    func voidSendMessageUnchanged() async throws {
+        let flow = try SendFlow()
+        try await flow.waitUntil { flow.renderers.count == 1 }
+        let context = try #require(flow.renderer.lastContext)
+
+        context.sendMessage(["probe": "1"])
+        #expect(flow.receipts == ["hero:1"])
+
+        try flow.setOwnEnabled(false)
+        try await flow.waitUntil { flow.renderer.enabled.last == false }
+        let disabled = try #require(flow.renderer.lastContext)
+        disabled.sendMessage(["probe": "2"])
+        #expect(flow.receipts == ["hero:1", "hero:2"])
+
+        // The result-returning form behind it.
+        #expect(disabled.dispatchMessage(["probe": "3"]))
+        #expect(flow.receipts == ["hero:1", "hero:2", "hero:3"])
     }
 }
 
 // MARK: - Harness
-
-@MainActor
-private func withGlobalResolver(
-    _ resolver: (any AdaptyUICustomElementsResolver)?,
-    _ body: () async throws -> Void
-) async rethrows {
-    let saved = AdaptyUIBuilder.customElementsResolver
-    AdaptyUIBuilder.setCustomElementsResolver(resolver)
-    defer { AdaptyUIBuilder.setCustomElementsResolver(saved) }
-    try await body()
-}
 
 /// Lets SwiftUI and the main queue run until `condition` holds.
 @MainActor
@@ -654,11 +703,9 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
     private(set) var ids: [String] = []
     private(set) var slot: (any AdaptySlotAttachment)?
 
-    func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext, visibility: AdaptySlotVisibility) {
+    func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext) {
         self.slot = slot
         record("attached", context)
-        // Visibility is derived after layout (Task 3d): before it, never interactive.
-        #expect(!visibility.interactive || context.isEnabled)
     }
 
     func update(context: AdaptyUICustomElementContext) {
@@ -670,13 +717,6 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
 
     func offer(_ offer: AdaptySlotOffer) {
         offers.append(offer)
-    }
-
-    /// Kept apart from the lifecycle events: derived visibility follows layout (fallback suite).
-    private(set) var visibilities: [AdaptySlotVisibility] = []
-
-    func visibilityChanged(_ visibility: AdaptySlotVisibility) {
-        visibilities.append(visibility)
     }
 
     func disposed() {
@@ -704,19 +744,6 @@ private final class FactoryProbe {
     }
 }
 
-@MainActor
-private final class ForeignWrapper: AdaptyUICustomElementsResolver {
-    let inner: AdaptyUIHostedElements
-
-    init(inner: AdaptyUIHostedElements) {
-        self.inner = inner
-    }
-
-    func view(forType type: String, id: String, context: AdaptyUICustomElementContext) -> AnyView? {
-        inner.view(forType: type, id: id, context: context)
-    }
-}
-
 /// A rendered custom element of a flow whose per-view resolver is a hosted composite.
 @MainActor
 private final class Harness {
@@ -737,7 +764,7 @@ private final class Harness {
 
     init() throws {
         let probe = probe
-        let composite = AdaptyUIHostedElements(ordinary: nil) { type, _ in
+        let composite = AdaptyUIHostedElements { type, _ in
             type == "rating" ? probe.factory : nil
         }
         fixture = try Fixture(resolver: composite)
@@ -810,18 +837,6 @@ private struct HarnessRoot: View {
             assetsViewModel: configuration.assetsViewModel,
             customElementsViewModel: configuration.customElementsViewModel
         )
-    }
-}
-
-private struct StandaloneRoot: View {
-    @ObservedObject var model: HarnessModel
-    let content: AnyView
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            if model.shown { content }
-        }
-        .frame(width: 320, height: 200, alignment: .topLeading)
     }
 }
 
@@ -921,21 +936,219 @@ private struct Fixture {
             tagResolverViewModel: configuration.tagResolverViewModel
         )
     }
+}
 
-    func resolve(with perView: (any AdaptyUICustomElementsResolver)?) -> CustomElementResolution {
-        AdaptyUICustomElementsViewModel(customElementsResolver: perView)
-            .resolveCustomElement(type: element.type, id: element.id, context: context())
+private struct HandOffFailure: Error {}
+
+@MainActor
+private final class SendProbe {
+    var renderers: [SendRenderer] = []
+}
+
+@MainActor
+private final class SendModel: ObservableObject {
+    @Published var shown = true
+}
+
+@MainActor
+private final class SendRenderer: AdaptyHostedElementRenderer {
+    private(set) var events: [String] = []
+    private(set) var enabled: [Bool] = []
+    private(set) var lastContext: AdaptyUICustomElementContext?
+    private(set) var slot: (any AdaptySlotAttachment)?
+
+    func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext) {
+        self.slot = slot
+        record("attached", context)
+    }
+
+    func update(context: AdaptyUICustomElementContext) {
+        record("update", context)
+    }
+
+    func offer(_: AdaptySlotOffer) {}
+
+    func disposed() {
+        events.append("disposed")
+    }
+
+    private func record(_ event: String, _ context: AdaptyUICustomElementContext) {
+        if event == "attached" { events.append(event) }
+        enabled.append(context.isEnabled)
+        lastContext = context
     }
 }
 
-private extension CustomElementResolution {
-    var isOrdinary: Bool {
-        if case .ordinary = self { true } else { false }
+/// A rendered flow: `v_stack` (ui_enabled = `stackEnabled`) > custom `rating:hero`
+/// (ui_enabled = `ownEnabled`), claimed by a hosted composite. The script records every custom
+/// element message as `"<custom_id>:<probe>"` in `globalThis.receipts`.
+@MainActor
+private final class SendFlow {
+    let model = SendModel()
+    let configuration: AdaptyUIBuilder.FlowConfiguration
+    let screen: VC.Screen
+    let instance: VS.ScreenInstance
+    private let probe = SendProbe()
+    private var window: UIWindow!
+
+    var renderers: [SendRenderer] { probe.renderers }
+    var renderer: SendRenderer { renderers.last! }
+    var attachment: HostedSlotAttachment { renderer.slot as! HostedSlotAttachment }
+
+    private static let stackEnabled = VC.Variable(path: ["stackEnabled"], setter: nil, scope: .global, converter: nil)
+    private static let ownEnabled = VC.Variable(path: ["ownEnabled"], setter: nil, scope: .global, converter: nil)
+
+    private static let script = """
+    function handleSDKEvent(event) { if (event.name === 'customElementMsg') { \
+    globalThis.receipts = (globalThis.receipts || []).concat([event.element.id + ':' + event.payload.probe]); } }
+    """
+
+    init(dispatch: (@MainActor (AdaptyUICustomElementContext, [String: any Sendable]) -> Bool)? = nil) throws {
+        let schema = try AdaptyUISchema(
+            from: """
+            {
+              "format": "5.2.0",
+              "screens": {
+                "main": {
+                  "content": {
+                    "type": "v_stack",
+                    "ui_enabled": { "var": "stackEnabled", "scope": "global" },
+                    "content": [
+                      {
+                        "type": "custom", "custom_id": "hero", "custom_type": "rating",
+                        "ui_enabled": { "var": "ownEnabled", "scope": "global" }
+                      }
+                    ]
+                  }
+                }
+              },
+              "scripts": [{ "type": "js", "content": "\(Self.script)" }]
+            }
+            """,
+            configuration: .init(device: .phone)
+        )
+        let viewConfiguration = try schema.extractUIConfiguration(
+            id: "hosted-send-test",
+            withLocaleId: "en",
+            envoriment: .hostedSendTest
+        )
+        let probe = probe
+        let factory: AdaptyHostedFactory = {
+            let renderer = SendRenderer()
+            probe.renderers.append(renderer)
+            return renderer
+        }
+        configuration = AdaptyUIBuilder.FlowConfiguration(
+            logId: "hosted-send-test",
+            viewConfiguration: viewConfiguration,
+            products: [],
+            tagResolver: nil,
+            timerResolver: nil,
+            assetsResolver: nil,
+            customElementsResolver: AdaptyUIHostedElements { type, _ in type == "rating" ? factory : nil }
+        )
+        screen = try #require(viewConfiguration.screens["main"])
+        instance = VS.ScreenInstance(id: "screen-instance", navigatorId: "root", configuration: screen, contextPath: ["Screens", "main"])
+        if let dispatch {
+            configuration.customElementsViewModel.hostedElements.dispatch = dispatch
+        }
+        try setStackEnabled(true)
+        try setOwnEnabled(true)
+
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.rootViewController = UIHostingController(rootView: SendRoot(model: model, flow: self))
+        window.makeKeyAndVisible()
+        window.rootViewController?.view.layoutIfNeeded()
     }
 
-    var isHosted: Bool {
-        if case .hosted = self { true } else { false }
+    deinit {
+        MainActor.assumeIsolated { window.isHidden = true }
     }
+
+    /// Script receipts in order.
+    var receipts: [String] {
+        let path = "(globalThis.receipts || [])"
+        let value = configuration.stateViewModel.stateHolder.current.debug(path: path)
+        guard value.hasPrefix(path + ": "),
+              let data = value.dropFirst(path.count + 2).data(using: .utf8),
+              let list = try? JSONSerialization.jsonObject(with: data) as? [String]
+        else { return ["<unreadable: \(value)>"] }
+        return list
+    }
+
+    func setStackEnabled(_ value: Bool) throws {
+        try configuration.stateViewModel.stateHolder.current.setValue(variable: Self.stackEnabled, value: value, screenInstance: instance)
+    }
+
+    func setOwnEnabled(_ value: Bool) throws {
+        try configuration.stateViewModel.stateHolder.current.setValue(variable: Self.ownEnabled, value: value, screenInstance: instance)
+    }
+
+    func bindMounted() throws -> any AdaptySlotBinding {
+        let child = UIView()
+        let binding = try #require(attachment.beginBinding(child: child))
+        binding.mountPoint.addSubview(child)
+        binding.didMount()
+        return binding
+    }
+
+    func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+        window.rootViewController?.view.setNeedsLayout()
+        window.rootViewController?.view.layoutIfNeeded()
+        try await pollUntil(sourceLocation: sourceLocation, condition)
+    }
+}
+
+private struct SendRoot: View {
+    @ObservedObject var model: SendModel
+    let flow: SendFlow
+
+    var body: some View {
+        let configuration = flow.configuration
+        VStack(alignment: .leading, spacing: 0) {
+            if model.shown {
+                AdaptyUIElementView(flow.screen.content, screenHolderBuilder: { EmptyView() })
+            }
+        }
+        .frame(width: 320, height: 200, alignment: .topLeading)
+        .withElementPool(flow.screen.poolElements)
+        .environmentObject(AdaptyUIEventBus())
+        .withScreenInstance(flow.instance)
+        .withCustomElementsHostWidth(320)
+        .environmentObjects(
+            stateViewModel: configuration.stateViewModel,
+            flowViewModel: configuration.flowViewModel,
+            productsViewModel: configuration.productsViewModel,
+            tagResolverViewModel: configuration.tagResolverViewModel,
+            timerViewModel: configuration.timerViewModel,
+            screensViewModel: configuration.screensViewModel,
+            assetsViewModel: configuration.assetsViewModel,
+            customElementsViewModel: configuration.customElementsViewModel
+        )
+    }
+}
+
+private extension VC.EnvironmentConstants {
+    static let hostedSendTest = Self(
+        sdkVersion: "test",
+        osName: "test",
+        osVersion: "test",
+        deviceModel: "test",
+        appBundleId: nil,
+        appVersion: nil,
+        appBuild: nil,
+        appCurrentLocale: nil,
+        userLocales: [],
+        userUses24HourClock: true,
+        flow: .init(
+            placementId: "test",
+            variationId: "test",
+            variationName: nil,
+            abTestName: "test",
+            name: "test",
+            products: []
+        )
+    )
 }
 
 private extension Array {

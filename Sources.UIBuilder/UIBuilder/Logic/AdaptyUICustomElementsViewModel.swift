@@ -11,27 +11,24 @@ import SwiftUI
 
 /// How a custom element occurrence is served: hosted renderer, ordinary view, or not at all.
 enum CustomElementResolution {
-    /// `claimant` identifies the composite that claimed the element (the renderer registration).
-    case hosted(AdaptyHostedFactory, claimant: ObjectIdentifier)
+    case hosted(AdaptyHostedFactory)
     case ordinary(AnyView)
     case unserved
 
-    /// A hosted composite answers with its own resolution, so a claim survives a composite
-    /// wrapping another composite; any other resolver answers through its public witness.
-    /// Composites in `surrendered` do not claim (D1 latch).
+    /// A hosted resolver answers with its own resolution, so its claim is kept; any other resolver
+    /// answers through its public witness.
     @MainActor
     static func resolve(
         _ resolver: (any AdaptyUICustomElementsResolver)?,
         type: String,
         id: String,
-        context: AdaptyUICustomElementContext,
-        surrendered: Set<ObjectIdentifier> = []
+        context: AdaptyUICustomElementContext
     ) -> Self {
         switch resolver {
         case nil:
             .unserved
         case let hosted as AdaptyUIHostedElements:
-            hosted.resolution(type: type, id: id, context: context, surrendered: surrendered)
+            hosted.resolution(type: type, id: id, context: context)
         case let resolver?:
             resolver.view(forType: type, id: id, context: context).map(Self.ordinary) ?? .unserved
         }
@@ -54,7 +51,7 @@ package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUIC
 
     package init(customElementsResolver: (any AdaptyUICustomElementsResolver)?) {
         self.customElementsResolver = customElementsResolver
-        // A surrender re-renders the custom elements, so the occurrence moves to its next candidate.
+        // A surrender re-renders the custom elements, so the occurrence moves to its fallback.
         hostedElements.onSurrenderLatched = { [weak self] in self?.objectWillChange.send() }
     }
 
@@ -73,13 +70,11 @@ package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUIC
         return view
     }
 
-    /// Hosted claim of an opt-in composite, else the ordinary view, else unserved. Composites in
-    /// `surrendered` gave this occurrence up and are skipped.
+    /// Hosted claim of an opt-in resolver, else the ordinary view, else unserved.
     func resolveCustomElement(
         type: String,
         id: String,
-        context: AdaptyUICustomElementContext,
-        surrendered: Set<ObjectIdentifier> = []
+        context: AdaptyUICustomElementContext
     ) -> CustomElementResolution {
         // Resolved on every lookup rather than captured in the initializer: an
         // app that registers the global resolver after the flow configuration
@@ -88,8 +83,7 @@ package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUIC
             customElementsResolver ?? AdaptyUIBuilder.customElementsResolver,
             type: type,
             id: id,
-            context: context,
-            surrendered: surrendered
+            context: context
         )
     }
 }

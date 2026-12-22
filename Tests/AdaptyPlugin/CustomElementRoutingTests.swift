@@ -12,7 +12,7 @@ import SwiftUI
 import Testing
 import UIKit
 
-/// Custom element requests through the real plugin entry point, the change event, the setup owner
+/// Custom element requests through the ordered plugin entry, the change event, the setup owner
 /// and the late paths of a real UIBuilder registry. Swaps the process router, hence serialized.
 @Suite("Plugin custom element routing", .serialized)
 @MainActor
@@ -24,13 +24,13 @@ struct CustomElementRoutingTests {
         let harness = try Harness()
         defer { harness.restore() }
 
-        let (response, raw) = try await harness.callFixture("subscribe-no-host.json")
+        let (response, raw) = try harness.callFixture("subscribe-no-host.json")
         expectJSONEqual(try Fixtures.response("subscribe-no-host.json"), response, "subscribe reply")
         #expect(raw.contains(#""epoch":null"#))
         #expect(harness.sessions.subscriptionCount == 1)
 
         // RN passes the method next to arguments without it.
-        let again = try await harness.call(SlotWire.methodSubscribe, ["view_id": "v1", "subscription_id": "s1"])
+        let again = try harness.call(SlotWire.methodSubscribe, ["view_id": "v1", "subscription_id": "s1"])
         expectJSONEqual(try Fixtures.response("subscribe-no-host.json"), again, "re-subscribe reply")
         #expect(harness.sessions.subscriptionCount == 1)
         #expect(harness.frames.posted == 0)
@@ -38,7 +38,7 @@ struct CustomElementRoutingTests {
         // With a host, the reply carries the newest set, an unpublished change included.
         let session = try harness.open()
         _ = try harness.attach(session, FakeAttachment())
-        let newest = try #require(try await harness.call(SlotWire.methodSubscribe, ["view_id": "v1", "subscription_id": "s2"]) as? [String: Any])
+        let newest = try #require(try harness.call(SlotWire.methodSubscribe, ["view_id": "v1", "subscription_id": "s2"]) as? [String: Any])
         let success = try #require(newest["success"] as? [String: Any])
         let snapshot = try #require(success["snapshot"] as? [String: Any])
         #expect(success["subscription_id"] as? String == "s2")
@@ -51,15 +51,15 @@ struct CustomElementRoutingTests {
         let harness = try Harness()
         defer { harness.restore() }
 
-        _ = try await harness.callFixture("subscribe-no-host.json")
+        _ = try harness.callFixture("subscribe-no-host.json")
         let session = try harness.open()
         harness.frames.tick()
         #expect(harness.handler.events.count == 1)
 
-        let (response, _) = try await harness.callFixture("unsubscribe.json")
+        let (response, _) = try harness.callFixture("unsubscribe.json")
         expectJSONEqual(try Fixtures.response("unsubscribe.json"), response, "unsubscribe reply")
         #expect(harness.sessions.subscriptionCount == 0)
-        let (repeated, _) = try await harness.callFixture("unsubscribe.json")
+        let (repeated, _) = try harness.callFixture("unsubscribe.json")
         expectJSONEqual(try Fixtures.response("unsubscribe.json"), repeated, "repeated unsubscribe reply")
 
         // No event after unsubscribe.
@@ -68,48 +68,43 @@ struct CustomElementRoutingTests {
         #expect(harness.handler.events.count == 1)
     }
 
-    @Test("send routes to the attachment and replies with its settlement in the fixture shape")
+    @Test("send routes to the attachment and replies in the fixture shape")
     func sendRoutesAndReturnsTheFixtureShape() async throws {
-        let cases: [(String, AdaptySlotSendResult)] = [
-            ("send-accepted.json", .accepted),
-            ("send-disabled.json", .disabled),
-            ("send-timed-out.json", .timedOut),
-            ("send-queue-full.json", .queueFull),
-            ("send-detached.json", .detached),
-        ]
-        for (name, result) in cases {
-            let harness = try Harness()
-            defer { harness.restore() }
-            let session = try harness.open()
-            #expect(session.epoch == 1)
-            let attachment = FakeAttachment()
-            attachment.result = result
-            let renderer = try harness.attach(session, attachment)
-            #expect(renderer.handle == "h1")
-
-            let (response, _) = try await harness.callFixture(name)
-            expectJSONEqual(try Fixtures.response(name), response, name)
-
-            // The payload reaches the attachment as plain JSON, the null kept.
-            let payload = try #require(attachment.sent.first)
-            #expect(attachment.sent.count == 1)
-            #expect(HostedSendPayload.isSendable(payload))
-            #expect(payload["action"] as? String == "like")
-            #expect(payload["count"] as? Int == 1)
-            let meta = try #require(payload["meta"] as? [String: any Sendable])
-            #expect(meta["source"] is NSNull)
-        }
-    }
-
-    @Test("a send without a current session or with a stale key is detached at once")
-    func sendWithoutSessionOrStaleKeyIsDetached() async throws {
         let harness = try Harness()
         defer { harness.restore() }
-        let detached = try Fixtures.response("send-detached.json")
+        let session = try harness.open()
+        #expect(session.epoch == 1)
+        let attachment = FakeAttachment()
+        let renderer = try harness.attach(session, attachment)
+        #expect(renderer.handle == "h1")
+
+        let (response, _) = try harness.callFixture("send-accepted.json")
+        expectJSONEqual(try Fixtures.response("send-accepted.json"), response, "accepted")
+
+        // The payload reaches the attachment as plain JSON, the null kept.
+        let payload = try #require(attachment.sent.first)
+        #expect(attachment.sent.count == 1)
+        #expect(JSONSerialization.isValidJSONObject(payload))
+        #expect(payload["action"] as? String == "like")
+        #expect(payload["count"] as? Int == 1)
+        let meta = try #require(payload["meta"] as? [String: any Sendable])
+        #expect(meta["source"] is NSNull)
+
+        // The attachment's refusal is the reply.
+        attachment.accepts = false
+        let (rejected, _) = try harness.callFixture("send-rejected.json")
+        expectJSONEqual(try Fixtures.response("send-rejected.json"), rejected, "rejected")
+    }
+
+    @Test("a send without a current session or with a stale key is rejected")
+    func sendWithoutSessionOrStaleKeyIsRejected() async throws {
+        let harness = try Harness()
+        defer { harness.restore() }
+        let rejected = try Fixtures.response("send-rejected.json")
 
         // No host for the view yet.
-        let (noHost, _) = try await harness.callFixture("send-accepted.json")
-        expectJSONEqual(detached, noHost, "no host")
+        let (noHost, _) = try harness.callFixture("send-rejected.json")
+        expectJSONEqual(rejected, noHost, "no host")
         #expect(harness.sessions.routeCount == 0)
 
         let a = try harness.open()
@@ -117,117 +112,90 @@ struct CustomElementRoutingTests {
         _ = try harness.attach(a, attachment)
 
         // Another epoch, another handle.
-        var request = try #require(Fixtures.request("send-accepted.json") as? [String: Any])
+        var request = try #require(Fixtures.request("send-rejected.json") as? [String: Any])
         request["epoch"] = 2
-        expectJSONEqual(detached, try await harness.call(SlotWire.methodSend, request), "stale epoch")
+        expectJSONEqual(rejected, try harness.call(SlotWire.methodSend, request), "stale epoch")
         request["epoch"] = 1
         request["handle"] = "h2"
-        expectJSONEqual(detached, try await harness.call(SlotWire.methodSend, request), "unknown handle")
+        expectJSONEqual(rejected, try harness.call(SlotWire.methodSend, request), "unknown handle")
 
         // A closed host.
         a.close()
-        let (closed, _) = try await harness.callFixture("send-accepted.json")
-        expectJSONEqual(detached, closed, "closed host")
+        let (closed, _) = try harness.callFixture("send-rejected.json")
+        expectJSONEqual(rejected, closed, "closed host")
         #expect(attachment.sent.isEmpty)
     }
 
-    @Test("the send reply waits for the attachment's single settlement")
-    func sendReplyWaitsForTheSettlement() async throws {
+    @Test("surrender is idempotent: a stale key is also true, the attachment surrenders once")
+    func surrenderIsIdempotent() async throws {
         let harness = try Harness()
         defer { harness.restore() }
+        let expected = try Fixtures.response("surrender.json")
+
+        let (noHost, _) = try harness.callFixture("surrender.json")
+        expectJSONEqual(expected, noHost, "no host")
+
         let session = try harness.open()
         let attachment = FakeAttachment()
-        attachment.holds = true
         _ = try harness.attach(session, attachment)
 
-        let request = try Fixtures.body("send-accepted.json")
-        let reply = Box<Data?>(nil)
-        let task = Task { @MainActor in reply.value = await AdaptyPlugin.execute(withJson: request) }
-        try await waitUntil { attachment.heldCount > 0 }
-        #expect(attachment.heldCount == 1)
-        try await settle()
-        #expect(reply.value == nil)
-
-        attachment.releaseHeld()
-        await task.value
-        let response = try JSONSerialization.jsonObject(with: try #require(reply.value))
-        expectJSONEqual(try Fixtures.response("send-accepted.json"), response, "settled reply")
+        let (first, _) = try harness.callFixture("surrender.json")
+        expectJSONEqual(expected, first, "first surrender")
+        #expect(session.records().isEmpty)
+        let (repeated, _) = try harness.callFixture("surrender.json")
+        expectJSONEqual(expected, repeated, "repeated surrender")
+        #expect(attachment.surrenderCount == 1)
     }
 
-    @Test("the ordered entry reaches the attachment FIFO synchronously, in call order, surrender after send included")
+    @Test("the ordered entry preserves the call order up to the flow script")
     func orderedEntryPreservesCallOrder() throws {
         let harness = try Harness()
         defer { harness.restore() }
         let session = try harness.open()
-        let attachment = FakeAttachment()
-        attachment.holds = true
-        _ = try harness.attach(session, attachment)
+        let probe = RegistryProbe()
+        let factory = try harness.claim(session)
+        _ = probe.registry.attach(harness.occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
 
-        var big = try #require(Fixtures.request("send-accepted.json") as? [String: Any])
-        var small = big
-        big["payload"] = ["n": 1, "pad": String(repeating: "x", count: 200_000)]
-        small["payload"] = ["n": 2]
-        var surrender = try #require(Fixtures.request("surrender-applied.json") as? [String: Any])
-        surrender["handle"] = big["handle"]
-        surrender["epoch"] = big["epoch"]
-
-        let replies = Box<[Data]>([])
-        let enqueue = { (method: String, args: [String: Any]) throws in
-            let data = try JSONSerialization.data(withJSONObject: args)
-            let known = AdaptyPlugin.executeCustomElementRequest(method: method, withJson: data) { replies.value.append($0) }
-            #expect(known)
+        var send = try #require(Fixtures.request("send-accepted.json") as? [String: Any])
+        send["handle"] = try #require(session.records().first?.handle)
+        send["epoch"] = session.epoch
+        let surrender: [String: Any] = ["view_id": "v1", "epoch": session.epoch, "handle": send["handle"] ?? ""]
+        func message(_ probe: String) -> [String: Any] {
+            var copy = send
+            copy["payload"] = ["probe": probe]
+            return copy
         }
-        try enqueue(SlotWire.methodSend, big)
-        try enqueue(SlotWire.methodSend, small)
-        // No hop between the call and the enqueue.
-        #expect(attachment.sent.compactMap { $0["n"] as? Int } == [1, 2])
-        try enqueue(SlotWire.methodSurrender, surrender)
-        #expect(attachment.surrenders.count == 1)
-        #expect(attachment.sent.count == 2)
-        #expect(replies.value.count == 1) // the surrender reply; the sends wait for settlement
-        attachment.releaseHeld()
-        #expect(replies.value.count == 3)
+
+        let replies = try [
+            harness.call(SlotWire.methodSend, message("P1")),
+            harness.call(SlotWire.methodSend, message("P2")),
+            harness.call(SlotWire.methodSurrender, surrender),
+            harness.call(SlotWire.methodSend, message("P3")),
+        ].map { ($0 as? [String: Any])?["success"] as? Bool }
+
+        #expect(harness.fixture.receipts == ["P1", "P2"])
+        #expect(replies == [true, true, true, false])
     }
 
-    @Test("the ordered entry answers a malformed request through the failure branch and ignores other methods")
-    func orderedEntryMalformedAndUnknown() throws {
+    @Test("the ordinary entry point does not know the custom element methods")
+    func ordinaryExecuteDoesNotKnowTheMethods() async throws {
         let harness = try Harness()
         defer { harness.restore() }
-        let replies = Box<[Data]>([])
-        let handled = AdaptyPlugin.executeCustomElementRequest(method: SlotWire.methodSend, withJson: Data("{}".utf8)) { replies.value.append($0) }
-        #expect(handled)
-        let first = try #require(replies.value.first)
-        let failure = try #require(JSONSerialization.jsonObject(with: first) as? [String: Any])
-        #expect(failure["error"] != nil)
-        let other = AdaptyPlugin.executeCustomElementRequest(method: "get_paywall", withJson: Data("{}".utf8)) { replies.value.append($0) }
-        #expect(!other)
-        #expect(replies.value.count == 1)
-    }
-
-    @Test("surrender routes and returns the fixture shape; a repeat is not applied")
-    func surrenderRoutesAndReturnsTheFixtureShape() async throws {
-        let harness = try Harness()
-        defer { harness.restore() }
-
-        let (noHost, _) = try await harness.callFixture("surrender-applied.json")
-        expectJSONEqual(try Fixtures.response("surrender-repeat.json"), noHost, "no host")
-
         let session = try harness.open()
         let attachment = FakeAttachment()
         _ = try harness.attach(session, attachment)
 
-        let (applied, _) = try await harness.callFixture("surrender-applied.json")
-        expectJSONEqual(try Fixtures.response("surrender-applied.json"), applied, "first surrender")
-        #expect(attachment.surrenders == [.rendererFailed])
-        #expect(session.records().isEmpty)
-
-        let (repeated, _) = try await harness.callFixture("surrender-repeat.json")
-        expectJSONEqual(try Fixtures.response("surrender-repeat.json"), repeated, "repeated surrender")
-        #expect(attachment.surrenders == [.rendererFailed])
+        for name in ["subscribe-no-host.json", "unsubscribe.json", "send-accepted.json", "surrender.json"] {
+            let data = await AdaptyPlugin.execute(withJson: try Fixtures.body(name))
+            let response = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(response["success"] == nil && response["error"] != nil, "\(name)")
+        }
+        #expect(attachment.sent.isEmpty && attachment.surrenderCount == 0)
+        #expect(harness.sessions.subscriptionCount == 0)
     }
 
-    @Test("malformed requests answer through the decoding-failed error branch, never a success")
-    func malformedRequestsUseTheErrorBranch() async throws {
+    @Test("the ordered entry answers a malformed request with the decoding error and ignores other methods")
+    func orderedEntryMalformedAndUnknown() throws {
         let harness = try Harness()
         defer { harness.restore() }
         let session = try harness.open()
@@ -235,7 +203,7 @@ struct CustomElementRoutingTests {
         _ = try harness.attach(session, attachment)
 
         let send = try #require(Fixtures.request("send-accepted.json") as? [String: Any])
-        let surrender = try #require(Fixtures.request("surrender-applied.json") as? [String: Any])
+        let surrender = try #require(Fixtures.request("surrender.json") as? [String: Any])
         func edited(_ base: [String: Any], _ change: (inout [String: Any]) -> Void) -> [String: Any] {
             var copy = base
             change(&copy)
@@ -252,21 +220,21 @@ struct CustomElementRoutingTests {
             ("send with a negative epoch", SlotWire.methodSend, edited(send) { $0["epoch"] = -1 }),
             ("send with a fractional epoch", SlotWire.methodSend, edited(send) { $0["epoch"] = 1.5 }),
             ("send with an epoch above 2^53-1", SlotWire.methodSend, edited(send) { $0["epoch"] = 9_007_199_254_740_992 as Int64 }),
-            ("surrender with an unknown reason", SlotWire.methodSurrender, edited(surrender) { $0["reason"] = "boom" }),
-            ("surrender without reason", SlotWire.methodSurrender, edited(surrender) { $0["reason"] = nil }),
+            ("surrender without epoch", SlotWire.methodSurrender, edited(surrender) { $0["epoch"] = nil }),
             ("surrender with an empty handle", SlotWire.methodSurrender, edited(surrender) { $0["handle"] = "" }),
         ]
         for (label, method, args) in cases {
-            let response = try #require(try await harness.call(method, args) as? [String: Any], "\(label)")
+            let response = try #require(try harness.call(method, args) as? [String: Any], "\(label)")
             #expect(response["success"] == nil, "\(label)")
             let error = try #require(response["error"] as? [String: Any], "\(label)")
             #expect(error["adapty_code"] as? Int == 2006, "\(label)")
         }
-        let notJSON = try JSONSerialization.jsonObject(with: await AdaptyPlugin.execute(method: SlotWire.methodSend, withJson: Data("not json".utf8)))
-        #expect((notJSON as? [String: Any])?["success"] == nil)
-        #expect(((notJSON as? [String: Any])?["error"] as? [String: Any])?["adapty_code"] as? Int == 2006)
+        let notJSON = try #require(AdaptyPlugin.executeCustomElementRequest(method: SlotWire.methodSend, withJson: Data("not json".utf8)))
+        let failure = try #require(try JSONSerialization.jsonObject(with: notJSON) as? [String: Any])
+        #expect((failure["error"] as? [String: Any])?["adapty_code"] as? Int == 2006)
 
-        #expect(attachment.sent.isEmpty && attachment.surrenders.isEmpty)
+        #expect(AdaptyPlugin.executeCustomElementRequest(method: "get_paywall", withJson: Data("{}".utf8)) == nil)
+        #expect(attachment.sent.isEmpty && attachment.surrenderCount == 0)
         #expect(harness.sessions.subscriptionCount == 0)
     }
 
@@ -276,7 +244,7 @@ struct CustomElementRoutingTests {
     func eventCarriesTheFixtureShape() async throws {
         let harness = try Harness()
         defer { harness.restore() }
-        _ = try await harness.callFixture("subscribe-no-host.json")
+        _ = try harness.callFixture("subscribe-no-host.json")
 
         let session = try harness.open()
         harness.frames.tick()
@@ -302,7 +270,7 @@ struct CustomElementRoutingTests {
         defer { harness.restore() }
 
         wrapper.flowView.handle(event: StubEvent(id: "flow_view_did_appear"))
-        _ = try await harness.callFixture("subscribe-no-host.json")
+        _ = try harness.callFixture("subscribe-no-host.json")
         let session = try harness.open()
         harness.frames.tick()
         let renderer = try harness.attach(session, FakeAttachment())
@@ -325,16 +293,16 @@ struct CustomElementRoutingTests {
         defer { harness.restore() }
         #expect(AdaptyPlugin.customElementSessions as AnyObject === harness.sessions)
 
-        _ = try await harness.callFixture("subscribe-no-host.json")
+        _ = try harness.callFixture("subscribe-no-host.json")
         let session = try harness.open()
         let attachment = FakeAttachment()
         _ = try harness.attach(session, attachment)
 
         AdaptyPlugin.customElementSessions.closeRuntime()
         #expect(harness.sessions.subscriptionCount == 0 && harness.sessions.routeCount == 0)
-        #expect(attachment.surrenders == [.rendererUnavailable])
-        let (send, _) = try await harness.callFixture("send-accepted.json")
-        expectJSONEqual(try Fixtures.response("send-detached.json"), send, "send after closeRuntime")
+        #expect(attachment.surrenderCount == 1)
+        let (send, _) = try harness.callFixture("send-rejected.json")
+        expectJSONEqual(try Fixtures.response("send-rejected.json"), send, "send after closeRuntime")
     }
 
     // MARK: - Setup owner
@@ -345,7 +313,7 @@ struct CustomElementRoutingTests {
         defer { harness.restore() }
         let setup = AdaptyPluginFlowSetup(sessions: harness.sessions)
 
-        let ticket = setup.begin(viewId: "v1", types: [], protocol: 1)
+        let ticket = setup.begin(viewId: "v1", types: [])
         #expect(setup.session == nil && setup.customElementsResolver == nil)
         let resolvers = Box<[Bool]>([])
         let configuration = try await setup.load(
@@ -359,11 +327,6 @@ struct CustomElementRoutingTests {
         )
         #expect(configuration != nil && resolvers.value == [true])
 
-        // A host declaring types without a supported protocol is ordinary too.
-        for version in [nil, 2] as [Int?] {
-            _ = setup.begin(viewId: "v1", types: ["review_card"], protocol: version)
-            #expect(setup.session == nil && setup.customElementsResolver == nil)
-        }
         setup.end()
         #expect(harness.sessions.routeCount == 0 && harness.sessions.subscriptionCount == 0)
         #expect(harness.frames.posted == 0 && harness.handler.events.isEmpty)
@@ -378,12 +341,12 @@ struct CustomElementRoutingTests {
         let setup = AdaptyPluginFlowSetup(sessions: harness.sessions)
 
         // Re-setup while loading: the first completion registers nothing, its session is closed.
-        let first = setup.begin(viewId: "v1", types: ["review_card"], protocol: 1)
+        let first = setup.begin(viewId: "v1", types: ["review_card"])
         let firstSession = try #require(setup.session)
         let passed = Box<[AnyObject?]>([])
         let stale = try await setup.load(ticket: first, isHostCurrent: { true }, load: { resolver in
             passed.value.append(resolver as AnyObject?)
-            _ = setup.begin(viewId: "v1", types: ["review_card"], protocol: 1)
+            _ = setup.begin(viewId: "v1", types: ["review_card"])
             return FakeConfiguration()
         }, release: { $0.released += 1 })
         #expect(stale == nil)
@@ -391,21 +354,21 @@ struct CustomElementRoutingTests {
         #expect(!firstSession.isOpen && !setup.isCurrent(first))
 
         // The host dropped or reconfigured itself while loading.
-        let second = setup.begin(viewId: "v1", types: ["review_card"], protocol: 1)
+        let second = setup.begin(viewId: "v1", types: ["review_card"])
         let dropped = try await setup.load(ticket: second, isHostCurrent: { false }, load: { _ in FakeConfiguration() }, release: { $0.released += 1 })
         #expect(dropped == nil)
 
         // A newer host fenced this session under the same view id.
-        let third = setup.begin(viewId: "v1", types: ["review_card"], protocol: 1)
+        let third = setup.begin(viewId: "v1", types: ["review_card"])
         let other = AdaptyPluginFlowSetup(sessions: harness.sessions)
         let fenced = try await setup.load(ticket: third, isHostCurrent: { true }, load: { _ in
-            _ = other.begin(viewId: "v1", types: ["review_card"], protocol: 1)
+            _ = other.begin(viewId: "v1", types: ["review_card"])
             return FakeConfiguration()
         }, release: { $0.released += 1 })
         #expect(fenced == nil && !setup.isCurrent(third))
 
         // Current: registered and kept until the setup ends.
-        let fourth = setup.begin(viewId: "v1", types: ["review_card"], protocol: 1)
+        let fourth = setup.begin(viewId: "v1", types: ["review_card"])
         let session = try #require(setup.session)
         let configuration = try #require(try await setup.load(ticket: fourth, isHostCurrent: { true }, load: { _ in FakeConfiguration() }, release: { $0.released += 1 }))
         #expect(setup.isCurrent(fourth) && session.isOpen && configuration.released == 0)
@@ -435,9 +398,8 @@ struct CustomElementRoutingTests {
         weak var composite: AnyObject?
         let model: AdaptyUICustomElementsViewModel
         let attachment: HostedSlotAttachment
-        let claimant: ObjectIdentifier
         do {
-            let ticket = setup.begin(viewId: "v1", types: ["review_card"], protocol: 1)
+            let ticket = setup.begin(viewId: "v1", types: ["review_card"])
             let session = try #require(setup.session as? HostedElementSession)
             model = try #require(try await setup.load(
                 ticket: ticket,
@@ -446,12 +408,11 @@ struct CustomElementRoutingTests {
                 release: { $0.releaseHostedElements() }
             ))
             #expect(model.customElementsResolver as AnyObject === session.resolver as AnyObject)
-            guard case let .hosted(factory, owner) = model.resolveCustomElement(type: "review_card", id: "r", context: harness.fixture.context()) else {
+            guard case let .hosted(factory) = model.resolveCustomElement(type: "review_card", id: "r", context: harness.fixture.context()) else {
                 Issue.record("the declared type is not claimed")
                 return
             }
-            claimant = owner
-            attachment = model.hostedElements.attach(occurrence, claimant: owner, factory: factory, context: harness.fixture.context(), hostWidth: 320)
+            attachment = model.hostedElements.attach(occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
             harness.frames.tick()
             #expect(session.records().count == 1)
             weakSession = session
@@ -459,26 +420,26 @@ struct CustomElementRoutingTests {
         }
 
         setup.end()
-        #expect(attachment.isRetired && attachment.isDisposed && attachment.surrenderReason == nil)
+        #expect(attachment.isRetired && attachment.isDisposed && !model.hostedElements.isSurrendered(occurrence))
         #expect(model.hostedElements.peek(occurrence) == nil)
         harness.frames.tick()
         #expect(weakSession == nil)
-        // The registry's view model keeps the composite: its identity cannot be reused while the latches live.
+        // The registry's view model keeps the resolver after the session is gone.
         #expect(composite != nil)
 
         // A new setup of the host gets its own composite and registry.
-        let next = setup.begin(viewId: "v1", types: ["review_card"], protocol: 1)
+        let next = setup.begin(viewId: "v1", types: ["review_card"])
         let nextModel = try #require(try await setup.load(
             ticket: next,
             isHostCurrent: { true },
             load: { AdaptyUICustomElementsViewModel(customElementsResolver: $0) },
             release: { $0.releaseHostedElements() }
         ))
-        guard case let .hosted(_, nextClaimant) = nextModel.resolveCustomElement(type: "review_card", id: "r", context: harness.fixture.context()) else {
+        guard case .hosted = nextModel.resolveCustomElement(type: "review_card", id: "r", context: harness.fixture.context()) else {
             Issue.record("the declared type is not claimed")
             return
         }
-        #expect(nextClaimant != claimant)
+        #expect(nextModel.customElementsResolver as AnyObject !== composite)
         #expect(nextModel.hostedElements !== model.hostedElements)
         setup.end()
     }
@@ -490,10 +451,10 @@ struct CustomElementRoutingTests {
         for fence in [false, true] {
             let harness = try Harness()
             defer { harness.restore() }
-            _ = try await harness.callFixture("subscribe-no-host.json")
+            _ = try harness.callFixture("subscribe-no-host.json")
             let probe = RegistryProbe()
             let session = try harness.open()
-            let (factory, claimant) = try harness.claim(session)
+            let factory = try harness.claim(session)
 
             let replacement: HostedElementSession? = fence ? try harness.open() : nil
             if !fence { session.close() }
@@ -501,14 +462,13 @@ struct CustomElementRoutingTests {
             let eventsBefore = harness.handler.events.count
 
             // UIBuilder runs a factory it got before the session ended; the session ends the attachment inside `attached`.
-            let attachment = probe.registry.attach(harness.occurrence, claimant: claimant, factory: factory, context: harness.fixture.context(), hostWidth: 320)
-            #expect(attachment.isRetired && attachment.surrenderReason == nil, "fence \(fence)")
-            #expect(probe.registry.surrenderedClaimants(of: harness.occurrence).isEmpty)
+            let attachment = probe.registry.attach(harness.occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
+            #expect(attachment.isRetired && !probe.registry.isSurrendered(harness.occurrence), "fence \(fence)")
             #expect(attachment.beginBinding(child: UIView()) == nil)
-            #expect(await attachment.send(["n": 1]) == .detached)
+            #expect(!attachment.send(["n": 1]))
             #expect(!attachment.isReady)
             try await settle()
-            #expect(probe.latched.value == 0 && probe.deadlines.value == 0 && probe.dispatched.value == 0)
+            #expect(probe.latched.value == 0 && probe.dispatched.value == 0)
             #expect(session.records().isEmpty && replacement?.records().isEmpty != false)
             harness.frames.tick()
             #expect(harness.handler.events.count == eventsBefore)
@@ -524,58 +484,33 @@ struct CustomElementRoutingTests {
         defer { harness.restore() }
         let probe = RegistryProbe()
         let session = try harness.open()
-        let (factory, claimant) = try harness.claim(session)
-        let composite = try #require(session.resolver as? AdaptyUIHostedElements)
+        let factory = try harness.claim(session)
 
         harness.sessions.closeRuntime()
-        let attachment = probe.registry.attach(harness.occurrence, claimant: claimant, factory: factory, context: harness.fixture.context(), hostWidth: 320)
-        #expect(attachment.isRetired && attachment.surrenderReason == .rendererUnavailable)
-        #expect(probe.registry.surrenderedClaimants(of: harness.occurrence) == [claimant])
+        let attachment = probe.registry.attach(harness.occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
+        #expect(attachment.isRetired && probe.registry.isSurrendered(harness.occurrence))
 
         try await settle()
         #expect(probe.latched.value == 1)
         #expect(attachment.isDisposed && probe.registry.peek(harness.occurrence) == nil)
-        #expect(probe.deadlines.value == 0 && probe.dispatched.value == 0)
-        // Latched: the composite no longer claims this occurrence.
-        if case .hosted = composite.resolution(
-            type: "review_card",
-            id: "r",
-            context: harness.fixture.context(),
-            surrendered: probe.registry.surrenderedClaimants(of: harness.occurrence)
-        ) {
-            Issue.record("a latched composite claimed again")
-        }
+        #expect(probe.dispatched.value == 0)
     }
 
-    @Test("a send enqueues before a later fence in the same turn (dispatched); a send after the fence is detached")
+    @Test("a send before a later fence in the same turn is dispatched; after the fence it is rejected")
     func sendThenFenceInTheSameTurn() async throws {
         let harness = try Harness()
         defer { harness.restore() }
         let probe = RegistryProbe()
         let session = try harness.open()
-        let (factory, claimant) = try harness.claim(session)
-        _ = probe.registry.attach(harness.occurrence, claimant: claimant, factory: factory, context: harness.fixture.context(), hostWidth: 320)
+        let factory = try harness.claim(session)
+        _ = probe.registry.attach(harness.occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
         let key = SlotKey(epoch: session.epoch, handle: try #require(session.records().first?.handle))
 
-        let child = UIView()
-        let binding = try #require(session.beginBinding(key, child: child))
-        binding.mountPoint.addSubview(child)
-        binding.didMount()
-
-        // Control: a bound, enabled slot dispatches at once.
-        #expect(await harness.send(session, key, ["n": 1]) == .accepted)
+        #expect(session.send(key, payload: ["n": 1]))
         #expect(probe.dispatched.value == 1)
-
-        let result = Box<AdaptySlotSendResult?>(nil)
-        session.send(key, payload: ["n": 2]) { result.value = $0 }
-        // Enqueued synchronously (FIFO): a bound, enabled slot dispatched it before the fence.
-        #expect(result.value == .accepted)
-        #expect(probe.dispatched.value == 2)
         _ = try harness.open()
-        let late = Box<AdaptySlotSendResult?>(nil)
-        session.send(key, payload: ["n": 3]) { late.value = $0 }
-        #expect(late.value == .detached)
-        #expect(probe.dispatched.value == 2)
+        #expect(!session.send(key, payload: ["n": 2]))
+        #expect(probe.dispatched.value == 1)
     }
 }
 
@@ -691,35 +626,25 @@ private final class FakeBinding: AdaptySlotBinding {
 
 @MainActor
 private final class FakeAttachment: AdaptySlotAttachment {
-    var result: AdaptySlotSendResult = .accepted
-    /// Sends wait for `releaseHeld()`.
-    var holds = false
+    var accepts = true
     private(set) var sent: [[String: any Sendable]] = []
-    private(set) var surrenders: [AdaptySlotFailure] = []
+    private(set) var surrenderCount = 0
     private(set) var retireCount = 0
-    private var held: [@MainActor (AdaptySlotSendResult) -> Void] = []
 
-    var heldCount: Int { held.count }
-    private var isEnded: Bool { retireCount > 0 || !surrenders.isEmpty }
+    private var isEnded: Bool { retireCount > 0 || surrenderCount > 0 }
 
     func beginBinding(child _: UIView) -> (any AdaptySlotBinding)? {
         isEnded ? nil : FakeBinding()
     }
 
-    func send(_ payload: [String: any Sendable], completion: @escaping @MainActor (AdaptySlotSendResult) -> Void) {
-        guard !isEnded else { return completion(.detached) }
+    func send(_ payload: [String: any Sendable]) -> Bool {
+        guard !isEnded, accepts else { return false }
         sent.append(payload)
-        if holds { held.append(completion) } else { completion(result) }
+        return true
     }
 
-    func releaseHeld() {
-        let completions = held
-        held = []
-        completions.forEach { $0(result) }
-    }
-
-    func surrender(_ reason: AdaptySlotFailure) {
-        surrenders.append(reason)
+    func surrender() {
+        surrenderCount += 1
     }
 
     func retire() {
@@ -732,39 +657,26 @@ private final class FakeConfiguration {
     var released = 0
 }
 
-/// A bare UIBuilder registry with recording timers and script hand-off.
+/// A bare UIBuilder registry that counts script hand-offs.
 @MainActor
 private final class RegistryProbe {
     let registry = AdaptyUIHostedElementRegistry()
-    let deadlines = Box(0)
     let dispatched = Box(0)
     let latched = Box(0)
 
     init() {
-        let deadlines = deadlines
         let dispatched = dispatched
         let latched = latched
-        registry.deadlineSchedule = { _, _ in
-            deadlines.value += 1
-            return {}
+        registry.dispatch = { context, payload in
+            dispatched.value += 1
+            return context.dispatchMessage(payload)
         }
-        // Live clock and timer: a send that is wrongly held settles timed_out instead of hanging.
-        registry.sendEnvironment = HostedSendEnvironment(
-            now: HostedSendEnvironment.live.now,
-            schedule: HostedSendEnvironment.live.schedule,
-            dispatch: { _, _ in
-                dispatched.value += 1
-                return .accepted
-            }
-        )
         registry.onSurrenderLatched = { latched.value += 1 }
     }
 }
 
 @MainActor
 private final class Harness {
-    static let visible = AdaptySlotVisibility(visible: true, interactive: true)
-
     let frames: FakeFrames
     let epochs: EpochCounter
     let handler: RecordingHandler
@@ -796,54 +708,42 @@ private final class Harness {
     }
 
     static func offer(token: Int64) -> AdaptySlotOffer {
-        AdaptySlotOffer(
-            token: token,
-            kind: .bounded,
-            maxWidthPoints: 240,
-            displayScale: 3,
-            proposedHeightPoints: nil,
-            widthSource: .parent,
-            direction: .leftToRight
-        )
+        AdaptySlotOffer(token: token, maxWidthPoints: 240, direction: .leftToRight)
     }
 
-    /// The plugin entry point the way RN calls it: the method apart from the arguments.
-    func call(_ method: String, _ args: Any) async throws -> Any {
+    /// The ordered entry the way RN calls it: the method apart from the arguments.
+    func call(_ method: String, _ args: Any) throws -> Any {
         let data = try JSONSerialization.data(withJSONObject: args)
-        return try JSONSerialization.jsonObject(with: await AdaptyPlugin.execute(method: method, withJson: data))
+        let reply = try #require(AdaptyPlugin.executeCustomElementRequest(method: method, withJson: data))
+        return try JSONSerialization.jsonObject(with: reply)
     }
 
-    /// A fixture's request, method included, through the plugin entry point.
-    func callFixture(_ name: String) async throws -> (Any, String) {
-        let data = await AdaptyPlugin.execute(withJson: try Fixtures.body(name))
-        return (try JSONSerialization.jsonObject(with: data), String(decoding: data, as: UTF8.self))
+    /// A fixture's request, method included, through the ordered entry.
+    func callFixture(_ name: String) throws -> (Any, String) {
+        let method = try #require((Fixtures.request(name) as? [String: Any])?["method"] as? String)
+        let reply = try #require(AdaptyPlugin.executeCustomElementRequest(method: method, withJson: try Fixtures.body(name)))
+        return (try JSONSerialization.jsonObject(with: reply), String(decoding: reply, as: UTF8.self))
     }
 
     func open(_ viewId: String = "v1", types: Set<String> = ["review_card"]) throws -> HostedElementSession {
-        try #require(try sessions.open(viewId: viewId, types: types, protocol: 1) as? HostedElementSession)
+        try #require(sessions.open(viewId: viewId, types: types) as? HostedElementSession)
     }
 
     /// Attaches through the session's real lookup → factory → renderer path.
     func attach(_ session: HostedElementSession, _ attachment: FakeAttachment) throws -> PluginSlotRenderer {
         let factory = try #require(session.lookup("review_card", "r"))
         let renderer = try #require(factory() as? PluginSlotRenderer)
-        renderer.attached(attachment, context: fixture.context(), visibility: Self.visible)
+        renderer.attached(attachment, context: fixture.context())
         return renderer
     }
 
-    /// The composite's real hosted claim.
-    func claim(_ session: HostedElementSession) throws -> (AdaptyHostedFactory, ObjectIdentifier) {
-        let composite = try #require(session.resolver as? AdaptyUIHostedElements)
-        guard case let .hosted(factory, claimant) = composite.resolution(type: "review_card", id: "r", context: fixture.context()) else {
+    /// The resolver's real hosted claim.
+    func claim(_ session: HostedElementSession) throws -> AdaptyHostedFactory {
+        let hosted = try #require(session.resolver as? AdaptyUIHostedElements)
+        guard case let .hosted(factory) = hosted.resolution(type: "review_card", id: "r", context: fixture.context()) else {
             throw ClaimError()
         }
-        return (factory, claimant)
-    }
-
-    func send(_ session: some PluginElementSession, _ key: SlotKey, _ payload: [String: any Sendable]) async -> AdaptySlotSendResult {
-        await withCheckedContinuation { continuation in
-            session.send(key, payload: payload) { continuation.resume(returning: $0) }
-        }
+        return factory
     }
 }
 
@@ -872,6 +772,22 @@ private struct RoutingContextFixture {
     let element: VC.CustomElement
     let screen: VS.ScreenInstance
 
+    private static let script = """
+    function handleSDKEvent(event) { if (event.name === 'customElementMsg') { \
+    globalThis.receipts = (globalThis.receipts || []).concat([event.payload.probe]); } }
+    """
+
+    /// The `probe` of every custom element message the flow script received, in order.
+    var receipts: [String] {
+        let path = "(globalThis.receipts || [])"
+        let value = configuration.stateViewModel.stateHolder.current.debug(path: path)
+        guard value.hasPrefix(path + ": "),
+              let data = value.dropFirst(path.count + 2).data(using: .utf8),
+              let list = try? JSONSerialization.jsonObject(with: data) as? [String]
+        else { return ["<unreadable: \(value)>"] }
+        return list
+    }
+
     private static let rating = VC.Variable(path: ["rating"], setter: nil, scope: .global, converter: nil)
     private static let comment = VC.Variable(path: ["comment"], setter: nil, scope: .global, converter: nil)
 
@@ -885,7 +801,8 @@ private struct RoutingContextFixture {
                   "content": { "type": "custom", "custom_id": "r", "custom_type": "review_card" }
                 }
               },
-              "localizations": [{ "id": "en", "strings": [{ "id": "title", "value": ["Reviews"] }] }]
+              "localizations": [{ "id": "en", "strings": [{ "id": "title", "value": ["Reviews"] }] }],
+              "scripts": [{ "type": "js", "content": "\(Self.script)" }]
             }
             """,
             configuration: .init(device: .phone)

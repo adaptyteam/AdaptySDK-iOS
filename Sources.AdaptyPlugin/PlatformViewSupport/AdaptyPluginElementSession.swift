@@ -17,11 +17,6 @@ private let log = Log.plugin
 
 // MARK: - Public surface
 
-@_spi(AdaptyCustomElementsHosting)
-public enum PluginElementSessionError: Error, Equatable {
-    case unsupportedProtocol(Int)
-}
-
 /// One host incarnation of an embedded flow view.
 @_spi(AdaptyCustomElementsHosting)
 @MainActor
@@ -34,50 +29,22 @@ public protocol PluginElementSession: AnyObject {
     /// `false` once closed, fenced by a newer session of its view or ended with its runtime.
     var isOpen: Bool { get }
 
-    /// The flow view's resolver: one stable composite, hosted for the declared types.
+    /// The flow view's resolver: one stable instance, hosted for the declared types.
     var resolver: any AdaptyUICustomElementsResolver { get }
 
     /// `nil` for a stale key (other epoch, unknown, surrendered or ended handle).
     func beginBinding(_ key: SlotKey, child: UIView) -> (any AdaptySlotBinding)?
 
-    /// `completion` runs exactly once; a stale key settles `detached` before this returns.
-    func send(
-        _ key: SlotKey,
-        payload: [String: any Sendable],
-        completion: @escaping @MainActor (AdaptySlotSendResult) -> Void
-    )
-
-    /// `false` when the key is stale or the handle already surrendered.
-    func surrender(_ key: SlotKey, reason: AdaptySlotFailure) -> Bool
-
     /// Retires every attachment; publishes `slots: []` under this epoch unless replaced. Idempotent.
     func close()
 }
 
-/// Sessions and subscriptions of one wrapper runtime.
+/// Sessions of one wrapper runtime.
 @_spi(AdaptyCustomElementsHosting)
 @MainActor
 public protocol PluginElementSessions: AnyObject {
-    /// Opens a fresh epoch for `viewId`, fencing the current session of that view.
-    func open(
-        viewId: String,
-        types: Set<String>,
-        protocol version: Int
-    ) throws(PluginElementSessionError) -> any PluginElementSession
-
-    /// The setup path: `open` for a host declaring `types` with a supported protocol; otherwise
-    /// `nil` (no session, the ordinary flow with the app's resolver). Never throws.
-    func openForSetup(viewId: String, types: Set<String>, protocol version: Int?) -> (any PluginElementSession)?
-
-    /// Idempotent per `subscriptionId`; returns the newest set, later sets go to `emit`.
-    func subscribe(
-        viewId: String,
-        subscriptionId: String,
-        emit: @escaping @MainActor (SlotSetV1) -> Void
-    ) -> SlotSetV1
-
-    /// Idempotent.
-    func unsubscribe(subscriptionId: String)
+    /// Ends the current session of `viewId` and starts a new one. Empty `types`: `nil`, nothing changes.
+    func open(viewId: String, types: Set<String>) -> (any PluginElementSession)?
 
     /// Drops every subscription and session; live occurrences surrender to their fallback.
     func closeRuntime()
@@ -191,12 +158,8 @@ final class HostedElementSessions: PluginElementSessions {
         routes[viewId]?.session
     }
 
-    func open(
-        viewId: String,
-        types: Set<String>,
-        protocol version: Int
-    ) throws(PluginElementSessionError) -> any PluginElementSession {
-        guard version == SlotWire.protocolVersion else { throw .unsupportedProtocol(version) }
+    func open(viewId: String, types: Set<String>) -> (any PluginElementSession)? {
+        guard !types.isEmpty else { return nil }
         let route = route(viewId)
         let session = HostedElementSession(owner: self, viewId: viewId, epoch: nextEpoch(), types: types)
         let predecessor = route.session
@@ -206,20 +169,6 @@ final class HostedElementSessions: PluginElementSessions {
         markDirty(route)
         predecessor?.end(.fenced)
         return session
-    }
-
-    func openForSetup(viewId: String, types: Set<String>, protocol version: Int?) -> (any PluginElementSession)? {
-        guard !types.isEmpty else { return nil }
-        guard let version, version == SlotWire.protocolVersion else {
-            log.warn("custom elements protocol \(version.map(String.init) ?? "nil") is not supported, view \(viewId) shows the ordinary flow")
-            return nil
-        }
-        do {
-            return try open(viewId: viewId, types: types, protocol: version)
-        } catch {
-            log.error("custom elements session for view \(viewId) failed to open: \(error)")
-            return nil
-        }
     }
 
     func subscribe(
@@ -352,13 +301,13 @@ final class HostedElementSession: PluginElementSession {
     var isOpen: Bool { ending == nil }
     var attachmentCount: Int { entries.count }
 
-    /// Claims the declared types while the session is open; one renderer per physical attach.
-    private(set) lazy var lookup: AdaptyHostedLookup = { [weak self] type, id in
-        guard let self, isOpen, types.contains(type) else { return nil }
+    /// Claims the declared types for good, also once the session has ended or is gone: they never
+    /// reach the global resolver. One renderer per physical attach.
+    private(set) lazy var lookup: AdaptyHostedLookup = { [types, weak self] type, id in
+        guard types.contains(type) else { return nil }
         return { [weak self] in PluginSlotRenderer(session: self, customType: type, customId: id) }
     }
 
-    // The surrender latch is keyed by the composite's identity: never recreate it.
     private(set) lazy var resolver: any AdaptyUICustomElementsResolver = AdaptyUIHostedElements(lookup: lookup)
 
     init(owner: HostedElementSessions, viewId: String, epoch: Int64, types: Set<String>) {
@@ -372,25 +321,16 @@ final class HostedElementSession: PluginElementSession {
         entry(key)?.attachment.beginBinding(child: child)
     }
 
-    func send(
-        _ key: SlotKey,
-        payload: [String: any Sendable],
-        completion: @escaping @MainActor (AdaptySlotSendResult) -> Void
-    ) {
-        guard let attachment = entry(key)?.attachment else {
-            completion(.detached)
-            return
-        }
-        // Enqueued synchronously: the attachment's FIFO sees the caller's order.
-        attachment.send(payload, completion: completion)
+    func send(_ key: SlotKey, payload: [String: any Sendable]) -> Bool {
+        entry(key)?.attachment.send(payload) ?? false
     }
 
-    func surrender(_ key: SlotKey, reason: AdaptySlotFailure) -> Bool {
-        guard let entry = entry(key) else { return false }
+    /// A stale key is a no-op.
+    func surrender(_ key: SlotKey) {
+        guard let entry = entry(key) else { return }
         remove(key.handle)
         owner?.sessionChanged(self)
-        entry.attachment.surrender(reason)
-        return true
+        entry.attachment.surrender()
     }
 
     func close() {
@@ -419,8 +359,7 @@ final class HostedElementSession: PluginElementSession {
         _ attachment: any AdaptySlotAttachment,
         customType: String,
         customId: String,
-        context: AdaptyUICustomElementContext,
-        visibility: AdaptySlotVisibility
+        context: AdaptyUICustomElementContext
     ) -> String? {
         if let ending {
             Self.end(attachment, for: ending)
@@ -432,8 +371,7 @@ final class HostedElementSession: PluginElementSession {
             handle: handle,
             customType: customType,
             customId: customId,
-            context: SlotProjection.context(context),
-            visibility: visibility
+            context: SlotProjection.context(context)
         )
         handles.append(handle)
         entries[handle] = Entry(attachment: attachment, occurrence: occurrence)
@@ -449,11 +387,6 @@ final class HostedElementSession: PluginElementSession {
     func updateOffer(_ handle: String, _ offer: AdaptySlotOffer) {
         guard let occurrence = entries[handle]?.occurrence else { return }
         if occurrence.updateOffer(SlotProjection.offer(offer)) { owner?.sessionChanged(self) }
-    }
-
-    func updateVisibility(_ handle: String, _ visibility: AdaptySlotVisibility) {
-        guard let occurrence = entries[handle]?.occurrence else { return }
-        if occurrence.updateVisibility(visibility) { owner?.sessionChanged(self) }
     }
 
     func dispose(_ handle: String) {
@@ -478,7 +411,7 @@ final class HostedElementSession: PluginElementSession {
     // A lost runtime will never render: fall back. A closed or replaced host just ends.
     private static func end(_ attachment: any AdaptySlotAttachment, for reason: Ending) {
         if reason == .runtimeLost {
-            attachment.surrender(.rendererUnavailable)
+            attachment.surrender()
         } else {
             attachment.retire()
         }
@@ -502,14 +435,14 @@ final class PluginSlotRenderer: AdaptyHostedElementRenderer {
         self.customId = customId
     }
 
-    func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext, visibility: AdaptySlotVisibility) {
+    func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext) {
         guard !attachedOnce else { return }
         attachedOnce = true
         guard let session else {
             slot.retire()
             return
         }
-        handle = session.attach(slot, customType: customType, customId: customId, context: context, visibility: visibility)
+        handle = session.attach(slot, customType: customType, customId: customId, context: context)
     }
 
     func update(context: AdaptyUICustomElementContext) {
@@ -520,11 +453,6 @@ final class PluginSlotRenderer: AdaptyHostedElementRenderer {
     func offer(_ offer: AdaptySlotOffer) {
         guard let handle else { return }
         session?.updateOffer(handle, offer)
-    }
-
-    func visibilityChanged(_ visibility: AdaptySlotVisibility) {
-        guard let handle else { return }
-        session?.updateVisibility(handle, visibility)
     }
 
     func disposed() {

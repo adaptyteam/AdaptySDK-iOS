@@ -21,42 +21,41 @@ struct HostedElementSizingTests {
     func unknownToBootstrapOnZeroOffer() {
         let harness = ModelHarness(scale: 3)
         // 0.3 pt is below one physical pixel at 3x.
-        harness.model.select(width: 0.3, height: 50)
+        harness.model.select(width: 0.3)
         #expect(harness.model.state == .bootstrap)
         harness.runFrame()
-        #expect(harness.offers.map(\.kind) == [.bootstrap])
+        #expect(harness.model.offerWindow.map(\.kind) == [.bootstrap])
         #expect(harness.offers.single?.maxWidthPoints == nil)
-        #expect(harness.offers.single?.proposedHeightPoints == 50)
 
         // One physical pixel is a positive bound.
-        harness.model.select(width: 1.0 / 3, height: nil)
+        harness.model.select(width: 1.0 / 3)
         harness.runFrame()
         #expect(harness.model.state == .selected)
-        #expect(harness.offers.map(\.kind) == [.bootstrap, .bounded])
+        #expect(harness.model.offerWindow.map(\.kind) == [.bootstrap, .bounded])
     }
 
     @Test("A selected slot keeps its bound through a collapse")
     func selectedKeepsBoundThroughCollapse() {
         let harness = ModelHarness()
-        harness.model.select(width: 200, height: nil)
+        harness.model.select(width: 200)
         harness.runFrame()
-        harness.model.select(width: 0, height: nil)
+        harness.model.select(width: 0)
         harness.runFrame()
         #expect(harness.model.state == .selected)
         #expect(harness.offers.map(\.maxWidthPoints) == [200])
 
         // Unbounded is a selection too.
-        harness.model.select(width: nil, height: nil)
+        harness.model.select(width: nil)
         harness.runFrame()
-        #expect(harness.offers.map(\.kind) == [.bounded, .unbounded])
+        #expect(harness.model.offerWindow.map(\.kind) == [.bounded, .unbounded])
         #expect(harness.offers.last?.maxWidthPoints == nil)
     }
 
     @Test("While the host width is zero an unknown attach keeps only its latest selection")
     func zeroHostWidthHoldsLatestSelection() {
         let harness = ModelHarness(host: 0)
-        harness.model.select(width: 200, height: nil)
-        harness.model.select(width: 0, height: nil)
+        harness.model.select(width: 200)
+        harness.model.select(width: 0)
         harness.runFrame()
         #expect(harness.offers.isEmpty)
         #expect(harness.model.state == .unknown)
@@ -64,13 +63,13 @@ struct HostedElementSizingTests {
         // The latest (zero) selection supersedes the positive one: bootstrap, not 200.
         harness.model.setHostWidth(300)
         harness.runFrame()
-        #expect(harness.offers.map(\.kind) == [.bootstrap])
+        #expect(harness.model.offerWindow.map(\.kind) == [.bootstrap])
 
         // A ready slot keeps its published cap while the host collapses, and nothing is published.
-        harness.model.select(width: 250, height: nil)
+        harness.model.select(width: 250)
         harness.runFrame()
         harness.model.setHostWidth(0)
-        harness.model.select(width: 100, height: nil)
+        harness.model.select(width: 100)
         harness.runFrame()
         #expect(harness.offers.map(\.maxWidthPoints) == [nil, 250])
         // Back to a positive width: one publication with the latest state.
@@ -92,7 +91,7 @@ struct HostedElementSizingTests {
             let flow = try SizingFlow()
             try await flow.waitUntil { flow.renderer.offers.count == 1 }
             #expect(flow.renderer.log.prefix(2) == ["attached", "offer:1"])
-            #expect(flow.renderer.offers.single?.kind == .bounded)
+            #expect(flow.attachment.sizingModel.offerWindow.map(\.kind) == [.bounded])
             #expect(flow.renderer.offers.single?.maxWidthPoints == 320)
 
             // A new attach (a new attachment) starts from unknown and from token 1.
@@ -183,7 +182,6 @@ struct HostedElementSizingTests {
         let scaled = ModelHarness(host: 200.4, scale: 3)
         scaled.select(300)
         #expect(scaled.offers.single?.maxWidthPoints == 601.0 / 3)
-        #expect(scaled.offers.single?.displayScale == 3)
 
         // A host that grows again lifts the cap up to the raw offer.
         harness.model.setHostWidth(400)
@@ -219,11 +217,11 @@ struct HostedElementSizingTests {
         clamped.select(250)
         #expect(clamped.offers.map(\.maxWidthPoints) == [200])
 
-        // A host change hidden by the clamp; the proposed height alone never publishes.
+        // A host change hidden by the clamp.
         clamped.model.setHostWidth(260)
         clamped.runFrame()
         clamped.model.setHostWidth(255)
-        clamped.model.select(width: 250, height: 77)
+        clamped.model.select(width: 250)
         clamped.runFrame()
         #expect(clamped.offers.map(\.maxWidthPoints) == [200, 250])
     }
@@ -231,10 +229,10 @@ struct HostedElementSizingTests {
     @Test("At most one offer per frame, with the latest state")
     func atMostOneOfferPerFrame() {
         let harness = ModelHarness()
-        harness.model.select(width: 100, height: nil)
-        harness.model.select(width: 150, height: nil)
-        harness.model.setLayoutInputs(direction: .rightToLeft, scale: 1, widthSource: .parent)
-        harness.model.select(width: 250, height: nil)
+        harness.model.select(width: 100)
+        harness.model.select(width: 150)
+        harness.model.setLayoutInputs(direction: .rightToLeft, scale: 1)
+        harness.model.select(width: 250)
         // A selection never publishes synchronously; one callback is pending.
         #expect(harness.offers.isEmpty)
         #expect(harness.queue.count == 1)
@@ -242,23 +240,22 @@ struct HostedElementSizingTests {
         #expect(harness.offers.count == 1)
         #expect(harness.offers.single?.maxWidthPoints == 250)
         #expect(harness.offers.single?.direction == .rightToLeft)
-        #expect(harness.offers.single?.widthSource == .parent)
     }
 
     @Test("Offers wait for attached and stop when the attach ends")
     func offersFollowAttachedUntilEnd() {
         let harness = ModelHarness(ready: false)
-        harness.model.select(width: 100, height: nil)
+        harness.model.select(width: 100)
         harness.runFrame()
         #expect(harness.offers.isEmpty)
         harness.model.markReady()
         harness.runFrame()
         #expect(harness.offers.map(\.maxWidthPoints) == [100])
 
-        harness.model.select(width: 150, height: nil)
+        harness.model.select(width: 150)
         harness.model.end()
         harness.runFrame()
-        harness.model.select(width: 200, height: nil)
+        harness.model.select(width: 200)
         harness.runFrame()
         #expect(harness.offers.count == 1)
         #expect(harness.model.frame == nil)
@@ -367,7 +364,7 @@ struct HostedElementSizingTests {
             let flow = try SizingFlow(queries: [.unspecified, ProposedViewSize(width: 0, height: nil), ProposedViewSize(width: 50, height: 10)])
             try await flow.waitUntil { flow.slotSize == CGSize(width: 181, height: 40) }
             await flow.settle(frames: 20)
-            #expect(flow.renderer.offers.map(\.kind) == [.bounded])
+            #expect(flow.attachment.sizingModel.offerWindow.map(\.kind) == [.bounded])
             #expect(flow.renderer.offers.map(\.maxWidthPoints) == [320])
         }
     }
@@ -384,7 +381,7 @@ struct HostedElementSizingTests {
             )
             try await flow.waitUntil { flow.renderer.offers.last?.maxWidthPoints == 120 && flow.slotSize?.width == 100 }
             await flow.settle(frames: 20)
-            #expect(flow.renderer.offers.map(\.kind) == [.unbounded, .bounded])
+            #expect(flow.attachment.sizingModel.offerWindow.map(\.kind) == [.unbounded, .bounded])
             #expect(flow.renderer.offers.last?.maxWidthPoints == 120)
             #expect(flow.attachment.frame?.width == 100)
             #expect(flow.slotSize?.width == 100)
@@ -402,26 +399,6 @@ struct HostedElementSizingTests {
             #expect(flow.renderer.offers.map(\.maxWidthPoints) == [120, 200])
             #expect(flow.attachment.frame?.width == 181)
             #expect(flow.slotSize?.width == 181)
-        }
-    }
-
-    @Test("The width source comes from the box around the element")
-    func widthSourceFollowsBox() async throws {
-        try await withGlobalResolver(nil) {
-            let cases: [(String, AdaptySlotWidthSource)] = [
-                (custom, .unknown),
-                (box("200"), .parent),
-                (box(#"{"fill_max": true}"#), .parent),
-                (box(#"{"min": 120}"#), .parent),
-                (box(#"{"shrink": 0}"#), .content),
-                // Only the box directly around the element counts.
-                (box("200", content: #"{"type": "v_stack", "content": [\#(custom)]}"#), .unknown),
-            ]
-            for (content, expected) in cases {
-                let flow = try SizingFlow(content: content)
-                try await flow.waitUntil { flow.renderer.offers.count >= 1 }
-                #expect(flow.renderer.offers.first?.widthSource == expected, "\(content)")
-            }
         }
     }
 
@@ -449,7 +426,6 @@ struct HostedElementSizingTests {
             let flow = try SizingFlow()
             try await flow.waitUntil { flow.renderer.offers.count == 1 }
             #expect(flow.renderer.offers.last?.direction == .leftToRight)
-            #expect(flow.renderer.offers.last?.displayScale == 3)
 
             flow.model.direction = .rightToLeft
             try await flow.waitUntil { flow.renderer.offers.count == 2 }
@@ -460,38 +436,18 @@ struct HostedElementSizingTests {
             flow.model.scale = 2
             try await flow.waitUntil { flow.renderer.offers.count == 3 }
             #expect(flow.renderer.offers.last?.token == 3)
-            #expect(flow.renderer.offers.last?.displayScale == 2)
             #expect(flow.renderer.offers.last?.maxWidthPoints == 320)
             #expect(!flow.renderer.log.contains("update"))
         }
 
-        // The same at model level, for the width source too.
+        // The same at model level.
         let harness = ModelHarness()
         harness.select(100)
-        harness.model.setLayoutInputs(direction: .leftToRight, scale: 1, widthSource: .content)
+        harness.model.setLayoutInputs(direction: .leftToRight, scale: 2)
         harness.runFrame()
-        harness.model.setLayoutInputs(direction: .leftToRight, scale: 1, widthSource: .content)
+        harness.model.setLayoutInputs(direction: .leftToRight, scale: 2)
         harness.runFrame()
         #expect(harness.offers.map(\.token) == [1, 2])
-        #expect(harness.offers.last?.widthSource == .content)
-    }
-
-    @Test("Strict mode (experiment) rejects samples for an old token")
-    func strictModeExperimentRejectsOldToken() {
-        #expect(HostedSizingExperiments.strictTokenAcceptance == false)
-        HostedSizingExperiments.strictTokenAcceptance = true
-        defer { HostedSizingExperiments.strictTokenAcceptance = false }
-
-        let harness = ModelHarness()
-        harness.select(100)
-        harness.select(200)
-        harness.sample(CGSize(width: 100, height: 30), token: 1)
-        #expect(harness.model.frame == nil)
-        harness.sample(CGSize(width: 200, height: 30), token: 2)
-        #expect(harness.model.frame == CGSize(width: 200, height: 30))
-        // Strict keeps rejecting a stale token after a newer one was applied.
-        harness.sample(CGSize(width: 100, height: 30), token: 1)
-        #expect(harness.model.frame == CGSize(width: 200, height: 30))
     }
 
     // Task 10f: monotonic token acceptance.
@@ -541,7 +497,7 @@ struct HostedElementSizingTests {
         let harness = ModelHarness()
         harness.select(160)
         harness.select(nil)
-        #expect(harness.offers.map(\.kind) == [.bounded, .unbounded])
+        #expect(harness.model.offerWindow.map(\.kind) == [.bounded, .unbounded])
         harness.sample(CGSize(width: 300, height: 40), token: 2)
         #expect(harness.model.idealWidth == 300)
         harness.sample(CGSize(width: 150, height: 40), token: 1)
@@ -607,7 +563,7 @@ private final class ModelHarness {
             publish: { [unowned self] in offers.append($0) },
             invalidate: { [unowned self] in invalidations += 1 }
         )
-        model.setLayoutInputs(direction: .leftToRight, scale: scale, widthSource: .unknown)
+        model.setLayoutInputs(direction: .leftToRight, scale: scale)
         model.setHostWidth(host)
         if ready { model.markReady() }
         runFrame()
@@ -621,7 +577,7 @@ private final class ModelHarness {
 
     /// One selection followed by its frame.
     func select(_ width: CGFloat?) {
-        model.select(width: width, height: nil)
+        model.select(width: width)
         runFrame()
     }
 
@@ -632,17 +588,6 @@ private final class ModelHarness {
 }
 
 // MARK: - Flow harness
-
-@MainActor
-private func withGlobalResolver(
-    _ resolver: (any AdaptyUICustomElementsResolver)?,
-    _ body: () async throws -> Void
-) async rethrows {
-    let saved = AdaptyUIBuilder.customElementsResolver
-    AdaptyUIBuilder.setCustomElementsResolver(resolver)
-    defer { AdaptyUIBuilder.setCustomElementsResolver(saved) }
-    try await body()
-}
 
 @MainActor
 private func pollUntil(
@@ -687,7 +632,7 @@ private final class SizingRenderer: AdaptyHostedElementRenderer {
         self.autoSubmit = autoSubmit
     }
 
-    func attached(_ slot: any AdaptySlotAttachment, context _: AdaptyUICustomElementContext, visibility _: AdaptySlotVisibility) {
+    func attached(_ slot: any AdaptySlotAttachment, context _: AdaptyUICustomElementContext) {
         log.append("attached")
         self.slot = slot
         let child = UIView()
@@ -709,9 +654,6 @@ private final class SizingRenderer: AdaptyHostedElementRenderer {
             self?.binding?.submitMeasuredSize(size, forOffer: offer.token)
         }
     }
-
-    // Derived visibility follows layout (Task 3d) and is not part of the sizing log.
-    func visibilityChanged(_: AdaptySlotVisibility) {}
 
     func disposed() {
         log.append("disposed")
@@ -768,7 +710,7 @@ private final class SizingFlow {
             probe.renderers.append(renderer)
             return renderer
         }
-        let composite = AdaptyUIHostedElements(ordinary: nil) { type, _ in type == "rating" ? factory : nil }
+        let composite = AdaptyUIHostedElements { type, _ in type == "rating" ? factory : nil }
         let schema = try AdaptyUISchema(
             from: #"{"format": "5.2.0", "screens": {"main": {"content": \#(content)}}}"#,
             configuration: .init(device: .phone)
