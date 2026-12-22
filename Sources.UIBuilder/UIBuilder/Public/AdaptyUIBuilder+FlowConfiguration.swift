@@ -20,6 +20,9 @@ public extension AdaptyUIBuilder {
         assetsResolver: AdaptyUIAssetsResolver?,
         customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil
     ) async throws -> FlowConfiguration {
+        // Queues the images of the localization that the configuration below is built with.
+        sendImageUrlsToObserver(schema, forLocalId: localeId)
+
         let viewConfiguration = try schema.extractUIConfiguration(
             id: UUID().uuidString,
             withLocaleId: localeId,
