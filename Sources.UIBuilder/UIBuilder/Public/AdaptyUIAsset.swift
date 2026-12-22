@@ -69,8 +69,8 @@ public struct AdaptyUIDataAsset: Sendable {
     public let value: Data?
 
     /// Location of the payload, local or remote.
-    /// The SDK does not download it: it does not interpret the format and
-    /// therefore cannot decide how the payload should be fetched or cached.
+    /// Read the bytes with `AdaptyUIBuilder.fetchData(_:)`: the SDK usually has
+    /// them in its media cache by the time the flow is shown.
     public let url: URL?
 
     /// At least one of `value` and `url` is always present.

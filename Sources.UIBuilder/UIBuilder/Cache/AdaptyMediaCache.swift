@@ -65,6 +65,20 @@ extension AdaptyUIBuilder {
             completion?()
         }
     }
+
+    /// Returns the bytes of the file at `url` as they are: from the media cache
+    /// or, when they are not there yet, from the network, keeping them in the
+    /// cache for the next time.
+    ///
+    /// Simultaneous requests of one `url`, including the preload of a flow,
+    /// share one download. Cancelling a request does not cancel the download. A
+    /// failure is not remembered: the next request tries again. A file URL is
+    /// read in place and is not cached.
+    ///
+    /// ``clearMediaCache()`` removes the bytes together with the images.
+    public static func fetchData(_ url: URL) async throws -> Data {
+        try await MediaCache.fetchData(url)
+    }
 }
 
 package extension AdaptyUIBuilder {
