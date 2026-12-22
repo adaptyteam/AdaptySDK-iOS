@@ -563,6 +563,70 @@ struct HostedElementHostTests {
         #expect(b.superview === container)
     }
 
+    @Test("a child that ends the attachment while being inserted is not bound")
+    func childEndingTheAttachmentOnInsertionIsNotBound() throws {
+        let slot = try BareSlot()
+        let attachment: HostedSlotAttachment = slot.attachment
+        let child = ReentrantView()
+        child.onInsert = { attachment.retire() }
+
+        #expect(attachment.bind(child: child) == nil)
+        #expect(child.superview == nil && attachment.container.subviews.isEmpty)
+    }
+
+    @Test("an old child whose removal ends the attachment leaves nothing bound")
+    func oldChildEndingTheAttachmentOnRemoval() throws {
+        let slot = try BareSlot()
+        let attachment: HostedSlotAttachment = slot.attachment
+        let old = ReentrantView()
+        let first = try #require(attachment.bind(child: old))
+        old.onRemove = { attachment.retire() }
+
+        let child = UIView()
+        let second = attachment.bind(child: child)
+        #expect(second == nil && !first.isBound)
+        #expect(child.superview == nil && attachment.container.subviews.isEmpty)
+    }
+
+    @Test("an old child whose removal binds another child keeps that binding only")
+    func oldChildBindingAnotherOnRemoval() throws {
+        let slot = try BareSlot()
+        let attachment: HostedSlotAttachment = slot.attachment
+        let old = ReentrantView()
+        let first = try #require(attachment.bind(child: old))
+        let other = UIView()
+        var inner: (any AdaptySlotBinding)?
+        old.onRemove = { inner = attachment.bind(child: other) }
+
+        let child = UIView()
+        let outer = attachment.bind(child: child)
+        #expect(outer == nil && !first.isBound)
+        #expect(inner?.isBound == true)
+        #expect(attachment.container.subviews == [other])
+
+        // The surviving binding is the current one.
+        inner?.unbind()
+        #expect(attachment.container.subviews.isEmpty)
+    }
+
+    @Test("a child that stores its own binding is released after unbind and after the slot ends", arguments: [false, true])
+    func revokedBindingDropsItsChild(endsSlot: Bool) async throws {
+        let slot = try BareSlot()
+        weak var released: SelfBindingView?
+        try autoreleasepool {
+            let view = SelfBindingView()
+            view.binding = try #require(slot.attachment.bind(child: view))
+            released = view
+            if endsSlot {
+                slot.attachment.retire()
+            } else {
+                view.binding?.unbind()
+            }
+        }
+        await mainQueueTurn()
+        #expect(released == nil)
+    }
+
     // MARK: Retire
 
     @Test("retire ends at once; one turn later the renderer is disposed and the registry entry is gone")
@@ -697,6 +761,24 @@ private func mainQueueTurn() async {
     await withCheckedContinuation { continuation in
         DispatchQueue.main.async { continuation.resume() }
     }
+}
+
+/// Runs a one-shot action from inside its own insertion or removal.
+private final class ReentrantView: UIView {
+    var onInsert: (@MainActor () -> Void)?
+    var onRemove: (@MainActor () -> Void)?
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        let action = superview == nil ? onRemove : onInsert
+        if superview == nil { onRemove = nil } else { onInsert = nil }
+        action?()
+    }
+}
+
+/// A wrapper view that stores the binding of itself.
+private final class SelfBindingView: UIView {
+    var binding: (any AdaptySlotBinding)?
 }
 
 /// One attachment of a bare registry, without a window.

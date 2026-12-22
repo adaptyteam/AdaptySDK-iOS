@@ -427,6 +427,8 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         guard !isEnded, !container.isDescendant(of: child) else { return nil }
         // Replacement: the old lease is revoked before the new child binds.
         if let old = binding { revokeBinding(removeChild: old.child !== child) }
+        // Removing the old child runs its callbacks: they may have ended the attach or bound another one.
+        guard !isEnded, binding == nil else { return nil }
         sizingModel.clearFrame()
         let lease = Lease(attachment: self, child: child)
         binding = lease
@@ -484,8 +486,11 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         guard let old = binding else { return }
         binding = nil
         old.isLive = false
+        let child = old.child
+        // A child may hold its own binding: a revoked lease must not keep it.
+        old.child = nil
         // A child the renderer has moved elsewhere meanwhile is left alone.
-        if removeChild, old.child.superview === container { old.child.removeFromSuperview() }
+        if removeChild, let child, child.superview === container { child.removeFromSuperview() }
     }
 
     fileprivate func leaseDidUnbind(_ lease: Lease) {
@@ -503,7 +508,8 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     /// Holds the attachment weakly: a lease keeps no presentation alive.
     fileprivate final class Lease: AdaptySlotBinding {
         private weak var attachment: HostedSlotAttachment?
-        let child: UIView
+        /// `nil` once the lease is revoked.
+        var child: UIView?
         var isLive = true
         /// Order of receipt of this lease's samples.
         private var sampleSerial: Int64 = 0
@@ -514,7 +520,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         }
 
         var isBound: Bool {
-            guard isLive, let attachment else { return false }
+            guard isLive, let attachment, let child else { return false }
             return child.superview === attachment.container
         }
 
