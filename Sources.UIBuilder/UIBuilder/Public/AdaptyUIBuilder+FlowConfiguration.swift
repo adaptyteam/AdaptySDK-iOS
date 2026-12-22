@@ -11,6 +11,8 @@ import Foundation
 
 @MainActor
 public extension AdaptyUIBuilder {
+    /// - Parameter startPayload: data the flow script gets in `SDKEnv.startPayload` when it starts.
+    ///   `FlowConfiguration.prepareForReuse()` starts the script again with the same data.
     static func getPaywallConfiguration(
         forSchema schema: AdaptyUISchema,
         localeId: LocaleId,
@@ -18,7 +20,8 @@ public extension AdaptyUIBuilder {
         tagResolver: AdaptyUITagResolver?,
         timerResolver: AdaptyUITimerResolver?,
         assetsResolver: AdaptyUIAssetsResolver?,
-        customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil
+        customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil,
+        startPayload: [String: any Sendable]? = nil
     ) async throws -> FlowConfiguration {
         // Queues the images of the localization that the configuration below is built with.
         sendImageUrlsToObserver(schema, forLocalId: localeId)
@@ -55,7 +58,8 @@ public extension AdaptyUIBuilder {
             tagResolver: tagResolver,
             timerResolver: timerResolver,
             assetsResolver: assetsResolver,
-            customElementsResolver: customElementsResolver
+            customElementsResolver: customElementsResolver,
+            startPayload: startPayload
         )
     }
 }
@@ -91,7 +95,8 @@ public extension AdaptyUIBuilder {
             tagResolver: AdaptyUITagResolver?,
             timerResolver: AdaptyUITimerResolver?,
             assetsResolver: AdaptyUIAssetsResolver?,
-            customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil
+            customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil,
+            startPayload: [String: any Sendable]? = nil
         ) {
             self.logId = logId
             self.tagResolver = tagResolver
@@ -162,7 +167,7 @@ public extension AdaptyUIBuilder {
             actionHandler.assetsViewModel = assetsViewModel
             actionHandler.tagResolverViewModel = tagResolverViewModel
 
-            stateHolder.start()
+            stateHolder.start(startPayload: startPayload)
             productsViewModel.loadProductsIfNeeded()
         }
 
