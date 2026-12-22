@@ -194,9 +194,9 @@ struct MediaCacheDataTests {
     #if canImport(UIKit)
     @Test("The policy decides what is loaded in advance, not what can be fetched")
     func policies() async throws {
-        let element = AdaptyUICustomElementBuilder { _, _, _ in EmptyView() }
+        let resolver: [String: AdaptyUICustomElementBuilder] = ["stub": .init { _, _, _ in EmptyView() }]
         let addon = StubAddon(
-            elements: [.init(type: "stub", builder: element)],
+            elements: [.init(type: "stub", resolver: resolver)],
             formats: [.init(id: "sdk", caching: .sdk), .init(id: "addon", caching: .addon), .init(id: "none", caching: .none)]
         )
         let registry = AdaptyUIAddonsRegistry()

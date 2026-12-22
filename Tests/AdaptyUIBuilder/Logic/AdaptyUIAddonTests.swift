@@ -30,7 +30,7 @@ struct AdaptyUIAddonTests {
         let addon = Addon(["lottie"])
         try registry.install(addon)
         try registry.install(addon)
-        #expect(registry.builder(forType: "lottie") != nil)
+        #expect(registry.resolver(forType: "lottie") != nil)
     }
 
     @Test("A type of another addon rejects the whole addon")
@@ -40,7 +40,7 @@ struct AdaptyUIAddonTests {
         try registry.install(first)
         #expect(throws: AdaptyUIAddonError.customElementAlreadyInstalled(type: "lottie")) { try registry.install(second) }
 
-        #expect(registry.builder(forType: "rive") == nil)
+        #expect(registry.resolver(forType: "rive") == nil)
         let model = AdaptyUICustomElementsViewModel(customElementsResolver: nil, addons: registry)
         #expect(try Self.view(model, "lottie") != nil)
         #expect(first.asked == ["lottie"])
@@ -52,7 +52,7 @@ struct AdaptyUIAddonTests {
         let registry = AdaptyUIAddonsRegistry()
         #expect(throws: AdaptyUIAddonError.duplicateCustomElement(type: "a")) { try registry.install(Addon(["a", "a"])) }
         #expect(throws: AdaptyUIAddonError.duplicateDataAsset(id: "f")) { try registry.install(Addon(["a"], formats: ["f", "f"])) }
-        #expect(registry.builder(forType: "a") == nil)
+        #expect(registry.resolver(forType: "a") == nil)
     }
 
     // MARK: - Routing
@@ -87,13 +87,12 @@ struct AdaptyUIAddonTests {
         #expect(app.asked.isEmpty)
     }
 
-    @Test("A builder of an addon works in the dictionary of the app")
-    func builderInDictionary() throws {
+    @Test("A resolver of an addon that is not installed works for the app")
+    func resolverWithoutInstallation() throws {
         let addon = Addon(["lottie"])
-        let resolver = Dictionary(uniqueKeysWithValues: addon.supportedCustomElements().map { ($0.type, $0.builder) })
+        let resolver = try #require(addon.supportedCustomElements().first).resolver
         let model = AdaptyUICustomElementsViewModel(customElementsResolver: resolver, addons: AdaptyUIAddonsRegistry())
         #expect(try Self.view(model, "lottie") != nil)
-        #expect(try Self.view(model, "rating") == nil)
         #expect(addon.asked == ["lottie"])
     }
 
@@ -181,7 +180,7 @@ struct AdaptyUIAddonTests {
 // MARK: - Helpers
 
 @MainActor
-private final class Addon: AdaptyUIAddon {
+private final class Addon: AdaptyUIAddon, AdaptyUICustomElementsResolver {
     private let types: [String]
     private let formats: [String]
     private let serves: Bool
@@ -194,12 +193,12 @@ private final class Addon: AdaptyUIAddon {
     }
 
     func supportedCustomElements() -> [AdaptyUIAddonCustomElementInfo] {
-        types.map { type in
-            .init(type: type, builder: .init(optional: { [self] type, _, _ -> Text? in
-                asked.append(type)
-                return serves ? Text(type) : nil
-            }))
-        }
+        types.map { .init(type: $0, resolver: self) }
+    }
+
+    func view(forType type: String, id _: String, context _: AdaptyUICustomElementContext) -> AnyView? {
+        asked.append(type)
+        return serves ? AnyView(Text(type)) : nil
     }
 
     func supportedDataAssets() -> [AdaptyUIAddonDataAssetInfo] {

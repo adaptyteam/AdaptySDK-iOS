@@ -41,8 +41,8 @@ package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUIC
         // Resolved on every lookup rather than captured in the initializer: an
         // app that installs an addon or registers the global resolver after the flow configuration
         // is built would otherwise silently get nothing.
-        if let builder = addons.builder(forType: type) {
-            return builder.build(type, id, context)
+        if let resolver = addons.resolver(forType: type) {
+            return resolver.view(forType: type, id: id, context: context)
         }
         return (customElementsResolver ?? AdaptyUIBuilder.customElementsResolver)?
             .view(forType: type, id: id, context: context)

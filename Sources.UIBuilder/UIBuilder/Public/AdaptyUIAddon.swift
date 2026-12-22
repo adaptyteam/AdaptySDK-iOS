@@ -37,13 +37,15 @@ public struct AdaptyUIAddonCustomElementInfo {
     /// `custom_type` of the element.
     public let type: String
 
-    /// Builds the view of the element. An app that does not install the addon
-    /// can put it into its own `[String: AdaptyUICustomElementBuilder]`.
-    public let builder: AdaptyUICustomElementBuilder
+    /// Builds the view of the element, or returns `nil` to decline it, for
+    /// example when an asset it needs is missing; the fallback of the element
+    /// is shown then. An app that does not install the addon can call it from
+    /// its own resolver.
+    public let resolver: any AdaptyUICustomElementsResolver
 
-    public init(type: String, builder: AdaptyUICustomElementBuilder) {
+    public init(type: String, resolver: any AdaptyUICustomElementsResolver) {
         self.type = type
-        self.builder = builder
+        self.resolver = resolver
     }
 }
 

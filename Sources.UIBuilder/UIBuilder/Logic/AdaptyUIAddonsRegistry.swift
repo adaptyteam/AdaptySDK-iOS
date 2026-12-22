@@ -13,7 +13,7 @@ package final class AdaptyUIAddonsRegistry {
 
     private struct Installed {
         let addon: any AdaptyUIAddon
-        let builders: [String: AdaptyUICustomElementBuilder]
+        let resolvers: [String: any AdaptyUICustomElementsResolver]
         let policies: [String: AdaptyUIDataAssetCachePolicy]
     }
 
@@ -24,9 +24,9 @@ package final class AdaptyUIAddonsRegistry {
     package func install(_ addon: any AdaptyUIAddon) throws(AdaptyUIAddonError) {
         guard !installed.contains(where: { $0.addon === addon }) else { return }
 
-        var builders: [String: AdaptyUICustomElementBuilder] = [:]
+        var resolvers: [String: any AdaptyUICustomElementsResolver] = [:]
         for info in addon.supportedCustomElements() {
-            guard builders.updateValue(info.builder, forKey: info.type) == nil else {
+            guard resolvers.updateValue(info.resolver, forKey: info.type) == nil else {
                 throw .duplicateCustomElement(type: info.type)
             }
             guard owner(ofType: info.type) == nil else {
@@ -41,11 +41,11 @@ package final class AdaptyUIAddonsRegistry {
             }
         }
 
-        installed.append(.init(addon: addon, builders: builders, policies: policies))
+        installed.append(.init(addon: addon, resolvers: resolvers, policies: policies))
     }
 
-    func builder(forType type: String) -> AdaptyUICustomElementBuilder? {
-        owner(ofType: type)?.builders[type]
+    func resolver(forType type: String) -> (any AdaptyUICustomElementsResolver)? {
+        owner(ofType: type)?.resolvers[type]
     }
 
     /// Starts everything a loaded flow needs in advance and returns at once.
@@ -57,7 +57,7 @@ package final class AdaptyUIAddonsRegistry {
 
         for item in installed {
             var delegated: [AdaptyUIAddonDataAsset] = []
-            for asset in assets where item.builders[asset.customType] != nil {
+            for asset in assets where item.resolvers[asset.customType] != nil {
                 switch item.policies[asset.asset.format] {
                 case .sdk:
                     store(asset)
@@ -81,7 +81,7 @@ package final class AdaptyUIAddonsRegistry {
     }
 
     private func owner(ofType type: String) -> Installed? {
-        installed.first { $0.builders[type] != nil }
+        installed.first { $0.resolvers[type] != nil }
     }
 }
 
