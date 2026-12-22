@@ -573,9 +573,12 @@ struct HostedElementHostTests {
         attachment.hostWidth = 320
         attachment.sizingModel.select(width: 200)
         attachment.sizingModel.flush()
+        // Every binding numbers its samples from 1: only a sample that nothing has overtaken yet, or
+        // one with a higher number, would be applied if the first binding still worked.
+        first.submitMeasuredSize(CGSize(width: 90, height: 50), forOffer: 1)
+        #expect(attachment.frame == nil)
         second.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 1)
         #expect(attachment.frame == CGSize(width: 80, height: 40))
-
         first.submitMeasuredSize(CGSize(width: 90, height: 50), forOffer: 1)
         #expect(attachment.frame == CGSize(width: 80, height: 40))
         second.submitMeasuredSize(CGSize(width: 90, height: 50), forOffer: 1)

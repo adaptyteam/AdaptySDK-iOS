@@ -199,8 +199,9 @@ struct ElementSessionTests {
         try harness.attach(harness.open("v"))
         try harness.attach(harness.open("w"))
         defer { harness.log.onEmit = nil }
-        harness.log.onEmit = { set in
-            guard set.viewId == "v" else { return }
+        // Views are flushed in any order: act on the first list, the other view still waits then.
+        harness.log.onEmit = { _ in
+            guard harness.log.sets.count == 1 else { return }
             do { try harness.attach(harness.open("x")) } catch { Issue.record(error) }
         }
         harness.frames.tick()

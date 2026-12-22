@@ -61,7 +61,7 @@ struct ReferenceRendererIntegrationTests {
         #expect(rendererA.ignoredForeignSlots > 0)
 
         // The same on the wire, before any version filter, once a late event of A's close had its frame.
-        await nextFrame()
+        try await nextFrame()
         await hostB.settle()
         let lists = runtime.events.lists
         let firstWireB = try #require(lists.firstIndex { $0.slots.contains { $0.handle == keyB } })
@@ -782,12 +782,13 @@ private final class FallbackResolver: AdaptyUICustomElementsResolver {
 
 // MARK: - Polling
 
-/// Returns on a display frame after this call.
+/// Returns once a display frame came after this call; throws `PollTimeout` without one.
 @MainActor
-private func nextFrame() async {
-    await withCheckedContinuation { continuation in
-        _ = DisplayLinkFrameScheduler().postFrame { continuation.resume() }
-    }
+private func nextFrame() async throws {
+    let fired = Box(false)
+    let cancel = DisplayLinkFrameScheduler().postFrame { fired.value = true }
+    defer { cancel() }
+    try await pollUntil { fired.value }
 }
 
 @MainActor
