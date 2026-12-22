@@ -6,7 +6,7 @@
 #if canImport(UIKit)
 
 @_spi(AdaptyCustomElementsHosting) @testable import AdaptyPlugin
-@_spi(AdaptyCustomElementsHosting) @testable import AdaptyUIBuilder
+@testable import AdaptyUIBuilder
 import CryptoKit
 import Foundation
 import JavaScriptCore

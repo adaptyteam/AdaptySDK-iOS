@@ -6,7 +6,7 @@
 #if canImport(UIKit)
 
 @_spi(AdaptyCustomElementsHosting) @testable import AdaptyPlugin
-@_spi(AdaptyCustomElementsHosting) @testable import AdaptyUIBuilder
+@testable import AdaptyUIBuilder
 import Foundation
 import SwiftUI
 import Testing
@@ -157,12 +157,14 @@ struct ElementSessionTests {
         // A attaches one slot and is still waiting for its configuration: its lookup handed out a
         // factory whose renderer has not attached yet.
         let a = try harness.open("v")
-        let (attachedA, _) = try harness.attach(a)
+        let (attachedA, rendererA) = try harness.attach(a)
+        let oldKey = try #require(rendererA.key)
         let lateFactory = try #require(a.lookup("rating", "late"))
         harness.frames.tick()
 
         let b = try harness.open("v")
         #expect(!a.isOpen && b.isOpen)
+        #expect(a.bind(oldKey, child: UIView()) == nil)
         #expect(attachedA.retireCount == 1 && attachedA.surrenderCount == 0)
         // The declared type stays claimed by the fenced session; another one is not.
         #expect(a.lookup("rating", "hero") != nil)
@@ -176,6 +178,7 @@ struct ElementSessionTests {
         #expect(lateAttachment.retireCount == 1)
         #expect((lateRenderer as? PluginSlotRenderer)?.handle == nil)
         a.close()
+        #expect(b.isOpen)
 
         let (attachedB, _) = try harness.attach(b)
         harness.frames.tick()
@@ -364,7 +367,7 @@ struct ElementSessionTests {
             Issue.record("the declared type is not claimed")
             return
         }
-        // An undeclared type is not claimed by the session; the process-global resolver is not read.
+        // An undeclared type is not claimed by the session.
         #expect(session.lookup("other", "hero") == nil)
         if case .hosted = resolver.resolution(type: "other", id: "hero", context: harness.fixture.context()) {
             Issue.record("an undeclared type was claimed")
@@ -412,19 +415,25 @@ struct ElementSessionTests {
     }
 
     @Test("a live key binds through its attachment; a stale key does not")
-    func beginBindingRoutesToTheAttachment() throws {
+    func bindRoutesToTheAttachment() throws {
         let harness = try Harness()
         let a = try harness.open("v")
         let (attachment, renderer) = try harness.attach(a)
         let key = try #require(renderer.key)
         let child = UIView()
 
-        let binding = a.beginBinding(key, child: child)
-        #expect(binding != nil)
+        let binding = try #require(a.bind(key, child: child))
         #expect(attachment.boundChildren.count == 1 && attachment.boundChildren.first === child)
-        #expect(a.beginBinding(SlotKey(epoch: a.epoch + 1, handle: key.handle), child: child) == nil)
+        let inner = try #require(attachment.bindings.first)
+        #expect(binding.isBound)
+        binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 3)
+        #expect(inner.samples.map(\.token) == [3] && inner.samples.first?.size == CGSize(width: 80, height: 40))
+        binding.unbind()
+        #expect(!binding.isBound && !inner.isBound)
+
+        #expect(a.bind(SlotKey(epoch: a.epoch + 1, handle: key.handle), child: child) == nil)
         a.close()
-        #expect(a.beginBinding(key, child: child) == nil)
+        #expect(a.bind(key, child: child) == nil)
         #expect(attachment.boundChildren.count == 1)
     }
 
@@ -527,7 +536,8 @@ struct ElementSessionTests {
             }
             flow.model.otherScreen = true
             await flow.settle()
-            #expect(flow.attachment != nil)
+            // The new occurrence was claimed, ended at once and cleaned up.
+            #expect(flow.attachment == nil)
             #expect(flow.usable == ["cta:hero"])
             #expect(global.asked["rating:hero"] == nil)
         }
@@ -545,14 +555,15 @@ struct ElementSessionTests {
             let key = SlotKey(epoch: a.epoch, handle: try #require(a.records().first?.handle))
             let child = UIButton(frame: CGRect(x: 0, y: 0, width: 80, height: 40))
             child.accessibilityIdentifier = "content:hero"
-            let binding = try #require(a.beginBinding(key, child: child))
-            binding.mountPoint.addSubview(child)
-            binding.didMount()
+            let binding = try #require(a.bind(key, child: child))
             binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
             try await flow.waitUntil { flow.usable == ["content:hero"] }
+            let made = global.made["cta:hero", default: 0]
 
             _ = sessions.open(viewId: "v", types: ["rating"])
             try await flow.waitUntil { flow.usable == ["cta:hero"] }
+            await flow.settle()
+            #expect(global.made["cta:hero", default: 0] == made + 1)
             #expect(child.superview == nil)
             #expect(global.asked["rating:hero"] == nil)
         }
@@ -621,10 +632,10 @@ private final class EmitLog {
 
 @MainActor
 private final class FakeBinding: AdaptySlotBinding {
-    let mountPoint = UIView()
-    func didMount() {}
-    func submitMeasuredSize(_: CGSize, forOffer _: Int64) {}
-    func releaseBinding() {}
+    private(set) var isBound = true
+    private(set) var samples: [(size: CGSize, token: Int64)] = []
+    func submitMeasuredSize(_ points: CGSize, forOffer token: Int64) { samples.append((points, token)) }
+    func unbind() { isBound = false }
 }
 
 @MainActor
@@ -633,13 +644,15 @@ private final class FakeAttachment: AdaptySlotAttachment {
     private(set) var surrenderCount = 0
     private(set) var sent: [[String: any Sendable]] = []
     private(set) var boundChildren: [UIView] = []
+    private(set) var bindings: [FakeBinding] = []
 
     private var isEnded: Bool { retireCount > 0 || surrenderCount > 0 }
 
-    func beginBinding(child: UIView) -> (any AdaptySlotBinding)? {
+    func bind(child: UIView) -> (any AdaptySlotBinding)? {
         guard !isEnded else { return nil }
         boundChildren.append(child)
-        return FakeBinding()
+        bindings.append(FakeBinding())
+        return bindings.last
     }
 
     func send(_ payload: [String: any Sendable]) -> Bool {
@@ -661,17 +674,23 @@ private final class FakeAttachment: AdaptySlotAttachment {
 @MainActor
 private final class ServingResolver: AdaptyUICustomElementsResolver {
     private(set) var asked: [String: Int] = [:]
+    /// Platform views created for the served content.
+    private(set) var made: [String: Int] = [:]
 
     func view(forType type: String, id: String, context _: AdaptyUICustomElementContext) -> AnyView? {
         asked["\(type):\(id)", default: 0] += 1
-        return AnyView(MarkerView(identifier: "\(type):\(id)").frame(width: 100, height: 30))
+        let identifier = "\(type):\(id)"
+        return AnyView(MarkerView(identifier: identifier) { self.made[identifier, default: 0] += 1 }
+            .frame(width: 100, height: 30))
     }
 }
 
 private struct MarkerView: UIViewRepresentable {
     let identifier: String
+    let onMake: @MainActor () -> Void
 
     func makeUIView(context _: Context) -> UIButton {
+        onMake()
         let button = UIButton(type: .system)
         button.setTitle(identifier, for: .normal)
         button.accessibilityIdentifier = identifier
@@ -729,7 +748,11 @@ private final class FallbackFlow {
         )
         screen = try #require(viewConfiguration.screens["main"])
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
-        window.rootViewController = UIHostingController(rootView: FallbackRoot(model: model, flow: self))
+        window.rootViewController = UIHostingController(rootView: FallbackRoot(
+            model: model,
+            configuration: configuration,
+            screen: screen
+        ))
         window.makeKeyAndVisible()
         window.rootViewController?.view.layoutIfNeeded()
     }
@@ -739,6 +762,10 @@ private final class FallbackFlow {
     }
 
     func instance(other: Bool) -> VS.ScreenInstance {
+        Self.instance(of: screen, other: other)
+    }
+
+    static func instance(of screen: VC.Screen, other: Bool) -> VS.ScreenInstance {
         VS.ScreenInstance(
             id: other ? "screen-instance-2" : "screen-instance",
             navigatorId: "root",
@@ -805,17 +832,18 @@ private final class FallbackFlow {
 
 private struct FallbackRoot: View {
     @ObservedObject var model: FallbackModel
-    let flow: FallbackFlow
+    // Not the flow itself: it holds the window, which would keep both alive.
+    let configuration: AdaptyUIBuilder.FlowConfiguration
+    let screen: VC.Screen
 
     var body: some View {
-        let configuration = flow.configuration
         VStack(alignment: .leading, spacing: 0) {
-            AdaptyUIElementView(flow.screen.content, screenHolderBuilder: { EmptyView() })
+            AdaptyUIElementView(screen.content, screenHolderBuilder: { EmptyView() })
         }
         .frame(width: 320, height: 200, alignment: .topLeading)
-        .withElementPool(flow.screen.poolElements)
+        .withElementPool(screen.poolElements)
         .environmentObject(AdaptyUIEventBus())
-        .withScreenInstance(flow.instance(other: model.otherScreen))
+        .withScreenInstance(FallbackFlow.instance(of: screen, other: model.otherScreen))
         .withCustomElementsHostWidth(320)
         .environmentObjects(
             stateViewModel: configuration.stateViewModel,

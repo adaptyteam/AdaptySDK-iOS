@@ -5,7 +5,7 @@
 
 #if canImport(UIKit)
 
-@_spi(AdaptyCustomElementsHosting) import AdaptyUIBuilder
+import AdaptyUIBuilder
 import AdaptyLogger
 import QuartzCore
 import UIKit
@@ -21,8 +21,6 @@ private let log = Log.plugin
 @_spi(AdaptyCustomElementsHosting)
 @MainActor
 public protocol PluginElementSession: AnyObject {
-    var viewId: String { get }
-
     /// Process-monotonic, unique per host incarnation.
     var epoch: Int64 { get }
 
@@ -32,11 +30,25 @@ public protocol PluginElementSession: AnyObject {
     /// The flow view's resolver: one stable instance, hosted for the declared types.
     var resolver: any AdaptyUICustomElementsResolver { get }
 
-    /// `nil` for a stale key (other epoch, unknown, surrendered or ended handle).
-    func beginBinding(_ key: SlotKey, child: UIView) -> (any AdaptySlotBinding)?
+    /// Inserts `child` into the slot; `nil` for a stale key (other epoch, unknown, surrendered or
+    /// ended handle) or a failed insertion.
+    func bind(_ key: SlotKey, child: UIView) -> (any PluginElementBinding)?
 
     /// Retires every attachment; publishes `slots: []` under this epoch unless replaced. Idempotent.
     func close()
+}
+
+/// One child bound to a slot. Stale calls are harmless no-ops.
+@_spi(AdaptyCustomElementsHosting)
+@MainActor
+public protocol PluginElementBinding: AnyObject {
+    /// The binding is current and the child is still in its slot.
+    var isBound: Bool { get }
+
+    func submitMeasuredSize(_ points: CGSize, forOffer token: Int64)
+
+    /// Removes the child from the slot if it is still there.
+    func unbind()
 }
 
 /// Sessions of one wrapper runtime.
@@ -317,8 +329,9 @@ final class HostedElementSession: PluginElementSession {
         self.types = types
     }
 
-    func beginBinding(_ key: SlotKey, child: UIView) -> (any AdaptySlotBinding)? {
-        entry(key)?.attachment.beginBinding(child: child)
+    func bind(_ key: SlotKey, child: UIView) -> (any PluginElementBinding)? {
+        guard let binding = entry(key)?.attachment.bind(child: child) else { return nil }
+        return SlotBindingAdapter(binding)
     }
 
     func send(_ key: SlotKey, payload: [String: any Sendable]) -> Bool {
@@ -415,6 +428,28 @@ final class HostedElementSession: PluginElementSession {
         } else {
             attachment.retire()
         }
+    }
+}
+
+// MARK: - Binding
+
+/// The SPI face of UIBuilder's `package` binding.
+@MainActor
+final class SlotBindingAdapter: PluginElementBinding {
+    private let binding: any AdaptySlotBinding
+
+    init(_ binding: any AdaptySlotBinding) {
+        self.binding = binding
+    }
+
+    var isBound: Bool { binding.isBound }
+
+    func submitMeasuredSize(_ points: CGSize, forOffer token: Int64) {
+        binding.submitMeasuredSize(points, forOffer: token)
+    }
+
+    func unbind() {
+        binding.unbind()
     }
 }
 

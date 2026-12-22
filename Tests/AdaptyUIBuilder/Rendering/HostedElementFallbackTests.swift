@@ -5,7 +5,7 @@
 
 #if canImport(UIKit)
 
-@_spi(AdaptyCustomElementsHosting) @testable import AdaptyUIBuilder
+@testable import AdaptyUIBuilder
 import SwiftUI
 import Testing
 import UIKit
@@ -27,7 +27,7 @@ struct HostedElementFallbackTests {
             #expect(registry.isSurrendered(try #require(hero.attachment.occurrence)))
             #expect(!registry.isSurrendered(try #require(side.attachment.occurrence)))
             #expect(hero.attachment.isRetired)
-            #expect(hero.attachment.beginBinding(child: UIView()) == nil)
+            #expect(hero.attachment.bind(child: UIView()) == nil)
             #expect(!hero.attachment.send(["n": 1]))
 
             try await harness.waitUntil { harness.usable == ["cta:hero", "cta:side"] }
@@ -42,8 +42,7 @@ struct HostedElementFallbackTests {
             #expect(harness.probe.renderers.count == 2)
             #expect(hero.events == ["attached", "disposed"])
 
-            // The latch outlives a non-terminal release; the other occurrence attaches again.
-            harness.configuration.customElementsViewModel.releaseHostedElements()
+            // The latch outlives the configuration leaving; the other occurrence attaches again.
             harness.model.shown = false
             await harness.settle()
             harness.model.shown = true
@@ -76,7 +75,7 @@ struct HostedElementFallbackTests {
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let content = ContentButton("content:hero")
-            try harness.bindMounted(content, to: hero.attachment).submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
+            try harness.bind(content, to: hero.attachment).submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
             try await harness.waitUntil { harness.usable == ["content:hero"] }
 
             hero.attachment.surrender()
@@ -100,17 +99,25 @@ struct HostedElementFallbackTests {
         try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
-            try harness.bindMounted(ContentButton("content:hero"), to: hero.attachment)
+            try harness.bind(ContentButton("content:hero"), to: hero.attachment)
                 .submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
             try await harness.waitUntil { harness.usable == ["content:hero"] }
 
+            let made = harness.markers.made["cta:hero", default: 0]
+
             hero.attachment.retire()
             try await harness.waitUntil { harness.usable == ["cta:hero"] }
+            // The registry entry goes; the frame outlives it and keeps the fallback.
+            try await pollUntil { hero.events == ["attached", "disposed"] }
+            harness.configuration.customElementsViewModel.objectWillChange.send()
+            await harness.settle()
+            #expect(harness.usable == ["cta:hero"])
+            #expect(harness.markers.made["cta:hero", default: 0] == made + 1)
             #expect(harness.probe.renderers.count == 1)
         }
     }
 
-    @Test("The authored fallback stays until the first usable frame: mounted and at least 1 px wide")
+    @Test("The authored fallback stays until the first usable frame: bound and at least 1 px wide")
     func fallbackShownUntilFirstUsableFrame() async throws {
         try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
@@ -119,18 +126,18 @@ struct HostedElementFallbackTests {
             // The fallback sizes the slot exactly as it would alone.
             #expect(harness.slotSize("hero") == CGSize(width: 100, height: 30))
 
-            // A sample before the mount is confirmed.
+            // A sample for a child moved out of the slot.
             let first = ContentButton("content:hero")
-            let lease = try #require(hero.attachment.beginBinding(child: first))
-            lease.mountPoint.addSubview(first)
+            let lease = try #require(hero.attachment.bind(child: first))
+            first.removeFromSuperview()
             lease.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
             await harness.settle()
             #expect(!hero.attachment.isReady)
             #expect(harness.usable == ["cta:hero"])
 
-            // A confirmed mount without a sample (a new binding clears the frame).
+            // A bound child without a sample (a new binding clears the frame).
             let second = ContentButton("content:hero")
-            let mounted = try harness.bindMounted(second, to: hero.attachment)
+            let mounted = try harness.bind(second, to: hero.attachment)
             await harness.settle()
             #expect(!hero.attachment.isReady)
             #expect(harness.usable == ["cta:hero"])
@@ -150,30 +157,13 @@ struct HostedElementFallbackTests {
         }
     }
 
-    @Test("A sample that came before the mount counts once the mount is confirmed")
-    func sampleBeforeMountCountsOnceMounted() async throws {
-        try await withHarness { harness in
-            try await harness.waitUntil { harness.probe.renderers.count == 1 }
-            let hero = try #require(harness.renderer("hero"))
-            let content = ContentButton("content:hero")
-            let lease = try #require(hero.attachment.beginBinding(child: content))
-            lease.mountPoint.addSubview(content)
-            lease.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
-            #expect(!hero.attachment.isReady)
-
-            lease.didMount()
-            #expect(hero.attachment.isReady)
-            try await harness.waitUntil { harness.usable == ["content:hero"] }
-        }
-    }
-
     @Test("Exactly one accessible subtree: the fallback before readiness, the content after")
     func exactlyOneAccessibleSubtree() async throws {
         try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let content = ContentButton("content:hero")
-            let lease = try harness.bindMounted(content, to: hero.attachment)
+            let lease = try harness.bind(content, to: hero.attachment)
             await harness.settle()
             #expect(content.window != nil)
             #expect(harness.usable == ["cta:hero"])
@@ -194,7 +184,7 @@ struct HostedElementFallbackTests {
             try await harness.waitUntil { harness.renderer("bare") != nil }
             let bare = try #require(harness.renderer("bare"))
             let content = ContentButton("content:bare")
-            let lease = try harness.bindMounted(content, to: bare.attachment)
+            let lease = try harness.bind(content, to: bare.attachment)
             lease.submitMeasuredSize(CGSize(width: 0, height: 40), forOffer: 0)
             await harness.settle()
             #expect(content.window != nil)
@@ -211,7 +201,7 @@ struct HostedElementFallbackTests {
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let attachment = hero.attachment
-            let lease = try harness.bindMounted(ContentButton("content:hero"), to: attachment)
+            let lease = try harness.bind(ContentButton("content:hero"), to: attachment)
             lease.submitMeasuredSize(CGSize(width: 0, height: 20), forOffer: 0)
 
             try await Task.sleep(for: .milliseconds(3_200))
@@ -237,7 +227,7 @@ struct HostedElementFallbackTests {
             let child = ContentButton("content:hero")
             child.backgroundColor = .red
             child.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
-            try harness.bindMounted(child, to: hero.attachment).submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
+            try harness.bind(child, to: hero.attachment).submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
             try await harness.waitUntil { harness.usable == ["content:hero"] && harness.slotSize("hero") == CGSize(width: 80, height: 40) }
 
             let slot = hero.attachment.container.convert(hero.attachment.container.bounds, to: harness.window)
@@ -270,7 +260,7 @@ struct HostedElementFallbackTests {
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let hero = try #require(harness.renderer("hero"))
             let content = ContentButton("content:hero")
-            try harness.bindMounted(content, to: hero.attachment).submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
+            try harness.bind(content, to: hero.attachment).submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
             try await harness.waitUntil { harness.usable == ["content:hero"] }
             let made = harness.markers.made["cta:hero"]
 
@@ -483,11 +473,8 @@ private final class Harness {
     }
 
     @discardableResult
-    func bindMounted(_ child: UIView, to attachment: HostedSlotAttachment) throws -> any AdaptySlotBinding {
-        let binding = try #require(attachment.beginBinding(child: child))
-        binding.mountPoint.addSubview(child)
-        binding.didMount()
-        return binding
+    func bind(_ child: UIView, to attachment: HostedSlotAttachment) throws -> any AdaptySlotBinding {
+        try #require(attachment.bind(child: child))
     }
 
     /// Identifiers of the marked views a user can see, touch and reach with accessibility, sorted.

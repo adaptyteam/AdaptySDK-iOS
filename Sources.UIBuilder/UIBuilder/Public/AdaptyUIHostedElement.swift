@@ -13,11 +13,10 @@ import UIKit
 
 /// A size offer for one attachment. `maxWidthPoints` is `nil` when the width is unlimited or not
 /// offered yet.
-@_spi(AdaptyCustomElementsHosting)
-public struct AdaptySlotOffer: Equatable, Sendable {
-    public let token: Int64
-    public let maxWidthPoints: CGFloat?
-    public let direction: LayoutDirection
+package struct AdaptySlotOffer: Equatable, Sendable {
+    package let token: Int64
+    package let maxWidthPoints: CGFloat?
+    package let direction: LayoutDirection
 
     package init(token: Int64, maxWidthPoints: CGFloat?, direction: LayoutDirection) {
         self.token = token
@@ -26,26 +25,24 @@ public struct AdaptySlotOffer: Equatable, Sendable {
     }
 }
 
-/// A lease binding one framework child to one attachment. Stale calls are harmless no-ops.
-@_spi(AdaptyCustomElementsHosting)
+/// One framework child bound to one attachment. Stale calls are harmless no-ops.
 @MainActor
-public protocol AdaptySlotBinding: AnyObject {
-    var mountPoint: UIView { get }
-
-    /// Call only after the child was inserted into `mountPoint`.
-    func didMount()
+package protocol AdaptySlotBinding: AnyObject {
+    /// The binding is current and the child is still in its slot.
+    var isBound: Bool { get }
 
     func submitMeasuredSize(_ points: CGSize, forOffer token: Int64)
 
-    func releaseBinding()
+    /// Removes the child from the slot if it is still there.
+    func unbind()
 }
 
 /// One physical attach of a hosted element; never reused after disposal or `retire()`.
-@_spi(AdaptyCustomElementsHosting)
 @MainActor
-public protocol AdaptySlotAttachment: AnyObject {
-    /// `nil` when the attachment is retired or disposed.
-    func beginBinding(child: UIView) -> (any AdaptySlotBinding)?
+package protocol AdaptySlotAttachment: AnyObject {
+    /// Inserts `child` into the slot, replacing the previous binding. `nil` when the attachment
+    /// has ended or the insertion failed.
+    func bind(child: UIView) -> (any AdaptySlotBinding)?
 
     /// Sends `payload` to the flow script, attributed to this element. Dispatched at once while the
     /// attachment is live and the element is enabled; needs no bound child. `true` means the flow
@@ -55,16 +52,15 @@ public protocol AdaptySlotAttachment: AnyObject {
     /// Gives the occurrence up to the authored fallback, latched for the flow's lifetime.
     func surrender()
 
-    /// Ends the attachment: the binding is revoked, a later `beginBinding` is a no-op and a slot
-    /// still on screen shows its fallback.
+    /// Ends the attachment: the binding is revoked and a slot still on screen shows its fallback.
+    /// One main-queue turn later the renderer gets `disposed`.
     func retire()
 }
 
 /// `attached` and `update` may be called synchronously inside a SwiftUI view update: do not
 /// publish SwiftUI or Combine state synchronously from them.
-@_spi(AdaptyCustomElementsHosting)
 @MainActor
-public protocol AdaptyHostedElementRenderer: AnyObject {
+package protocol AdaptyHostedElementRenderer: AnyObject {
     /// First live context; comes before any `update` or `offer`.
     func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext)
 
@@ -76,32 +72,29 @@ public protocol AdaptyHostedElementRenderer: AnyObject {
 }
 
 /// Creates one renderer per physical attach.
-@_spi(AdaptyCustomElementsHosting)
-public typealias AdaptyHostedFactory = @MainActor () -> any AdaptyHostedElementRenderer
+package typealias AdaptyHostedFactory = @MainActor () -> any AdaptyHostedElementRenderer
 
 /// Claims an element for hosted rendering; `nil` declines. Cheap, no side effects.
-@_spi(AdaptyCustomElementsHosting)
-public typealias AdaptyHostedLookup = @MainActor (_ type: String, _ id: String) -> AdaptyHostedFactory?
+package typealias AdaptyHostedLookup = @MainActor (_ type: String, _ id: String) -> AdaptyHostedFactory?
 
 /// Opt-in resolver offering every element to `lookup` first and, when it declines, to the global
 /// resolver at lookup time. Pass it as the `customElementsResolver` of a flow or register it
 /// globally.
-@_spi(AdaptyCustomElementsHosting)
 @MainActor
-public final class AdaptyUIHostedElements: AdaptyUICustomElementsResolver {
+package final class AdaptyUIHostedElements: AdaptyUICustomElementsResolver {
     private let lookup: AdaptyHostedLookup
 
     // Breaks cycles such as a global resolver forwarding to this one.
     // Resolution is main-thread only, so a flag is enough.
     private var isResolving = false
 
-    public init(lookup: @escaping AdaptyHostedLookup) {
+    package init(lookup: @escaping AdaptyHostedLookup) {
         self.lookup = lookup
     }
 
     /// The global resolver's content for a declined element; `nil` for a claimed one, which only
     /// UIBuilder renders.
-    public func view(
+    package func view(
         forType type: String,
         id: String,
         context: AdaptyUICustomElementContext

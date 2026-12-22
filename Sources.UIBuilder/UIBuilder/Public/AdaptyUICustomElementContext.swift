@@ -28,8 +28,7 @@ public struct AdaptyUICustomElementContext {
 
     /// Whether the flow currently lets this element act: the effective enabled
     /// state of its place in the flow. Experimental.
-    @_spi(AdaptyCustomElementsHosting)
-    public let isEnabled: Bool
+    package let isEnabled: Bool
 
     /// Version of the flow state this context was built for. Not exposed: it
     /// exists so that a context built after a state update differs from the
@@ -216,7 +215,7 @@ public struct AdaptyUICustomElementContext {
 
     /// Current value of the binding declared under `id`, untyped: a Foundation
     /// value (`String`, `NSNumber`, array, dictionary) as JavaScript holds it.
-    public func variableJSONValue(byKey id: String) -> Any? {
+    package func variableJSONValue(byKey id: String) -> Any? {
         guard let variable = element.bindings?[id] else { return nil }
         do {
             return try stateViewModel.stateHolder.current.getJSONValue(
@@ -233,9 +232,9 @@ public struct AdaptyUICustomElementContext {
 
     /// Keys the configuration declared in `assets`, `strings` and `bindings`,
     /// so a host can forward every channel without knowing them upfront.
-    public var assetKeys: [String] { element.assets.map { Array($0.keys).sorted() } ?? [] }
-    public var stringKeys: [String] { element.strings.map { Array($0.keys).sorted() } ?? [] }
-    public var bindingKeys: [String] { element.bindings.map { Array($0.keys).sorted() } ?? [] }
+    package var assetKeys: [String] { element.assets.map { Array($0.keys).sorted() } ?? [] }
+    package var stringKeys: [String] { element.strings.map { Array($0.keys).sorted() } ?? [] }
+    package var bindingKeys: [String] { element.bindings.map { Array($0.keys).sorted() } ?? [] }
 
     public var payloadJsonString: String? { element.payload }
     public var payloadJsonData: Data? { element.payload?.data(using: .utf8) }

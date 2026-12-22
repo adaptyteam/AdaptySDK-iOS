@@ -8,13 +8,13 @@
 import SwiftUI
 import UIKit
 
-// Host of hosted custom elements: one renderer per attach, an SDK-owned mount point and the
-// binding lease. Inside a flow the attachment outlives transient view lifetime (window detach,
-// SwiftUI re-creating the representable); it ends when the occurrence leaves the rendered
-// configuration, on `releaseHostedElements()`, or when the owning view model is deallocated.
-// Release is not terminal: an element mounted afterwards gets a fresh attachment.
-// A surrender latches the occurrence to its authored fallback for the flow's lifetime. A slot shows
-// its content only from the first usable frame until the attachment ends.
+// Host of hosted custom elements: one renderer per attach, an SDK-owned slot container and the
+// binding of one child to it. Inside a flow the attachment outlives transient view lifetime (window
+// detach, SwiftUI re-creating the representable); it ends when it is retired or surrendered, when the
+// occurrence leaves the rendered configuration, or when the owning view model is deallocated. An
+// ended attachment leaves the registry and its renderer gets `disposed` once; a slot still on screen
+// shows its fallback. A surrender latches the occurrence to its authored fallback for the flow's
+// lifetime. A slot shows its content only from the first usable frame until the attachment ends.
 
 /// One occurrence of a custom element in a flow: a screen instance and the element in it.
 /// Two elements with the same type and id in one screen instance share an occurrence.
@@ -69,7 +69,7 @@ final class AdaptyUIHostedElementRegistry {
     /// An occurrence was latched to its fallback: the owner re-renders the custom elements.
     var onSurrenderLatched: (@MainActor () -> Void)?
 
-    /// Surrendered occurrences. Kept for the flow's lifetime, across window detach and `release()`.
+    /// Surrendered occurrences. Kept for the flow's lifetime, across window detach.
     private var surrendered: Set<HostedElementOccurrence> = []
 
     deinit {
@@ -90,15 +90,15 @@ final class AdaptyUIHostedElementRegistry {
         store.attachments[occurrence]
     }
 
-    /// The attachment of `occurrence`, adopted again, or a new one: the factory runs and the
-    /// renderer gets `attached`.
+    /// The live attachment of `occurrence`, adopted again, or a new one: the factory runs and the
+    /// renderer gets `attached`. An ended one still waiting for its clean-up is not adopted.
     func attach(
         _ occurrence: HostedElementOccurrence,
         factory: AdaptyHostedFactory,
         context: AdaptyUICustomElementContext,
         hostWidth: CGFloat?
     ) -> HostedSlotAttachment {
-        if let existing = store.attachments[occurrence] {
+        if let existing = store.attachments[occurrence], !existing.isEnded {
             existing.hostWidth = hostWidth
             existing.deliver(context)
             return existing
@@ -112,12 +112,6 @@ final class AdaptyUIHostedElementRegistry {
         store.attachments[occurrence] = attachment
         attachment.deliver(context)
         return attachment
-    }
-
-    /// Ends every attachment (`disposed` once each). Not terminal: a slot mounted afterwards gets
-    /// a fresh attachment; a slot still mounted keeps its ended one. For the cross-platform host's teardown.
-    func release() {
-        store.disposeAll()
     }
 
     /// No frame shows the attachment any more. A SwiftUI re-creation adopts it again within the
@@ -136,8 +130,20 @@ final class AdaptyUIHostedElementRegistry {
         attachment.dispose()
     }
 
+    /// Ends a retired attachment one main-queue turn later: the renderer may be retiring it from
+    /// inside one of its own callbacks. Held until then, since a newer one may take its place.
+    func endLater(_ attachment: HostedSlotAttachment) {
+        DispatchQueue.main.async { [weak self] in
+            if let self {
+                end(attachment)
+            } else {
+                attachment.dispose()
+            }
+        }
+    }
+
     /// `attachment` surrendered (already retired): its occurrence is latched to the fallback, which
-    /// the owner renders in its next update, and the attachment ends one main-queue turn later.
+    /// the owner renders in its next update.
     func surrendered(_ attachment: HostedSlotAttachment, duringViewUpdate: Bool) {
         surrendered.insert(attachment.occurrence)
         // Outside a SwiftUI update the fallback renders in the same update as the retirement; from
@@ -147,17 +153,12 @@ final class AdaptyUIHostedElementRegistry {
         } else {
             onSurrenderLatched?()
         }
-        // Posted: the renderer may be surrendering from inside one of its own callbacks.
-        DispatchQueue.main.async { [weak self, weak attachment] in
-            guard let self, let attachment else { return }
-            end(attachment)
-        }
     }
 }
 
 // MARK: - Attachment
 
-/// SDK-owned mount point of one attach. The renderer lays out its child here. Clips on both axes
+/// SDK-owned slot of one attach. The bound child is laid out here. Clips on both axes
 /// and gates the adopted subtree: drawing, touch, focus and accessibility only while the content is
 /// shown, the attach is live and the slot is at least 1 px wide.
 final class AdaptyUIHostedElementContainerView: UIView {
@@ -205,7 +206,7 @@ final class AdaptyUIHostedElementContainerView: UIView {
         updateGate()
     }
 
-    /// The mount point itself takes no touch: only the adopted subtree does. A disabled element
+    /// The container itself takes no touch: only the adopted subtree does. A disabled element
     /// consumes touches inside it so they do not reach views behind.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if !isInputOpen { return isGateOpen && self.point(inside: point, with: event) ? self : nil }
@@ -220,7 +221,7 @@ final class AdaptyUIHostedElementContainerView: UIView {
         guard open != isGateOpen || inputOpen != isInputOpen else { return }
         isGateOpen = open
         isInputOpen = inputOpen
-        // The subtree keeps its own flags; the mount point covers drawing, touch, focus and accessibility.
+        // The subtree keeps its own flags; the container covers drawing, touch, focus and accessibility.
         isHidden = !open
         accessibilityElementsHidden = !inputOpen
         // Drawn but disabled: the container stays hit-testable and swallows touches (see hitTest).
@@ -256,7 +257,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
 
     /// Frame view currently showing the container.
     private weak var frameView: AdaptyUIHostedElementFrameView?
-    /// Sizing of the slot view currently showing the container; Task 3b answers offers there.
+    /// Sizing of the slot view currently showing the container, re-run when the answer changes.
     weak var sizing: AdaptyUIHostedSlotSizing?
 
     private(set) var isRetired = false
@@ -282,7 +283,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         set { sizingModel.setHostWidth(newValue) }
     }
 
-    /// Last size measured through the live lease; cleared when a child binds or releases.
+    /// Last size measured through the live lease; cleared when a child binds or unbinds.
     var frame: CGSize? { sizingModel.frame }
 
     var isShown: Bool { frameView != nil }
@@ -421,13 +422,20 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
 
     // MARK: AdaptySlotAttachment
 
-    func beginBinding(child: UIView) -> (any AdaptySlotBinding)? {
-        guard !isEnded else { return nil }
+    func bind(child: UIView) -> (any AdaptySlotBinding)? {
+        // A view that holds the slot cannot be inserted into it.
+        guard !isEnded, !container.isDescendant(of: child) else { return nil }
         // Replacement: the old lease is revoked before the new child binds.
         if let old = binding { revokeBinding(removeChild: old.child !== child) }
         sizingModel.clearFrame()
         let lease = Lease(attachment: self, child: child)
         binding = lease
+        container.addSubview(child)
+        // The child's own callbacks may have moved it, bound another one or ended the attach.
+        guard binding === lease, lease.isBound else {
+            if binding === lease { revokeBinding(removeChild: false) }
+            return nil
+        }
         return lease
     }
 
@@ -451,14 +459,15 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         revokeBinding(removeChild: true)
         sizingModel.end()
         sizing?.invalidate()
+        registry?.endLater(self)
     }
 
     // MARK: Readiness
 
-    /// The first usable frame: a sample at least 1 px wide from the live, confirmed-mounted lease.
+    /// The first usable frame: a sample at least 1 px wide from the live lease, its child in the slot.
     /// A zero height counts (answered 1 high); a zero width is a collapsed or empty render.
     private func checkReady() {
-        guard !isReady, !isEnded, let binding, binding.isMounted, sizingModel.hasUsableFrame else { return }
+        guard !isReady, !isEnded, let binding, binding.isBound, sizingModel.hasUsableFrame else { return }
         isReady = true
         Log.ui.verbose("custom element \(label) first usable frame")
         // The slot swaps the fallback for the content in its next update, input and accessibility included.
@@ -479,14 +488,9 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         if removeChild, old.child.superview === container { old.child.removeFromSuperview() }
     }
 
-    fileprivate func leaseDidMount(_ lease: Lease) {
-        guard binding === lease, !isEnded else { return }
-        checkReady()
-    }
-
-    fileprivate func leaseDidRelease(_ lease: Lease) {
+    fileprivate func leaseDidUnbind(_ lease: Lease) {
         guard binding === lease else { return }
-        binding = nil
+        revokeBinding(removeChild: true)
         sizingModel.clearFrame()
     }
 
@@ -499,27 +503,19 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     /// Holds the attachment weakly: a lease keeps no presentation alive.
     fileprivate final class Lease: AdaptySlotBinding {
         private weak var attachment: HostedSlotAttachment?
-        let mountPoint: UIView
         let child: UIView
         var isLive = true
-        private(set) var isMounted = false
         /// Order of receipt of this lease's samples.
         private var sampleSerial: Int64 = 0
 
         init(attachment: HostedSlotAttachment, child: UIView) {
             self.attachment = attachment
-            mountPoint = attachment.container
             self.child = child
         }
 
-        func didMount() {
-            guard isLive, !isMounted, let attachment else { return }
-            guard child.superview === mountPoint else {
-                Log.ui.verbose("custom element \(attachment.label) didMount without the child in the mount point, ignored")
-                return
-            }
-            isMounted = true
-            attachment.leaseDidMount(self)
+        var isBound: Bool {
+            guard isLive, let attachment else { return false }
+            return child.superview === attachment.container
         }
 
         /// A sample of the live lease updates the frame unless its token is older than the newest applied
@@ -533,10 +529,9 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
             attachment?.lease(self, measured: points, token: token, serial: sampleSerial)
         }
 
-        func releaseBinding() {
+        func unbind() {
             guard isLive else { return }
-            isLive = false
-            attachment?.leaseDidRelease(self)
+            attachment?.leaseDidUnbind(self)
         }
     }
 }
@@ -991,8 +986,9 @@ private struct AdaptyUIHostedSlotLayout: Layout {
     let sizing: AdaptyUIHostedSlotSizing
     /// Re-runs the layout when the sizing state changes.
     let generation: Int
-    /// Before the first usable frame the authored fallback (second subview) sizes the slot exactly
-    /// as it would alone, so a surrender to it moves nothing.
+    /// Without content (before the first usable frame and after the attach ended) the authored
+    /// fallback (second subview) sizes the slot exactly as it would alone, so a surrender to it
+    /// moves nothing.
     let showsFallback: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {

@@ -5,7 +5,7 @@
 
 #if canImport(UIKit)
 
-@_spi(AdaptyCustomElementsHosting) import AdaptyUIBuilder
+import AdaptyUIBuilder
 import AdaptyLogger
 import SwiftUI
 import UIKit

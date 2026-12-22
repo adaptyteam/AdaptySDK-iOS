@@ -5,7 +5,7 @@
 
 #if canImport(UIKit)
 
-@_spi(AdaptyCustomElementsHosting) @testable import AdaptyUIBuilder
+@testable import AdaptyUIBuilder
 import SwiftUI
 import Testing
 import UIKit
@@ -98,7 +98,7 @@ struct HostedElementHostTests {
             try await harness.waitUntil { harness.renderers.count == 1 }
             let host = harness.attachment.container
             let child = UIView()
-            _ = try harness.bindMounted(child)
+            _ = try harness.bind(child)
 
             // Temporary window detach.
             let rootView = try #require(harness.controller.view)
@@ -137,7 +137,7 @@ struct HostedElementHostTests {
             await harness.settle()
             #expect(harness.renderer.events == ["attached:1", "disposed"])
             #expect(first.isDisposed)
-            #expect(first.beginBinding(child: UIView()) == nil)
+            #expect(first.bind(child: UIView()) == nil)
 
             // Coming back is a new attach.
             harness.model.shown = true
@@ -273,9 +273,7 @@ struct HostedElementHostTests {
         try await pollUntil { probe.renderers.count == 1 }
         let attachment = try #require(registry.peek(fixture.occurrence))
         let child = UIView()
-        let binding = try #require(attachment.beginBinding(child: child))
-        binding.mountPoint.addSubview(child)
-        binding.didMount()
+        let binding = try #require(attachment.bind(child: child))
         try await pollUntil { probe.renderers[0].offers.first != nil }
         binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
         try await pollUntil { attachment.isReady }
@@ -330,55 +328,6 @@ struct HostedElementHostTests {
         #expect(attachment.sizing === owner, "no ping-pong between the two nodes")
         #expect(owner?.isContested == false)
         withExtendedLifetime(window) {}
-    }
-
-    @Test("Releasing the hosted elements disposes each attachment once")
-    func explicitReleaseDisposesOnce() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness()
-            try await harness.waitUntil { harness.renderers.count == 1 }
-            let child = UIView()
-            _ = try harness.bindMounted(child)
-
-            harness.configuration.customElementsViewModel.releaseHostedElements()
-            #expect(harness.renderer.events == ["attached:1", "disposed"])
-            #expect(child.superview == nil)
-
-            // Releasing again or removing the released occurrence sends nothing more.
-            harness.configuration.customElementsViewModel.releaseHostedElements()
-            harness.model.shown = false
-            await harness.settle()
-            #expect(harness.renderers.count == 1)
-            #expect(harness.renderer.events == ["attached:1", "disposed"])
-        }
-    }
-
-    @Test("Release is not terminal: an element mounted later gets a fresh attachment")
-    func releaseIsNotTerminal() async throws {
-        try await withGlobalResolver(nil) {
-            let harness = try Harness()
-            try await harness.waitUntil { harness.renderers.count == 1 }
-            let released = harness.attachment
-
-            harness.configuration.customElementsViewModel.releaseHostedElements()
-            await harness.settle()
-            // The still-mounted slot is not re-attached by itself.
-            #expect(harness.renderers.count == 1)
-
-            harness.model.shown = false
-            await harness.settle()
-            harness.model.shown = true
-            try await harness.waitUntil { harness.renderers.count == 2 }
-            #expect(harness.renderers[0].events == ["attached:1", "disposed"])
-            #expect(harness.renderers[1].events == ["attached:1"])
-            #expect(harness.attachment !== released)
-            #expect(harness.attachment.container.window != nil)
-
-            // The fresh attachment still ends with the occurrence.
-            harness.model.shown = false
-            try await harness.waitUntil { harness.renderers[1].events.last == "disposed" }
-            #expect(harness.renderers[1].events == ["attached:1", "disposed"])
-        }
     }
 
     @Test("Two hosted elements taking one position in turn never share an attachment")
@@ -441,7 +390,7 @@ struct HostedElementHostTests {
             let harness = try Harness()
             try await harness.waitUntil { harness.renderers.count == 1 }
             let child = UIView()
-            let binding = try harness.bindMounted(child)
+            let binding = try harness.bind(child)
             binding.submitMeasuredSize(CGSize(width: 120, height: 40), forOffer: 0)
 
             try harness.setBound(4)
@@ -449,8 +398,8 @@ struct HostedElementHostTests {
 
             #expect(harness.factoryInvocations == 1)
             #expect(harness.renderer.events == ["attached:1", "update:4"])
-            #expect(binding.mountPoint === harness.attachment.container)
-            #expect(child.superview === binding.mountPoint)
+            #expect(binding.isBound)
+            #expect(child.superview === harness.attachment.container)
             #expect(harness.attachment.frame == CGSize(width: 120, height: 40))
             // The lease is still live.
             binding.submitMeasuredSize(CGSize(width: 120, height: 48), forOffer: 0)
@@ -458,7 +407,7 @@ struct HostedElementHostTests {
         }
     }
 
-    @Test("A replaced or disposed child is removed only while still in the mount point")
+    @Test("A replaced or disposed child is removed only while still in the slot")
     func replacedChildIsRemovedOnlyIfStillParented() async throws {
         try await withGlobalResolver(nil) {
             let harness = try Harness()
@@ -467,16 +416,15 @@ struct HostedElementHostTests {
             let container = attachment.container
             let elsewhere = UIView()
 
-            // Still in the mount point: removed on replacement, the old lease is revoked.
+            // Still in the slot: removed on replacement, the old lease is revoked.
             let a = UIView()
-            let leaseA = try harness.bindMounted(a)
+            let leaseA = try harness.bind(a)
             let b = UIView()
-            let leaseB = try harness.bindMounted(b)
+            let leaseB = try harness.bind(b)
             #expect(a.superview == nil)
             #expect(b.superview === container)
             leaseA.submitMeasuredSize(CGSize(width: 10, height: 10), forOffer: 0)
-            leaseA.didMount()
-            leaseA.releaseBinding()
+            leaseA.unbind()
             #expect(attachment.frame == nil)
             #expect(b.superview === container)
             leaseB.submitMeasuredSize(CGSize(width: 30, height: 20), forOffer: 0)
@@ -485,7 +433,7 @@ struct HostedElementHostTests {
             // Moved elsewhere meanwhile: the new parent keeps it.
             elsewhere.addSubview(b)
             let c = UIView()
-            _ = try harness.bindMounted(c)
+            _ = try harness.bind(c)
             #expect(b.superview === elsewhere)
 
             // The same on disposal.
@@ -493,7 +441,7 @@ struct HostedElementHostTests {
             try await harness.waitUntil { attachment.isDisposed }
             #expect(c.superview == nil)
             #expect(b.superview === elsewhere)
-            #expect(attachment.beginBinding(child: UIView()) == nil)
+            #expect(attachment.bind(child: UIView()) == nil)
         }
     }
 
@@ -503,12 +451,12 @@ struct HostedElementHostTests {
             let harness = try Harness()
             try await harness.waitUntil { harness.renderers.count == 1 }
 
-            let leaseA = try harness.bindMounted(UIView())
+            let leaseA = try harness.bind(UIView())
             leaseA.submitMeasuredSize(CGSize(width: 120, height: 40), forOffer: 0)
             try await harness.waitUntil { harness.slotSize == CGSize(width: 120, height: 40) }
 
             // A new child starts without the old frame (0 × 1); the revoked lease cannot bring it back.
-            let leaseB = try harness.bindMounted(UIView())
+            let leaseB = try harness.bind(UIView())
             #expect(harness.attachment.frame == nil)
             try await harness.waitUntil { harness.slotSize == CGSize(width: 0, height: 1) }
             leaseA.submitMeasuredSize(CGSize(width: 200, height: 80), forOffer: 0)
@@ -559,6 +507,97 @@ struct HostedElementHostTests {
         }
     }
 
+    // MARK: Binding
+
+    @Test("bind inserts the child into the slot; a child with another parent is moved")
+    func bindInsertsTheChild() throws {
+        let slot = try BareSlot()
+        let elsewhere = UIView()
+        let child = UIView()
+        elsewhere.addSubview(child)
+
+        let binding = try #require(slot.attachment.bind(child: child))
+        #expect(child.superview === slot.attachment.container)
+        #expect(elsewhere.subviews.isEmpty)
+        #expect(binding.isBound)
+
+        // A view that holds the slot cannot go into it.
+        #expect(slot.attachment.bind(child: slot.attachment.container) == nil)
+        #expect(binding.isBound)
+    }
+
+    @Test("unbind removes only its own child")
+    func unbindRemovesOnlyItsOwnChild() throws {
+        let slot = try BareSlot()
+        let child = UIView()
+        let binding = try #require(slot.attachment.bind(child: child))
+        binding.unbind()
+        #expect(child.superview == nil && !binding.isBound)
+
+        let moved = UIView()
+        let elsewhere = UIView()
+        let second = try #require(slot.attachment.bind(child: moved))
+        elsewhere.addSubview(moved)
+        #expect(!second.isBound)
+        second.unbind()
+        #expect(moved.superview === elsewhere && !second.isBound)
+    }
+
+    @Test("a replaced binding is not bound and changes nothing")
+    func replacedBindingIsNotBound() throws {
+        let slot = try BareSlot()
+        let container = slot.attachment.container
+        let a = UIView(), b = UIView()
+        let first = try #require(slot.attachment.bind(child: a))
+        let second = try #require(slot.attachment.bind(child: b))
+        #expect(!first.isBound && second.isBound && a.superview == nil)
+        first.submitMeasuredSize(CGSize(width: 10, height: 10), forOffer: 0)
+        #expect(slot.attachment.frame == nil)
+        first.unbind()
+        #expect(b.superview === container && second.isBound)
+
+        // The same child again stays in the slot.
+        let third = try #require(slot.attachment.bind(child: b))
+        #expect(!second.isBound && third.isBound)
+        second.unbind()
+        #expect(b.superview === container)
+    }
+
+    // MARK: Retire
+
+    @Test("retire ends at once; one turn later the renderer is disposed and the registry entry is gone")
+    func retireDisposesAndLeavesTheRegistry() async throws {
+        let slot = try BareSlot()
+        let child = UIView()
+        let binding = try #require(slot.attachment.bind(child: child))
+
+        slot.attachment.retire()
+        #expect(child.superview == nil && !binding.isBound)
+        #expect(slot.renderers.single?.events == ["attached:1"])
+        #expect(slot.peek === slot.attachment)
+
+        await mainQueueTurn()
+        #expect(slot.renderers.single?.events == ["attached:1", "disposed"])
+        #expect(slot.peek == nil)
+
+        slot.attachment.retire()
+        await mainQueueTurn()
+        #expect(slot.renderers.single?.events == ["attached:1", "disposed"])
+    }
+
+    @Test("retire does not end a newer attachment of the occurrence")
+    func retireDoesNotEndANewerAttachment() async throws {
+        let slot = try BareSlot()
+        slot.attachment.retire()
+        let newer = slot.attach()
+        #expect(newer !== slot.attachment)
+
+        await mainQueueTurn()
+        #expect(slot.attachment.isDisposed && !newer.isEnded)
+        #expect(slot.peek === newer)
+        #expect(slot.renderers.map(\.events) == [["attached:1", "disposed"], ["attached:1"]])
+    }
+
     // MARK: Send
 
     @Test("A send before the bind is dispatched at once")
@@ -578,7 +617,7 @@ struct HostedElementHostTests {
         try await flow.waitUntil { flow.renderer.enabled.last == false }
 
         #expect(!flow.attachment.send(["probe": "1"]))
-        _ = try flow.bindMounted()
+        _ = try flow.bind()
         #expect(!flow.attachment.send(["probe": "2"]))
         #expect(flow.receipts.isEmpty)
 
@@ -592,7 +631,7 @@ struct HostedElementHostTests {
     func disabledAncestorRejectsSend() async throws {
         let flow = try SendFlow()
         try await flow.waitUntil { flow.renderers.count == 1 }
-        _ = try flow.bindMounted()
+        _ = try flow.bind()
         try flow.setStackEnabled(false)
         try await flow.waitUntil { flow.renderer.enabled.last == false }
         #expect(flow.renderer.lastContext?.isEnabled == false)
@@ -611,7 +650,7 @@ struct HostedElementHostTests {
         let flow = try SendFlow()
         try await flow.waitUntil { flow.renderers.count == 1 }
         let attachment = flow.attachment
-        _ = try flow.bindMounted()
+        _ = try flow.bind()
 
         if surrender { attachment.surrender() } else { attachment.retire() }
         #expect(!attachment.send(["probe": "1"]))
@@ -651,6 +690,35 @@ struct HostedElementHostTests {
 }
 
 // MARK: - Harness
+
+/// Lets everything already posted to the main queue run.
+@MainActor
+private func mainQueueTurn() async {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.main.async { continuation.resume() }
+    }
+}
+
+/// One attachment of a bare registry, without a window.
+@MainActor
+private final class BareSlot {
+    private let fixture: Fixture
+    private let probe = FactoryProbe()
+    private let registry = AdaptyUIHostedElementRegistry()
+    private(set) var attachment: HostedSlotAttachment!
+
+    var renderers: [RecordingRenderer] { probe.renderers }
+    var peek: HostedSlotAttachment? { registry.peek(fixture.occurrence) }
+
+    init() throws {
+        fixture = try Fixture()
+        attachment = attach()
+    }
+
+    func attach() -> HostedSlotAttachment {
+        registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
+    }
+}
 
 /// Lets SwiftUI and the main queue run until `condition` holds.
 @MainActor
@@ -780,11 +848,8 @@ private final class Harness {
         try fixture.setBound(value)
     }
 
-    func bindMounted(_ child: UIView) throws -> any AdaptySlotBinding {
-        let binding = try #require(attachment.beginBinding(child: child))
-        binding.mountPoint.addSubview(child)
-        binding.didMount()
-        return binding
+    func bind(_ child: UIView) throws -> any AdaptySlotBinding {
+        try #require(attachment.bind(child: child))
     }
 
     func waitUntil(
@@ -1056,7 +1121,7 @@ private final class SendFlow {
         try setOwnEnabled(true)
 
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
-        window.rootViewController = UIHostingController(rootView: SendRoot(model: model, flow: self))
+        window.rootViewController = UIHostingController(rootView: SendRoot(model: model, configuration: configuration, screen: screen, instance: instance))
         window.makeKeyAndVisible()
         window.rootViewController?.view.layoutIfNeeded()
     }
@@ -1084,12 +1149,8 @@ private final class SendFlow {
         try configuration.stateViewModel.stateHolder.current.setValue(variable: Self.ownEnabled, value: value, screenInstance: instance)
     }
 
-    func bindMounted() throws -> any AdaptySlotBinding {
-        let child = UIView()
-        let binding = try #require(attachment.beginBinding(child: child))
-        binding.mountPoint.addSubview(child)
-        binding.didMount()
-        return binding
+    func bind() throws -> any AdaptySlotBinding {
+        try #require(attachment.bind(child: UIView()))
     }
 
     func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
@@ -1101,19 +1162,21 @@ private final class SendFlow {
 
 private struct SendRoot: View {
     @ObservedObject var model: SendModel
-    let flow: SendFlow
+    // Not the flow itself: it holds the window, which would keep both alive.
+    let configuration: AdaptyUIBuilder.FlowConfiguration
+    let screen: VC.Screen
+    let instance: VS.ScreenInstance
 
     var body: some View {
-        let configuration = flow.configuration
         VStack(alignment: .leading, spacing: 0) {
             if model.shown {
-                AdaptyUIElementView(flow.screen.content, screenHolderBuilder: { EmptyView() })
+                AdaptyUIElementView(screen.content, screenHolderBuilder: { EmptyView() })
             }
         }
         .frame(width: 320, height: 200, alignment: .topLeading)
-        .withElementPool(flow.screen.poolElements)
+        .withElementPool(screen.poolElements)
         .environmentObject(AdaptyUIEventBus())
-        .withScreenInstance(flow.instance)
+        .withScreenInstance(instance)
         .withCustomElementsHostWidth(320)
         .environmentObjects(
             stateViewModel: configuration.stateViewModel,

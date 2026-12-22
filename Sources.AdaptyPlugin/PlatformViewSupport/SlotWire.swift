@@ -230,7 +230,6 @@ struct SlotSurrenderRequestV1: Equatable, Sendable {
 // MARK: - Codec entry points
 
 enum SlotWire {
-    static let protocolVersion = 1
     static let maxCounter: Int64 = 9_007_199_254_740_991
 
     static let methodSubscribe = "adapty_ui_subscribe_custom_elements"

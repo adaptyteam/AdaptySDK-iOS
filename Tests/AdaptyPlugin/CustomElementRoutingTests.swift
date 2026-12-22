@@ -6,13 +6,13 @@
 #if canImport(UIKit)
 
 @_spi(AdaptyCustomElementsHosting) @testable import AdaptyPlugin
-@_spi(AdaptyCustomElementsHosting) @testable import AdaptyUIBuilder
+@testable import AdaptyUIBuilder
 import Foundation
 import SwiftUI
 import Testing
 import UIKit
 
-/// Custom element requests through the ordered plugin entry, the change event, the setup owner
+/// Custom element requests through the ordered plugin entry, the change event, the session close
 /// and the late paths of a real UIBuilder registry. Swaps the process router, hence serialized.
 @Suite("Plugin custom element routing", .serialized)
 @MainActor
@@ -305,143 +305,42 @@ struct CustomElementRoutingTests {
         expectJSONEqual(try Fixtures.response("send-rejected.json"), send, "send after closeRuntime")
     }
 
-    // MARK: - Setup owner
+    // MARK: - Close
 
-    @Test("an ordinary setup opens no session, passes no resolver and emits nothing")
-    func setupWithoutTypesOpensNoSession() async throws {
+    @Test("closing the session ends its slots: one turn later the renderers are disposed and the attachments gone")
+    func closingTheSessionEndsItsSlots() async throws {
         let harness = try Harness()
         defer { harness.restore() }
-        let setup = AdaptyPluginFlowSetup(sessions: harness.sessions)
-
-        let ticket = setup.begin(viewId: "v1", types: [])
-        #expect(setup.session == nil && setup.customElementsResolver == nil)
-        let resolvers = Box<[Bool]>([])
-        let configuration = try await setup.load(
-            ticket: ticket,
-            isHostCurrent: { true },
-            load: { resolver in
-                resolvers.value.append(resolver == nil)
-                return FakeConfiguration()
-            },
-            release: { $0.released += 1 }
-        )
-        #expect(configuration != nil && resolvers.value == [true])
-
-        setup.end()
-        #expect(harness.sessions.routeCount == 0 && harness.sessions.subscriptionCount == 0)
-        #expect(harness.frames.posted == 0 && harness.handler.events.isEmpty)
-        #expect(harness.epochs.last == 0)
-        #expect(configuration?.released == 0)
-    }
-
-    @Test("a setup completion registers only for the current host and setup generation")
-    func setupCompletionRegistersOnlyForTheCurrentHost() async throws {
-        let harness = try Harness()
-        defer { harness.restore() }
-        let setup = AdaptyPluginFlowSetup(sessions: harness.sessions)
-
-        // Re-setup while loading: the first completion registers nothing, its session is closed.
-        let first = setup.begin(viewId: "v1", types: ["review_card"])
-        let firstSession = try #require(setup.session)
-        let passed = Box<[AnyObject?]>([])
-        let stale = try await setup.load(ticket: first, isHostCurrent: { true }, load: { resolver in
-            passed.value.append(resolver as AnyObject?)
-            _ = setup.begin(viewId: "v1", types: ["review_card"])
-            return FakeConfiguration()
-        }, release: { $0.released += 1 })
-        #expect(stale == nil)
-        #expect(passed.value.first.flatMap { $0 } === firstSession.resolver as AnyObject)
-        #expect(!firstSession.isOpen && !setup.isCurrent(first))
-
-        // The host dropped or reconfigured itself while loading.
-        let second = setup.begin(viewId: "v1", types: ["review_card"])
-        let dropped = try await setup.load(ticket: second, isHostCurrent: { false }, load: { _ in FakeConfiguration() }, release: { $0.released += 1 })
-        #expect(dropped == nil)
-
-        // A newer host fenced this session under the same view id.
-        let third = setup.begin(viewId: "v1", types: ["review_card"])
-        let other = AdaptyPluginFlowSetup(sessions: harness.sessions)
-        let fenced = try await setup.load(ticket: third, isHostCurrent: { true }, load: { _ in
-            _ = other.begin(viewId: "v1", types: ["review_card"])
-            return FakeConfiguration()
-        }, release: { $0.released += 1 })
-        #expect(fenced == nil && !setup.isCurrent(third))
-
-        // Current: registered and kept until the setup ends.
-        let fourth = setup.begin(viewId: "v1", types: ["review_card"])
-        let session = try #require(setup.session)
-        let configuration = try #require(try await setup.load(ticket: fourth, isHostCurrent: { true }, load: { _ in FakeConfiguration() }, release: { $0.released += 1 }))
-        #expect(setup.isCurrent(fourth) && session.isOpen && configuration.released == 0)
-        setup.end()
-        #expect(configuration.released == 1 && !session.isOpen && !setup.isCurrent(fourth))
-        setup.end()
-        #expect(configuration.released == 1)
-
-        // A stale ticket cannot load at all.
-        let late = try await setup.load(ticket: fourth, isHostCurrent: { true }, load: { _ in
-            Issue.record("a stale ticket loaded")
-            return FakeConfiguration()
-        }, release: { $0.released += 1 })
-        #expect(late == nil)
-        other.end()
-    }
-
-    @Test("ending a setup closes its session and releases the flow's kept hosted elements")
-    func setupEndReleasesTheKeptHostedElements() async throws {
-        let harness = try Harness()
-        defer { harness.restore() }
-        let setup = AdaptyPluginFlowSetup(sessions: harness.sessions)
-        try harness.fixture.setRating(4)
-        let occurrence = harness.occurrence
+        let probe = RegistryProbe()
+        let disposed = Box(0)
+        let occurrences = [
+            harness.occurrence,
+            HostedElementOccurrence(screenInstanceId: "other", customType: "review_card", customId: "r"),
+        ]
 
         weak var weakSession: HostedElementSession?
-        weak var composite: AnyObject?
-        let model: AdaptyUICustomElementsViewModel
-        let attachment: HostedSlotAttachment
+        weak var first: HostedSlotAttachment?
+        weak var second: HostedSlotAttachment?
         do {
-            let ticket = setup.begin(viewId: "v1", types: ["review_card"])
-            let session = try #require(setup.session as? HostedElementSession)
-            model = try #require(try await setup.load(
-                ticket: ticket,
-                isHostCurrent: { true },
-                load: { AdaptyUICustomElementsViewModel(customElementsResolver: $0) },
-                release: { $0.releaseHostedElements() }
-            ))
-            #expect(model.customElementsResolver as AnyObject === session.resolver as AnyObject)
-            guard case let .hosted(factory) = model.resolveCustomElement(type: "review_card", id: "r", context: harness.fixture.context()) else {
-                Issue.record("the declared type is not claimed")
-                return
-            }
-            attachment = model.hostedElements.attach(occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
+            let session = try harness.open()
+            let factory = try harness.claim(session)
+            let counting: AdaptyHostedFactory = { DisposalSpy(factory(), disposed) }
+            first = probe.registry.attach(occurrences[0], factory: counting, context: harness.fixture.context(), hostWidth: 320)
+            second = probe.registry.attach(occurrences[1], factory: counting, context: harness.fixture.context(), hostWidth: 320)
             harness.frames.tick()
-            #expect(session.records().count == 1)
+            #expect(session.records().count == 2)
             weakSession = session
-            composite = session.resolver as AnyObject
+            session.close()
         }
+        #expect(first?.isRetired == true && second?.isRetired == true)
+        #expect(disposed.value == 0)
 
-        setup.end()
-        #expect(attachment.isRetired && attachment.isDisposed && !model.hostedElements.isSurrendered(occurrence))
-        #expect(model.hostedElements.peek(occurrence) == nil)
+        try await settle()
         harness.frames.tick()
-        #expect(weakSession == nil)
-        // The registry's view model keeps the resolver after the session is gone.
-        #expect(composite != nil)
-
-        // A new setup of the host gets its own composite and registry.
-        let next = setup.begin(viewId: "v1", types: ["review_card"])
-        let nextModel = try #require(try await setup.load(
-            ticket: next,
-            isHostCurrent: { true },
-            load: { AdaptyUICustomElementsViewModel(customElementsResolver: $0) },
-            release: { $0.releaseHostedElements() }
-        ))
-        guard case .hosted = nextModel.resolveCustomElement(type: "review_card", id: "r", context: harness.fixture.context()) else {
-            Issue.record("the declared type is not claimed")
-            return
-        }
-        #expect(nextModel.customElementsResolver as AnyObject !== composite)
-        #expect(nextModel.hostedElements !== model.hostedElements)
-        setup.end()
+        #expect(disposed.value == 2)
+        #expect(first == nil && second == nil && weakSession == nil)
+        #expect(occurrences.allSatisfy { probe.registry.peek($0) == nil && !probe.registry.isSurrendered($0) })
+        #expect(probe.latched.value == 0)
     }
 
     // MARK: - Late paths on a real UIBuilder registry
@@ -464,7 +363,7 @@ struct CustomElementRoutingTests {
             // UIBuilder runs a factory it got before the session ended; the session ends the attachment inside `attached`.
             let attachment = probe.registry.attach(harness.occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
             #expect(attachment.isRetired && !probe.registry.isSurrendered(harness.occurrence), "fence \(fence)")
-            #expect(attachment.beginBinding(child: UIView()) == nil)
+            #expect(attachment.bind(child: UIView()) == nil)
             #expect(!attachment.send(["n": 1]))
             #expect(!attachment.isReady)
             try await settle()
@@ -618,10 +517,9 @@ private final class PendingQueueModel: @unchecked Sendable {
 
 @MainActor
 private final class FakeBinding: AdaptySlotBinding {
-    let mountPoint = UIView()
-    func didMount() {}
+    let isBound = true
     func submitMeasuredSize(_: CGSize, forOffer _: Int64) {}
-    func releaseBinding() {}
+    func unbind() {}
 }
 
 @MainActor
@@ -633,7 +531,7 @@ private final class FakeAttachment: AdaptySlotAttachment {
 
     private var isEnded: Bool { retireCount > 0 || surrenderCount > 0 }
 
-    func beginBinding(child _: UIView) -> (any AdaptySlotBinding)? {
+    func bind(child _: UIView) -> (any AdaptySlotBinding)? {
         isEnded ? nil : FakeBinding()
     }
 
@@ -652,9 +550,33 @@ private final class FakeAttachment: AdaptySlotAttachment {
     }
 }
 
+/// Forwards to the session's renderer and counts `disposed`.
 @MainActor
-private final class FakeConfiguration {
-    var released = 0
+private final class DisposalSpy: AdaptyHostedElementRenderer {
+    private let inner: any AdaptyHostedElementRenderer
+    private let disposals: Box<Int>
+
+    init(_ inner: any AdaptyHostedElementRenderer, _ disposals: Box<Int>) {
+        self.inner = inner
+        self.disposals = disposals
+    }
+
+    func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext) {
+        inner.attached(slot, context: context)
+    }
+
+    func update(context: AdaptyUICustomElementContext) {
+        inner.update(context: context)
+    }
+
+    func offer(_ offer: AdaptySlotOffer) {
+        inner.offer(offer)
+    }
+
+    func disposed() {
+        disposals.value += 1
+        inner.disposed()
+    }
 }
 
 /// A bare UIBuilder registry that counts script hand-offs.

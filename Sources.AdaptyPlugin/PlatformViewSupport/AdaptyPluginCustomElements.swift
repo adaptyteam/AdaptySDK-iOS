@@ -6,19 +6,17 @@
 #if canImport(UIKit)
 
 import AdaptyUI
-@_spi(AdaptyCustomElementsHosting) import AdaptyUIBuilder
 import Foundation
 
-// Custom elements wire v1 of the plugin: the runtime's sessions façade, the request router, the
-// change event and the setup owner of an embedded flow host.
+// Custom elements wire v1 of the plugin: the runtime's sessions façade, the request router and the
+// change event.
 
 // MARK: - Façade
 
 @_spi(AdaptyCustomElementsHosting)
 public extension AdaptyPlugin {
     /// Custom element sessions of this runtime; main thread only. A host opens its session through
-    /// `open` (or `AdaptyPluginFlowSetup`); the wrapper calls `closeRuntime()` when its runtime ends
-    /// (module invalidation).
+    /// `open`; the wrapper calls `closeRuntime()` when its runtime ends (module invalidation).
     @MainActor
     static var customElementSessions: any PluginElementSessions {
         dispatchPrecondition(condition: .onQueue(.main))
@@ -139,99 +137,6 @@ extension SlotJSON {
         case let .object(fields):
             return fields.mapValues(\.plainValue)
         }
-    }
-}
-
-// MARK: - Setup owner
-
-/// Setup owner of one embedded flow host (a wrapper's native view). It opens the host's session
-/// synchronously on main and hands its resolver to the flow configuration. A loaded configuration
-/// is registered only for the current setup, and its hosted elements are released when the setup ends.
-///
-/// Host flow: `begin` on main at setup → `loadConfiguration(withJson:for:isHostCurrent:)` → build
-/// the platform view only for a non-nil result → `end()` on re-setup and on host drop.
-@_spi(AdaptyCustomElementsHosting)
-@MainActor
-public final class AdaptyPluginFlowSetup {
-    /// One setup generation of the host.
-    public struct Ticket: Equatable, Sendable {
-        fileprivate let generation: UInt64
-    }
-
-    private let sessions: any PluginElementSessions
-    private var generation: UInt64 = 0
-    /// Releases the hosted elements of the registered configuration.
-    private var releaseConfiguration: (@MainActor () -> Void)?
-
-    /// The session of the current setup; `nil` for an ordinary flow.
-    public private(set) var session: (any PluginElementSession)?
-
-    public convenience init() {
-        self.init(sessions: AdaptyPlugin.customElementSessions)
-    }
-
-    init(sessions: any PluginElementSessions) {
-        self.sessions = sessions
-    }
-
-    /// The resolver of the current setup's configuration; `nil` keeps the app's resolver.
-    public var customElementsResolver: (any AdaptyUICustomElementsResolver)? {
-        session?.resolver
-    }
-
-    /// Ends the previous setup and starts a new one. A session opens only for a host declaring
-    /// `types`; otherwise the flow is ordinary and nothing opens.
-    public func begin(viewId: String, types: Set<String>) -> Ticket {
-        end()
-        session = sessions.open(viewId: viewId, types: types)
-        return Ticket(generation: generation)
-    }
-
-    /// `ticket` is the host's current setup and its session, if any, is neither fenced nor closed.
-    public func isCurrent(_ ticket: Ticket) -> Bool {
-        ticket.generation == generation && session?.isOpen != false
-    }
-
-    /// Closes the current session, then releases the hosted elements of its configuration. Idempotent.
-    public func end() {
-        generation += 1
-        let session = session
-        let release = releaseConfiguration
-        self.session = nil
-        releaseConfiguration = nil
-        session?.close()
-        release?()
-    }
-
-    /// Loads the flow configuration of `ticket`'s setup with its resolver. `nil` when the setup or
-    /// the host (`isHostCurrent`) is no longer current at completion: register nothing. Report a
-    /// thrown error only while `isCurrent(ticket)` holds.
-    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
-    public func loadConfiguration(
-        withJson json: AdaptyJsonString,
-        for ticket: Ticket,
-        isHostCurrent: @MainActor () -> Bool = { true }
-    ) async throws -> AdaptyUI.FlowConfiguration? {
-        try await load(
-            ticket: ticket,
-            isHostCurrent: isHostCurrent,
-            load: { try await AdaptyPlugin.getFlowViewConfiguration(withJson: json, customElementsResolver: $0) },
-            release: { $0.customElementsViewModel.releaseHostedElements() }
-        )
-    }
-
-    func load<Configuration>(
-        ticket: Ticket,
-        isHostCurrent: @MainActor () -> Bool,
-        load: @MainActor (_ resolver: (any AdaptyUICustomElementsResolver)?) async throws -> Configuration,
-        release: @escaping @MainActor (Configuration) -> Void
-    ) async throws -> Configuration? {
-        guard isCurrent(ticket) else { return nil }
-        let isHosted = session != nil
-        let configuration = try await load(session?.resolver)
-        guard isHostCurrent(), isCurrent(ticket) else { return nil }
-        if isHosted { releaseConfiguration = { release(configuration) } }
-        return configuration
     }
 }
 

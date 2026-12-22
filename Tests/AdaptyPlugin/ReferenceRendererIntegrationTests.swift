@@ -6,7 +6,7 @@
 #if canImport(UIKit)
 
 @_spi(AdaptyCustomElementsHosting) @testable import AdaptyPlugin
-@_spi(AdaptyCustomElementsHosting) @testable import AdaptyUIBuilder
+@testable import AdaptyUIBuilder
 import Foundation
 import SwiftUI
 import Testing
@@ -55,7 +55,7 @@ struct ReferenceRendererIntegrationTests {
 
         // The wrapper drops A; B stays the view id's host. A's subscriber never went back to A's epoch.
         hostA.drop()
-        #expect(runtime.sessions.current(viewId: FlowHost.viewId) === hostB.setup.session)
+        #expect(runtime.sessions.current(viewId: FlowHost.viewId) === hostB.session)
         let firstB = try #require(rendererA.sets.firstIndex { $0.epoch == keyB.epoch })
         #expect(rendererA.sets[firstB...].allSatisfy { $0.epoch == keyB.epoch })
         #expect(rendererA.ignoredForeignSlots > 0)
@@ -351,10 +351,10 @@ private final class ReferenceRenderer {
     final class Slot {
         let key: SlotKey
         let label: UILabel
-        let binding: any AdaptySlotBinding
+        let binding: any PluginElementBinding
         var measured: (token: Int64, contentVersion: Int64)?
 
-        init(key: SlotKey, label: UILabel, binding: any AdaptySlotBinding) {
+        init(key: SlotKey, label: UILabel, binding: any PluginElementBinding) {
             self.key = key
             self.label = label
             self.binding = binding
@@ -416,15 +416,14 @@ private final class ReferenceRenderer {
         if let applied, !set.supersedes(applied) { return }
         applied = set
         sets.append(set)
-        guard let session = host?.setup.session, set.epoch == session.epoch else {
+        guard let session = host?.session, set.epoch == session.epoch else {
             ignoredForeignSlots += set.slots.count
             return
         }
         let live = Set(set.slots.map(\.handle))
         for (handle, slot) in slots where !live.contains(handle) {
             slots[handle] = nil
-            slot.binding.releaseBinding()
-            slot.label.removeFromSuperview()
+            slot.binding.unbind()
         }
         for record in set.slots {
             let key = SlotKey(epoch: session.epoch, handle: record.handle)
@@ -433,11 +432,9 @@ private final class ReferenceRenderer {
                 slot = existing
             } else {
                 let label = Self.makeLabel(id: record.customId)
-                guard let binding = session.beginBinding(key, child: label) else { continue }
-                binding.mountPoint.addSubview(label)
+                guard let binding = session.bind(key, child: label) else { continue }
                 slot = Slot(key: key, label: label, binding: binding)
                 slots[record.handle] = slot
-                binding.didMount()
             }
             render(record, in: slot)
         }
@@ -463,7 +460,7 @@ private final class ReferenceRenderer {
         }
     }
 
-    /// The child takes the measured frame and the lease gets the sample, as a commit would.
+    /// The child takes the measured frame and the binding gets the sample, as a commit would.
     private func commit(_ sample: Sample) {
         guard let slot = slots[sample.key.handle], slot.key == sample.key else { return }
         slot.label.frame = CGRect(origin: .zero, size: sample.size)
@@ -496,15 +493,15 @@ private final class HostModel: ObservableObject {
     @Published var width: CGFloat = 320
 }
 
-/// One embedded flow host: its setup owner opens the session synchronously and loads a real
-/// UIBuilder configuration with the session's resolver; the flow renders in its own window.
+/// One embedded flow host: it opens its session synchronously and loads a real UIBuilder
+/// configuration with the session's resolver; the flow renders in its own window.
 @MainActor
 private final class FlowHost {
     static let viewId = "v1"
     static let types: Set<String> = ["review_card"]
 
     let model = HostModel()
-    let setup: AdaptyPluginFlowSetup
+    let session: HostedElementSession
     let configuration: AdaptyUIBuilder.FlowConfiguration
     let screen: VC.Screen
     let instance: VS.ScreenInstance
@@ -519,15 +516,9 @@ private final class FlowHost {
 
     /// With `withFallback`, the element gets the authored `cta` fallback.
     static func make(_ runtime: Runtime, title: String, withFallback: Bool = false) async throws -> FlowHost {
-        let setup = AdaptyPluginFlowSetup(sessions: runtime.sessions)
-        let ticket = setup.begin(viewId: viewId, types: types)
-        let loaded = try #require(try await setup.load(
-            ticket: ticket,
-            isHostCurrent: { true },
-            load: { try Self.load(title: title, withFallback: withFallback, resolver: $0) },
-            release: { $0.configuration.customElementsViewModel.releaseHostedElements() }
-        ))
-        return try FlowHost(setup: setup, loaded: loaded)
+        let session = try #require(runtime.sessions.open(viewId: viewId, types: types) as? HostedElementSession)
+        let loaded = try Self.load(title: title, withFallback: withFallback, resolver: session.resolver)
+        return try FlowHost(session: session, loaded: loaded)
     }
 
     private struct Loaded {
@@ -538,7 +529,7 @@ private final class FlowHost {
     private static func load(
         title: String,
         withFallback: Bool,
-        resolver: (any AdaptyUICustomElementsResolver)?
+        resolver: any AdaptyUICustomElementsResolver
     ) throws -> Loaded {
         let fallback = withFallback ? #", "fallback": {"type": "custom", "custom_id": "r", "custom_type": "cta"}"# : ""
         let schema = try AdaptyUISchema(
@@ -577,14 +568,19 @@ private final class FlowHost {
         return try Loaded(configuration: configuration, screen: #require(viewConfiguration.screens["main"]))
     }
 
-    private init(setup: AdaptyPluginFlowSetup, loaded: Loaded) throws {
-        self.setup = setup
+    private init(session: HostedElementSession, loaded: Loaded) throws {
+        self.session = session
         configuration = loaded.configuration
         screen = loaded.screen
         instance = VS.ScreenInstance(id: "screen-instance", navigatorId: "root", configuration: screen, contextPath: ["Screens", "main"])
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
         try setRating(4)
-        window.rootViewController = UIHostingController(rootView: HostRoot(model: model, host: self))
+        window.rootViewController = UIHostingController(rootView: HostRoot(
+            model: model,
+            configuration: configuration,
+            screen: screen,
+            instance: instance
+        ))
         window.makeKeyAndVisible()
         window.rootViewController?.view.layoutIfNeeded()
     }
@@ -593,9 +589,9 @@ private final class FlowHost {
         MainActor.assumeIsolated { window.isHidden = true }
     }
 
-    /// The wrapper drops the host view: the setup ends (session closed, hosted elements released).
+    /// The wrapper drops the host view and closes its session.
     func drop() {
-        setup.end()
+        session.close()
         window.isHidden = true
     }
 
@@ -696,16 +692,18 @@ private final class FlowHost {
 
 private struct HostRoot: View {
     @ObservedObject var model: HostModel
-    let host: FlowHost
+    // Not the host itself: it holds the window, which would keep both alive.
+    let configuration: AdaptyUIBuilder.FlowConfiguration
+    let screen: VC.Screen
+    let instance: VS.ScreenInstance
 
     var body: some View {
-        let configuration = host.configuration
         ProposingRoot(proposal: ProposedViewSize(width: model.width, height: 200)) {
-            AdaptyUIElementView(host.screen.content, screenHolderBuilder: { EmptyView() })
+            AdaptyUIElementView(screen.content, screenHolderBuilder: { EmptyView() })
         }
-        .withElementPool(host.screen.poolElements)
+        .withElementPool(screen.poolElements)
         .environmentObject(AdaptyUIEventBus())
-        .withScreenInstance(host.instance)
+        .withScreenInstance(instance)
         .withCustomElementsHostWidth(320)
         .environmentObjects(
             stateViewModel: configuration.stateViewModel,

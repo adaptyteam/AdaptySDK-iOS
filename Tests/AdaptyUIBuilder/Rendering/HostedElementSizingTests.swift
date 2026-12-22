@@ -5,7 +5,7 @@
 
 #if canImport(UIKit)
 
-@_spi(AdaptyCustomElementsHosting) @testable import AdaptyUIBuilder
+@testable import AdaptyUIBuilder
 import SwiftUI
 import Testing
 import UIKit
@@ -346,12 +346,12 @@ struct HostedElementSizingTests {
         #expect(harness.invalidations == invalidations + 1)
     }
 
-    @Test("Releasing the binding clears frame and ideal width")
-    func releaseBindingClearsFrame() async throws {
+    @Test("Unbinding clears frame and ideal width")
+    func unbindClearsFrame() async throws {
         try await withGlobalResolver(nil) {
             let flow = try SizingFlow()
             try await flow.waitUntil { flow.slotSize == CGSize(width: 181, height: 40) }
-            flow.renderer.binding?.releaseBinding()
+            flow.renderer.binding?.unbind()
             #expect(flow.attachment.frame == nil)
             try await flow.waitUntil { flow.slotSize == CGSize(width: 0, height: 1) }
         }
@@ -636,9 +636,7 @@ private final class SizingRenderer: AdaptyHostedElementRenderer {
         log.append("attached")
         self.slot = slot
         let child = UIView()
-        binding = slot.beginBinding(child: child)
-        binding?.mountPoint.addSubview(child)
-        binding?.didMount()
+        binding = slot.bind(child: child)
     }
 
     func update(context _: AdaptyUICustomElementContext) {
@@ -733,7 +731,14 @@ private final class SizingFlow {
         instance = VS.ScreenInstance(id: "screen-instance", navigatorId: "root", configuration: screen, contextPath: ["Screens", "main"])
         try setBound(1)
 
-        let root = SizingRoot(model: model, flow: self, frameWidth: frameWidth, queries: queries)
+        let root = SizingRoot(
+            model: model,
+            configuration: configuration,
+            screen: screen,
+            instance: instance,
+            frameWidth: frameWidth,
+            queries: queries
+        )
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
         window.rootViewController = UIHostingController(rootView: root)
         window.makeKeyAndVisible()
@@ -770,20 +775,22 @@ private final class SizingFlow {
 
 private struct SizingRoot: View {
     @ObservedObject var model: SizingModel
-    let flow: SizingFlow
+    // Not the flow itself: it holds the window, which would keep both alive.
+    let configuration: AdaptyUIBuilder.FlowConfiguration
+    let screen: VC.Screen
+    let instance: VS.ScreenInstance
     let frameWidth: CGFloat
     let queries: [ProposedViewSize]
 
     var body: some View {
-        let configuration = flow.configuration
         ProposingRoot(proposal: ProposedViewSize(width: frameWidth, height: 200), queries: queries) {
             if model.shown {
-                AdaptyUIElementView(flow.screen.content, screenHolderBuilder: { EmptyView() })
+                AdaptyUIElementView(screen.content, screenHolderBuilder: { EmptyView() })
             }
         }
-        .withElementPool(flow.screen.poolElements)
+        .withElementPool(screen.poolElements)
         .environmentObject(AdaptyUIEventBus())
-        .withScreenInstance(flow.instance)
+        .withScreenInstance(instance)
         .withCustomElementsHostWidth(model.hostWidth)
         .environment(\.layoutDirection, model.direction)
         .environment(\.displayScale, model.scale)

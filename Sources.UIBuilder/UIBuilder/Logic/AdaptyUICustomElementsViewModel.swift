@@ -16,7 +16,7 @@ enum CustomElementResolution {
     case unserved
 
     /// A hosted resolver answers with its own resolution, so its claim is kept; any other resolver
-    /// answers through its public witness.
+    /// answers through its protocol witness.
     @MainActor
     static func resolve(
         _ resolver: (any AdaptyUICustomElementsResolver)?,
@@ -53,12 +53,6 @@ package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUIC
         self.customElementsResolver = customElementsResolver
         // A surrender re-renders the custom elements, so the occurrence moves to its fallback.
         hostedElements.onSurrenderLatched = { [weak self] in self?.objectWillChange.send() }
-    }
-
-    /// Ends every hosted attachment of this flow (`disposed` once each). Not terminal: hosted
-    /// elements mounted afterwards get fresh attachments. Called by a cross-platform host on teardown.
-    package func releaseHostedElements() {
-        hostedElements.release()
     }
 
     package func view(

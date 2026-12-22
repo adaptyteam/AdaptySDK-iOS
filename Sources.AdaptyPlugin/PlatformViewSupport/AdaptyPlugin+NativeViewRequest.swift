@@ -19,8 +19,24 @@ private let log = Log.plugin
 public extension AdaptyPlugin {
     @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
     static func getFlowViewConfiguration(
+        withJson jsonString: AdaptyJsonString
+    ) async throws -> AdaptyUI.FlowConfiguration {
+        try await flowViewConfiguration(withJson: jsonString, customElementsResolver: nil)
+    }
+
+    @_spi(AdaptyCustomElementsHosting)
+    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
+    static func getFlowViewConfiguration(
         withJson jsonString: AdaptyJsonString,
-        customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil
+        customElementsResolver: any AdaptyUICustomElementsResolver
+    ) async throws -> AdaptyUI.FlowConfiguration {
+        try await flowViewConfiguration(withJson: jsonString, customElementsResolver: customElementsResolver)
+    }
+
+    @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
+    private static func flowViewConfiguration(
+        withJson jsonString: AdaptyJsonString,
+        customElementsResolver: (any AdaptyUICustomElementsResolver)?
     ) async throws -> AdaptyUI.FlowConfiguration {
         let request = try AdaptyPlugin.decoder.decode(
             Request.AdaptyUICreateFlowView.self,
