@@ -487,6 +487,8 @@ struct ElementSessionTests {
         #expect(second.context.payload == "B" && second.contentVersion == 2)
         #expect(second.handle == first.handle)
 
+        // SwiftUI skips updates of unchanged representables only some 100 ms after their first render.
+        try await Task.sleep(for: .milliseconds(500))
         flow.model.showsSecond = false
         let back = try #require(try await slot(payload: "A"))
         #expect(back.context.payload == "A" && back.contentVersion == 3)

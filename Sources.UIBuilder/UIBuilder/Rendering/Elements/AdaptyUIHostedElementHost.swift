@@ -967,7 +967,8 @@ struct AdaptyUIHostedElementSlot: View {
                 hostWidth: hostWidth,
                 layoutInputs: .init(direction: layoutDirection, scale: displayScale),
                 contentShown: contentShown,
-                sizing: sizing
+                sizing: sizing,
+                generation: sizing.generation
             )
             if showsFallback, let fallback { fallback }
         }
@@ -1035,6 +1036,8 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
     /// Opens the container's gate; changes in the same update as the fallback.
     let contentShown: Bool
     let sizing: AdaptyUIHostedSlotSizing
+    /// Re-runs `updateUIView`: a promoted waiter delivers its context there, and no other field may differ.
+    let generation: Int
 
     func makeUIView(context _: Context) -> AdaptyUIHostedElementFrameView {
         let frameView = AdaptyUIHostedElementFrameView()
