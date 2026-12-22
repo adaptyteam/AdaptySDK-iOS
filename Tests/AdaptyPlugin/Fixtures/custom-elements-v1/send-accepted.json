@@ -1,8 +1,6 @@
 {
   "request": {
     "method": "adapty_ui_send_custom_element_message",
-    "view_id": "v1",
-    "epoch": 1,
     "handle": "h1",
     "payload": {
       "action": "like",

@@ -10,8 +10,8 @@ import AdaptyLogger
 import QuartzCore
 import UIKit
 
-// Custom element sessions (D7): one session per host incarnation (epoch), opaque handles per epoch,
-// full active-slot snapshots per subscription ordered by (epoch, version). No ACK, no redelivery.
+// Custom element sessions: one per host incarnation. Every slot attach gets a process-unique handle;
+// the full list of a view's live slots is sent after a change, ordered by one process-wide version.
 
 private let log = Log.plugin
 
@@ -21,20 +21,17 @@ private let log = Log.plugin
 @_spi(AdaptyCustomElementsHosting)
 @MainActor
 public protocol PluginElementSession: AnyObject {
-    /// Process-monotonic, unique per host incarnation.
-    var epoch: Int64 { get }
-
     /// `false` once closed, fenced by a newer session of its view or ended with its runtime.
     var isOpen: Bool { get }
 
     /// The flow view's resolver: one stable instance, hosted for the declared types.
     var resolver: any AdaptyUICustomElementsResolver { get }
 
-    /// Inserts `child` into the slot; `nil` for a stale key (other epoch, unknown, surrendered or
-    /// ended handle) or a failed insertion.
-    func bind(_ key: SlotKey, child: UIView) -> (any PluginElementBinding)?
+    /// Inserts `child` into the slot; `nil` for a stale handle (of another session, unknown,
+    /// surrendered or ended) or a failed insertion.
+    func bind(_ handle: String, child: UIView) -> (any PluginElementBinding)?
 
-    /// Retires every attachment; publishes `slots: []` under this epoch unless replaced. Idempotent.
+    /// Retires every attachment; an empty list follows unless the session was replaced. Idempotent.
     func close()
 }
 
@@ -58,7 +55,7 @@ public protocol PluginElementSessions: AnyObject {
     /// Ends the current session of `viewId` and starts a new one. Empty `types`: `nil`, nothing changes.
     func open(viewId: String, types: Set<String>) -> (any PluginElementSession)?
 
-    /// Drops every subscription and session; live occurrences surrender to their fallback.
+    /// The JS runtime is gone: drops every session and unsent list; live slots show their fallback.
     func closeRuntime()
 }
 
@@ -103,14 +100,31 @@ final class DisplayLinkFrameScheduler: PluginFrameScheduler {
     }
 }
 
-@MainActor
-enum PluginElementEpochs {
-    private static var last: Int64 = 0
+// MARK: - Counters
 
-    static func next() -> Int64 {
-        last += 1
-        precondition(last <= SlotWire.maxCounter, "custom elements epoch space exhausted")
-        return last
+/// Process-wide numbers of slots and lists; never reset.
+@MainActor
+final class SlotCounters {
+    static let process = SlotCounters()
+
+    private var lastHandle: Int64
+    private var lastVersion: Int64
+
+    init(lastHandle: Int64 = 0, lastVersion: Int64 = 0) {
+        self.lastHandle = lastHandle
+        self.lastVersion = lastVersion
+    }
+
+    func nextHandle() -> String {
+        precondition(lastHandle < .max, "custom element handles exhausted")
+        lastHandle += 1
+        return "h" + String(lastHandle, radix: 36)
+    }
+
+    func nextVersion() -> Int64 {
+        precondition(lastVersion < SlotWire.maxCounter, "custom element list versions exhausted")
+        lastVersion += 1
+        return lastVersion
     }
 }
 
@@ -121,51 +135,40 @@ final class HostedElementSessions: PluginElementSessions {
     private final class Route {
         let viewId: String
         var session: HostedElementSession?
-        /// Epoch of the newest session opened on this route: a close publishes under it.
-        var lastOpenedEpoch: Int64?
-        var published: SlotSetV1
-        var dirty = false
+        /// The last list written down, sent or not.
+        var last: SlotSetV1
+        /// The first empty list is never due.
+        var sentVersion: Int64
 
-        init(viewId: String) {
+        init(viewId: String, version: Int64) {
             self.viewId = viewId
-            published = SlotSetV1(viewId: viewId, epoch: nil, version: 0, slots: [])
+            last = SlotSetV1(viewId: viewId, version: version, slots: [])
+            sentVersion = version
         }
     }
 
-    private final class Subscription {
-        let id: String
-        let viewId: String
-        let emit: @MainActor (SlotSetV1) -> Void
-        var lastSent: SlotSetV1
-
-        init(id: String, viewId: String, emit: @escaping @MainActor (SlotSetV1) -> Void, lastSent: SlotSetV1) {
-            self.id = id
-            self.viewId = viewId
-            self.emit = emit
-            self.lastSent = lastSent
-        }
-    }
+    /// Receives every due list.
+    var onChanged: (@MainActor (SlotSetV1) -> Void)?
 
     private let scheduler: any PluginFrameScheduler
-    private let nextEpoch: @MainActor () -> Int64
+    private let counters: SlotCounters
     private var routes: [String: Route] = [:]
-    // Insertion order: emits run in subscription order.
-    private var subscriptions: [Subscription] = []
+    /// Lists of the running flush that are not handed out yet.
+    private var outbox: [SlotSetV1] = []
     private var cancelFrame: (@MainActor () -> Void)?
 
     init(
         scheduler: any PluginFrameScheduler = DisplayLinkFrameScheduler(),
-        nextEpoch: @escaping @MainActor () -> Int64 = { PluginElementEpochs.next() }
+        counters: SlotCounters = .process
     ) {
         self.scheduler = scheduler
-        self.nextEpoch = nextEpoch
+        self.counters = counters
     }
 
-    var subscriptionCount: Int { subscriptions.count }
     var routeCount: Int { routes.count }
     var attachmentCount: Int { routes.values.reduce(0) { $0 + ($1.session?.attachmentCount ?? 0) } }
 
-    /// Seam for the routers: the current session of `viewId`.
+    /// The current session of `viewId`.
     func current(viewId: String) -> HostedElementSession? {
         routes[viewId]?.session
     }
@@ -173,46 +176,39 @@ final class HostedElementSessions: PluginElementSessions {
     func open(viewId: String, types: Set<String>) -> (any PluginElementSession)? {
         guard !types.isEmpty else { return nil }
         let route = route(viewId)
-        let session = HostedElementSession(owner: self, viewId: viewId, epoch: nextEpoch(), types: types)
+        let session = HostedElementSession(owner: self, viewId: viewId, counters: counters, types: types)
         let predecessor = route.session
-        // The route moves to the new session before the predecessor ends: its close publishes nothing.
+        // The route moves to the new session before the predecessor ends: its close changes no list.
         route.session = session
-        route.lastOpenedEpoch = session.epoch
-        markDirty(route)
+        scheduleFlush()
         predecessor?.end(.fenced)
         return session
     }
 
-    func subscribe(
-        viewId: String,
-        subscriptionId: String,
-        emit: @escaping @MainActor (SlotSetV1) -> Void
-    ) -> SlotSetV1 {
-        let route = route(viewId)
-        // The reply is never stale; the pending frame still emits this publication to the others.
-        if route.dirty { publish(route) }
-        let subscription = Subscription(id: subscriptionId, viewId: viewId, emit: emit, lastSent: route.published)
-        var previousViewId: String?
-        if let index = subscriptions.firstIndex(where: { $0.id == subscriptionId }) {
-            previousViewId = subscriptions[index].viewId
-            subscriptions[index] = subscription
-        } else {
-            subscriptions.append(subscription)
+    /// The newest list, an unsent change included; never sends and does not count as sent.
+    /// An unknown view gets an empty list with a new version, newer than anything the consumer kept.
+    func currentSlots(viewId: String) -> SlotSetV1 {
+        guard let route = routes[viewId] else {
+            return SlotSetV1(viewId: viewId, version: counters.nextVersion(), slots: [])
         }
-        if let previousViewId, previousViewId != viewId { prune(previousViewId) }
-        return route.published
+        write(route)
+        return route.last
     }
 
-    func unsubscribe(subscriptionId: String) {
-        guard let index = subscriptions.firstIndex(where: { $0.id == subscriptionId }) else { return }
-        let removed = subscriptions.remove(at: index)
-        prune(removed.viewId)
+    /// `false` for a stale handle or a refused message.
+    func send(_ handle: String, payload: [String: any Sendable]) -> Bool {
+        session(owning: handle)?.send(handle, payload: payload) ?? false
+    }
+
+    /// A stale handle is a no-op.
+    func surrender(_ handle: String) {
+        session(owning: handle)?.surrender(handle)
     }
 
     func closeRuntime() {
         let sessions = routes.values.compactMap(\.session)
         routes.removeAll()
-        subscriptions.removeAll()
+        outbox.removeAll()
         cancelFrame?()
         cancelFrame = nil
         sessions.forEach { $0.end(.runtimeLost) }
@@ -222,67 +218,59 @@ final class HostedElementSessions: PluginElementSessions {
 
     func sessionChanged(_ session: HostedElementSession) {
         guard let route = routes[session.viewId], route.session === session else { return }
-        markDirty(route)
+        scheduleFlush()
     }
 
     func sessionClosed(_ session: HostedElementSession) {
         guard let route = routes[session.viewId], route.session === session else { return }
         route.session = nil
-        markDirty(route)
+        scheduleFlush()
     }
 
-    // MARK: Publication
+    // MARK: Lists
 
     private func route(_ viewId: String) -> Route {
         if let route = routes[viewId] { return route }
-        let route = Route(viewId: viewId)
+        let route = Route(viewId: viewId, version: counters.nextVersion())
         routes[viewId] = route
         return route
     }
 
-    private func markDirty(_ route: Route) {
-        route.dirty = true
+    private func session(owning handle: String) -> HostedElementSession? {
+        routes.values.first { $0.session?.owns(handle) == true }?.session
+    }
+
+    private func scheduleFlush() {
         guard cancelFrame == nil else { return }
-        cancelFrame = scheduler.postFrame { [weak self] in self?.onFrame() }
-    }
-
-    private func onFrame() {
-        cancelFrame = nil
-        for route in routes.values where route.dirty {
-            publish(route)
-        }
-        for viewId in Array(routes.keys) {
-            prune(viewId)
-        }
-        let due: [(Subscription, SlotSetV1)] = subscriptions.compactMap { subscription in
-            guard let set = routes[subscription.viewId]?.published, set.supersedes(subscription.lastSent) else { return nil }
-            return (subscription, set)
-        }
-        for (subscription, set) in due {
-            subscription.lastSent = set
-        }
-        // Emits run after every mutation; a listener may change state, which goes to the next frame.
-        for (subscription, set) in due where subscriptions.contains(where: { $0 === subscription }) {
-            subscription.emit(set)
+        cancelFrame = scheduler.postFrame { [weak self] in
+            self?.cancelFrame = nil
+            self?.flush()
         }
     }
 
-    private func publish(_ route: Route) {
-        route.dirty = false
-        let last = route.published
-        guard let epoch = route.session?.epoch ?? route.lastOpenedEpoch else { return }
+    /// Writes the current slots down as a new list if they differ from the last one.
+    private func write(_ route: Route) {
         let slots = route.session?.records() ?? []
-        if last.epoch == epoch, last.slots == slots { return }
-        let version = last.epoch == epoch ? last.version + 1 : 1
-        route.published = SlotSetV1(viewId: route.viewId, epoch: epoch, version: version, slots: slots)
+        guard slots != route.last.slots else { return }
+        route.last = SlotSetV1(viewId: route.viewId, version: counters.nextVersion(), slots: slots)
     }
 
-    // A route without a host or a subscriber is dropped; a later subscribe starts from the no-host set.
-    private func prune(_ viewId: String) {
-        guard let route = routes[viewId], route.session == nil,
-              !subscriptions.contains(where: { $0.viewId == viewId })
-        else { return }
-        routes[viewId] = nil
+    /// Sends the newest list of every view that has a due one and forgets the closed views.
+    private func flush() {
+        for route in routes.values {
+            write(route)
+            if route.last.version > route.sentVersion {
+                route.sentVersion = route.last.version
+                outbox.append(route.last)
+            }
+            if route.session == nil { routes[route.viewId] = nil }
+        }
+        // The state is complete: a listener's change waits for the next flush, its `closeRuntime()`
+        // empties the outbox.
+        while !outbox.isEmpty {
+            let list = outbox.removeFirst()
+            onChanged?(list)
+        }
     }
 }
 
@@ -301,13 +289,12 @@ final class HostedElementSession: PluginElementSession {
 
     private weak var owner: HostedElementSessions?
     let viewId: String
-    let epoch: Int64
+    private let counters: SlotCounters
     private let types: Set<String>
 
-    // Attach order is the order of the published slots.
+    // Attach order is the order of the listed slots.
     private var handles: [String] = []
     private var entries: [String: Entry] = [:]
-    private var handleCounter: Int64 = 0
     private(set) var ending: Ending?
 
     var isOpen: Bool { ending == nil }
@@ -322,26 +309,30 @@ final class HostedElementSession: PluginElementSession {
 
     private(set) lazy var resolver: any AdaptyUICustomElementsResolver = AdaptyUIHostedElements(lookup: lookup)
 
-    init(owner: HostedElementSessions, viewId: String, epoch: Int64, types: Set<String>) {
+    init(owner: HostedElementSessions, viewId: String, counters: SlotCounters, types: Set<String>) {
         self.owner = owner
         self.viewId = viewId
-        self.epoch = epoch
+        self.counters = counters
         self.types = types
     }
 
-    func bind(_ key: SlotKey, child: UIView) -> (any PluginElementBinding)? {
-        guard let binding = entry(key)?.attachment.bind(child: child) else { return nil }
+    func owns(_ handle: String) -> Bool {
+        entries[handle] != nil
+    }
+
+    func bind(_ handle: String, child: UIView) -> (any PluginElementBinding)? {
+        guard let binding = entries[handle]?.attachment.bind(child: child) else { return nil }
         return SlotBindingAdapter(binding)
     }
 
-    func send(_ key: SlotKey, payload: [String: any Sendable]) -> Bool {
-        entry(key)?.attachment.send(payload) ?? false
+    func send(_ handle: String, payload: [String: any Sendable]) -> Bool {
+        entries[handle]?.attachment.send(payload) ?? false
     }
 
-    /// A stale key is a no-op.
-    func surrender(_ key: SlotKey) {
-        guard let entry = entry(key) else { return }
-        remove(key.handle)
+    /// A stale handle is a no-op.
+    func surrender(_ handle: String) {
+        guard let entry = entries[handle] else { return }
+        remove(handle)
         owner?.sessionChanged(self)
         entry.attachment.surrender()
     }
@@ -378,8 +369,7 @@ final class HostedElementSession: PluginElementSession {
             Self.end(attachment, for: ending)
             return nil
         }
-        handleCounter += 1
-        let handle = "h" + String(handleCounter, radix: 36)
+        let handle = counters.nextHandle()
         let occurrence = SlotOccurrence(
             handle: handle,
             customType: customType,
@@ -408,11 +398,6 @@ final class HostedElementSession: PluginElementSession {
     }
 
     // MARK: Private
-
-    private func entry(_ key: SlotKey) -> Entry? {
-        guard ending == nil, key.epoch == epoch else { return nil }
-        return entries[key.handle]
-    }
 
     @discardableResult
     private func remove(_ handle: String) -> Bool {

@@ -12,51 +12,34 @@ import SwiftUI
 import Testing
 import UIKit
 
-/// Plugin element sessions and subscriptions (D7) with fake attachments, a fake frame scheduler and
+/// Plugin element sessions and their lists with fake attachments, a fake frame scheduler and
 /// real UIBuilder contexts projected by `SlotProjection`.
 @Suite("Plugin element sessions")
 @MainActor
 struct ElementSessionTests {
-    // MARK: - D7 cases
+    // MARK: - Lists
 
-    @Test("subscribing before any host returns the no-host set")
-    func subscribeBeforeHostReturnsNoHostSet() throws {
+    @Test("without a session a request returns an empty list with a new version and keeps nothing")
+    func currentSlotsWithoutASessionIsEmpty() throws {
         let harness = try Harness()
-        let set = harness.sessions.subscribe(viewId: "v", subscriptionId: "s") { _ in }
-        #expect(set == SlotSetV1(viewId: "v", epoch: nil, version: 0, slots: []))
-        #expect(set.epoch == nil && set.version == 0 && set.slots.isEmpty)
-        #expect(harness.frames.posted == 0)
+        #expect(harness.sessions.currentSlots(viewId: "v") == SlotSetV1(viewId: "v", version: 1, slots: []))
+        #expect(harness.sessions.currentSlots(viewId: "v") == SlotSetV1(viewId: "v", version: 2, slots: []))
+        #expect(harness.sessions.routeCount == 0 && harness.frames.posted == 0)
     }
 
-    @Test("a host opened and closed between two frames publishes its empty set under its own epoch")
-    func closeBeforeFirstPublicationUsesItsOwnEpoch() throws {
+    @Test("a session without slots sends nothing; its first empty list keeps its version")
+    func openWithoutSlotsSendsNothing() throws {
         let harness = try Harness()
-        let log = EmitLog()
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
-
-        let a = try harness.open("v")
+        _ = try harness.open("v")
         harness.frames.tick()
-        try harness.attach(a)
-        harness.frames.tick()
-        #expect(log.sets.map(\.epoch) == [1, 1])
-
-        // B opens and closes before the next frame; A is fenced meanwhile.
-        let b = try harness.open("v")
-        b.close()
-        harness.frames.tick()
-        let last = try #require(log.sets.last)
-        #expect(last.epoch == 2, "the close is published under B's epoch, not A's")
-        #expect(last.slots.isEmpty)
-        #expect(last.supersedes(log.sets[0]))
-        #expect(log.sets.count == 3)
+        #expect(harness.log.sets.isEmpty)
+        #expect(harness.sessions.currentSlots(viewId: "v").version == 1)
+        #expect(harness.sessions.currentSlots(viewId: "v").version == 1)
     }
 
-    @Test("an older (epoch, version) never replaces a newer one")
-    func reorderedSnapshotsNeverRollBack() throws {
+    @Test("the version alone orders the lists of a view across its sessions")
+    func versionsOrderListsAcrossSessions() throws {
         let harness = try Harness()
-        let log = EmitLog()
-        let initial = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
-
         let a = try harness.open("v")
         harness.frames.tick()
         let (_, rendererA) = try harness.attach(a)
@@ -69,237 +52,186 @@ struct ElementSessionTests {
         harness.frames.tick()
         b.close()
         harness.frames.tick()
-        // A late close of the fenced host publishes nothing.
         a.close()
         harness.frames.tick()
 
-        try #require(log.sets.count == 6)
-        #expect(log.sets.map(\.epoch) == [1, 1, 1, 2, 2, 2])
-        #expect(log.sets.map(\.version) == [1, 2, 3, 1, 2, 3])
-        // A closed host with no replacement: `slots: []` under its own epoch, version bumped.
-        #expect(log.sets.last?.slots == [])
+        let sets = harness.log.sets
+        #expect(sets.map(\.version) == [2, 3, 4, 5, 6])
+        #expect(sets.map(\.slots.count) == [1, 1, 0, 1, 0])
 
-        // Every delivered set strictly supersedes the previous one.
-        let delivered = [initial] + log.sets
-        for (older, newer) in zip(delivered, delivered.dropFirst()) {
-            #expect(newer.supersedes(older))
-            #expect(!older.supersedes(newer))
+        // A consumer keeping the higher version ends at the newest list in any arrival order.
+        func consume(_ sets: [SlotSetV1]) -> SlotSetV1? {
+            sets.reduce(nil) { current, next in next.version > (current?.version ?? 0) ? next : current }
         }
-        // A consumer keeping only superseding sets ends at the newest one in any arrival order.
-        func consume(_ sets: [SlotSetV1]) -> SlotSetV1 {
-            sets.reduce(initial) { current, next in next.supersedes(current) ? next : current }
-        }
-        let newest = try #require(log.sets.last)
-        #expect(consume(log.sets) == newest)
-        #expect(consume(log.sets.reversed()) == newest)
-        #expect(consume([log.sets[3], log.sets[0], log.sets[5], log.sets[2], log.sets[1], log.sets[4]]) == newest)
-
-        // The rule itself: null below every epoch, a newer epoch wins whatever its version.
-        let noHost = SlotSetV1(viewId: "v", epoch: nil, version: 0, slots: [])
-        #expect(SlotSetV1(viewId: "v", epoch: 0, version: 0, slots: []).supersedes(noHost))
-        #expect(SlotSetV1(viewId: "v", epoch: 2, version: 1, slots: []).supersedes(SlotSetV1(viewId: "v", epoch: 1, version: 9, slots: [])))
-        #expect(!SlotSetV1(viewId: "v", epoch: 1, version: 3, slots: []).supersedes(SlotSetV1(viewId: "v", epoch: 1, version: 3, slots: [])))
+        try #require(sets.count == 5)
+        #expect(consume(sets)?.version == 6)
+        #expect(consume(sets.reversed())?.version == 6)
+        #expect(consume([sets[3], sets[0], sets[4], sets[2], sets[1]])?.version == 6)
     }
 
-    @Test("re-subscribing with the same id keeps one observer")
-    func resubscribeSameIdIsIdempotent() throws {
+    @Test("a replacement opened and closed between two frames sends one empty list")
+    func replacementClosedBetweenFramesSendsAnEmptyList() throws {
         let harness = try Harness()
-        let first = EmitLog(), second = EmitLog()
         let a = try harness.open("v")
-        harness.frames.tick()
-
-        let reply1 = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: first.record)
-        let reply2 = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: second.record)
-        #expect(reply1 == reply2)
-        #expect(harness.sessions.subscriptionCount == 1)
-
         try harness.attach(a)
         harness.frames.tick()
-        #expect(first.sets.isEmpty)
-        #expect(second.sets.map(\.version) == [2])
+        #expect(harness.log.sets.map(\.version) == [2])
 
-        // Re-subscribing with no change in between emits nothing more.
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: second.record)
+        let b = try harness.open("v")
+        b.close()
         harness.frames.tick()
-        #expect(second.sets.count == 1)
+        #expect(harness.log.sets.count == 2)
+        #expect(harness.log.sets.last == SlotSetV1(viewId: "v", version: 3, slots: []))
     }
 
-    @Test("re-subscribing returns the newest set, an unpublished change included, with no duplicate after")
-    func resubscribeReturnsNewestSet() throws {
+    @Test("a request returns the newest list; the due event still carries it")
+    func currentSlotsReturnsTheNewestListAndKeepsTheEvent() throws {
         let harness = try Harness()
-        let mine = EmitLog(), other = EmitLog()
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: mine.record)
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "t", emit: other.record)
         let a = try harness.open("v")
         let (_, renderer) = try harness.attach(a)
         harness.frames.tick()
-        #expect(mine.sets.map(\.version) == [1])
+        #expect(harness.log.sets.map(\.version) == [2])
 
-        // A change still waiting for its frame.
         renderer.offer(Harness.offer(token: 7))
-        let reply = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: mine.record)
-        #expect(reply.epoch == a.epoch && reply.version == 2)
-        #expect(reply.slots.first?.offer?.token == 7)
+        let reply = harness.sessions.currentSlots(viewId: "v")
+        #expect(reply.version == 3 && reply.slots.first?.offer?.token == 7)
+        #expect(harness.log.sets.count == 1)
 
         harness.frames.tick()
-        // No duplicate for the re-subscriber; the frame still delivers it to the others.
-        #expect(mine.sets.map(\.version) == [1])
-        #expect(other.sets.map(\.version) == [1, 2])
-        #expect(other.sets.last == reply)
+        #expect(harness.log.sets.map(\.version) == [2, 3])
+        #expect(harness.log.sets.last == reply)
+        harness.frames.tick()
+        #expect(harness.log.sets.count == 2)
     }
 
-    @Test("a replacement fences its predecessor; the predecessor's epoch never reappears")
-    func replacementFencesPredecessor() throws {
+    @Test("requests between changes: the frame sends the newest list only")
+    func getThenChangeBeforeFrameEmitsOnlyLatest() throws {
         let harness = try Harness()
-        let log = EmitLog()
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
-
-        // A attaches one slot and is still waiting for its configuration: its lookup handed out a
-        // factory whose renderer has not attached yet.
         let a = try harness.open("v")
-        let (attachedA, rendererA) = try harness.attach(a)
-        let oldKey = try #require(rendererA.key)
-        let lateFactory = try #require(a.lookup("rating", "late"))
+        let (_, renderer) = try harness.attach(a)
+        #expect(harness.sessions.currentSlots(viewId: "v").version == 2)
+        renderer.offer(Harness.offer(token: 7))
+        #expect(harness.sessions.currentSlots(viewId: "v").version == 3)
+        renderer.offer(Harness.offer(token: 8))
         harness.frames.tick()
+        #expect(harness.log.sets.map(\.version) == [4])
+        #expect(harness.log.sets.first?.slots.first?.offer?.token == 8)
+    }
 
-        let b = try harness.open("v")
-        #expect(!a.isOpen && b.isOpen)
-        #expect(a.bind(oldKey, child: UIView()) == nil)
-        #expect(attachedA.retireCount == 1 && attachedA.surrenderCount == 0)
-        // The declared type stays claimed by the fenced session; another one is not.
-        #expect(a.lookup("rating", "hero") != nil)
-        #expect(a.lookup("other", "hero") == nil)
+    @Test("a slot seen only in a reply is cleared by an empty list")
+    func getOnlySlotThenClosePublishesEmpty() throws {
+        let endings: [(String, (Harness, HostedElementSession, PluginSlotRenderer) throws -> Void)] = [
+            ("close", { _, session, _ in session.close() }),
+            ("dispose", { _, _, renderer in renderer.disposed() }),
+            ("empty replacement", { harness, _, _ in _ = try harness.open("v") }),
+        ]
+        for (label, end) in endings {
+            let harness = try Harness()
+            let a = try harness.open("v")
+            let (_, renderer) = try harness.attach(a)
+            let reply = harness.sessions.currentSlots(viewId: "v")
+            #expect(reply.version == 2 && reply.slots.count == 1, "\(label)")
+            try end(harness, a, renderer)
+            harness.frames.tick()
+            #expect(harness.log.sets == [SlotSetV1(viewId: "v", version: 3, slots: [])], "\(label)")
+        }
+    }
 
-        // A's configuration completes after B opened: the late renderer gets no handle and its
-        // attachment ends at once; A's late close publishes nothing.
-        let lateRenderer = lateFactory()
-        let lateAttachment = FakeAttachment()
-        lateRenderer.attached(lateAttachment, context: harness.fixture.context())
-        #expect(lateAttachment.retireCount == 1)
-        #expect((lateRenderer as? PluginSlotRenderer)?.handle == nil)
+    @Test("requests during a pending close return the empty list that the frame sends")
+    func getDuringPendingClose() throws {
+        let harness = try Harness()
+        let a = try harness.open("v")
+        try harness.attach(a)
+        harness.frames.tick()
         a.close()
-        #expect(b.isOpen)
-
-        let (attachedB, _) = try harness.attach(b)
+        let empty = SlotSetV1(viewId: "v", version: 3, slots: [])
+        #expect(harness.sessions.currentSlots(viewId: "v") == empty)
+        #expect(harness.sessions.currentSlots(viewId: "v") == empty)
         harness.frames.tick()
-
-        let firstB = try #require(log.sets.firstIndex { $0.epoch == b.epoch })
-        #expect(log.sets[firstB...].allSatisfy { $0.epoch == b.epoch })
-        let last = try #require(log.sets.last)
-        #expect(last.epoch == b.epoch && last.slots.count == 1)
-        #expect(harness.sessions.current(viewId: "v") === b)
-        #expect(attachedB.retireCount == 0)
-        #expect(harness.frames.pending.isEmpty)
-    }
-
-    @Test("a send to a stale key is rejected and reaches no attachment")
-    func staleKeySendIsRejected() throws {
-        let harness = try Harness()
-        let a = try harness.open("v")
-        let (attachedA, rendererA) = try harness.attach(a)
-        let keyA = try #require(rendererA.key)
-
-        let b = try harness.open("v")
-        let (attachedB, rendererB) = try harness.attach(b)
-        let keyB = try #require(rendererB.key)
-        // Handles are scoped per epoch: B reuses A's handle under its own epoch.
-        #expect(keyA.handle == keyB.handle && keyA.epoch != keyB.epoch)
-
-        // A's key, sent through the current session (the router's path) and through A itself.
-        #expect(!b.send(keyA, payload: ["probe": "A"]))
-        #expect(!a.send(keyA, payload: ["probe": "A"]))
-        #expect(!b.send(SlotKey(epoch: b.epoch, handle: "unknown"), payload: [:]))
-        #expect(attachedA.sent.isEmpty && attachedB.sent.isEmpty)
-
-        // B's own key goes to B's attachment only.
-        #expect(b.send(keyB, payload: ["probe": "B"]))
-        #expect(attachedB.sent.count == 1 && attachedB.sent.first?["probe"] as? String == "B")
-        #expect(attachedA.sent.isEmpty)
-
-        // After a surrender the key is stale too.
-        b.surrender(keyB)
-        #expect(!b.send(keyB, payload: ["probe": "B"]))
-        #expect(attachedB.sent.count == 1)
-    }
-
-    @Test("a repeated or stale surrender does not reach the attachment again")
-    func repeatSurrenderReachesTheAttachmentOnce() throws {
-        let harness = try Harness()
-        let log = EmitLog()
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
-        let a = try harness.open("v")
-        let (attachment, renderer) = try harness.attach(a)
-        let (other, otherRenderer) = try harness.attach(a, id: "second")
-        harness.frames.tick()
-        let key = try #require(renderer.key)
-
-        a.surrender(SlotKey(epoch: a.epoch + 1, handle: key.handle))
-        #expect(attachment.surrenderCount == 0)
-
-        a.surrender(key)
-        a.surrender(key)
-        #expect(attachment.surrenderCount == 1)
-        // The UIBuilder disposal after the surrender is a no-op for the session.
-        renderer.disposed()
-
-        harness.frames.tick()
-        #expect(log.sets.last?.slots.map(\.handle) == [otherRenderer.key?.handle].compactMap { $0 })
-        #expect(other.surrenderCount == 0)
-    }
-
-    @Test("closing the runtime surrenders live attachments and releases every route and subscription")
-    func closeRuntimeReleasesEverything() throws {
-        let harness = try Harness()
-        let log = EmitLog()
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
-        _ = harness.sessions.subscribe(viewId: "w", subscriptionId: "t", emit: log.record)
-        let a = try harness.open("v")
-        let w = try harness.open("w")
-        let (attachedA, rendererA) = try harness.attach(a)
-        let (attachedW, _) = try harness.attach(w)
-        let (gone, goneRenderer) = try harness.attach(w, id: "gone")
-        w.surrender(try #require(goneRenderer.key))
-        let lateFactory = try #require(a.lookup("rating", "late"))
-        #expect(harness.frames.pending.count == 1)
-
-        harness.sessions.closeRuntime()
-
-        // Runtime loss: renderer-dependent occurrences fall back (surrender), never a bare retire.
-        #expect(attachedA.surrenderCount == 1 && attachedA.retireCount == 0)
-        #expect(attachedW.surrenderCount == 1 && attachedW.retireCount == 0)
-        #expect(gone.surrenderCount == 1)
-        #expect(harness.frames.pending.isEmpty)
-        #expect(harness.sessions.subscriptionCount == 0)
+        #expect(harness.log.sets.map(\.version) == [2, 3])
+        #expect(harness.log.sets.last == empty)
         #expect(harness.sessions.routeCount == 0)
-        #expect(harness.sessions.attachmentCount == 0)
-        #expect(!a.isOpen && !w.isOpen)
-        #expect(a.lookup("rating", "hero") != nil)
-        #expect(a.lookup("other", "hero") == nil)
-        #expect(harness.sessions.current(viewId: "v") == nil)
-
-        // Nothing reaches the old listeners, the old keys are stale, a late attach falls back.
-        harness.frames.tick()
-        #expect(log.sets.isEmpty)
-        #expect(!a.send(try #require(rendererA.key), payload: [:]))
-        let late = FakeAttachment()
-        lateFactory().attached(late, context: harness.fixture.context())
-        #expect(late.surrenderCount == 1 && late.retireCount == 0)
-        a.close()
-        #expect(harness.frames.pending.isEmpty)
-
-        // The next runtime starts from the no-host set with a newer epoch.
-        #expect(harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record).epoch == nil)
-        let next = try harness.open("v")
-        #expect(next.epoch > w.epoch)
+        #expect(harness.sessions.currentSlots(viewId: "v").version == 4)
     }
 
-    @Test("at most one publication per frame for the whole registry")
+    @Test("an empty session that replaces an empty one sends nothing")
+    func emptyReplacementIsSilent() throws {
+        let harness = try Harness()
+        _ = try harness.open("v")
+        _ = try harness.open("v")
+        harness.frames.tick()
+        #expect(harness.log.sets.isEmpty)
+        #expect(harness.sessions.currentSlots(viewId: "v").version == 1)
+    }
+
+    @Test("a session opened before the close was flushed takes the view over")
+    func reopenBeforeCloseFlushUsesSuccessor() throws {
+        let harness = try Harness()
+        let a = try harness.open("v")
+        try harness.attach(a)
+        harness.frames.tick()
+        a.close()
+        let b = try harness.open("v")
+        let (_, rendererB) = try harness.attach(b)
+        harness.frames.tick()
+        #expect(harness.log.sets.map(\.version) == [2, 3])
+        #expect(harness.log.sets.last?.slots.map(\.handle) == [try #require(rendererB.handle)])
+        #expect(harness.sessions.current(viewId: "v") === b)
+    }
+
+    @Test("a runtime lost while a list is delivered drops the lists that are not sent yet")
+    func runtimeLostDuringFirstEmitDropsRest() throws {
+        let harness = try Harness()
+        try harness.attach(harness.open("v"))
+        try harness.attach(harness.open("w"))
+        harness.log.onEmit = { _ in harness.sessions.closeRuntime() }
+        harness.frames.tick()
+        #expect(harness.log.sets.count == 1)
+        #expect(harness.sessions.routeCount == 0)
+        harness.frames.tick()
+        #expect(harness.log.sets.count == 1)
+    }
+
+    @Test("a listener that changes the registry does not make another view miss its list")
+    func reentrantListenerDoesNotStarveOtherViews() throws {
+        let harness = try Harness()
+        try harness.attach(harness.open("v"))
+        try harness.attach(harness.open("w"))
+        harness.log.onEmit = { set in
+            guard set.viewId == "v" else { return }
+            do { try harness.attach(harness.open("x")) } catch { Issue.record(error) }
+        }
+        harness.frames.tick()
+        #expect(harness.log.sets.map(\.viewId).sorted() == ["v", "w"])
+        // The change made by the listener waits for the next frame.
+        #expect(harness.frames.pending.count == 1)
+        harness.frames.tick()
+        #expect(harness.log.sets.count == 3)
+        #expect(harness.log.sets.last?.viewId == "x" && harness.log.sets.last?.slots.count == 1)
+    }
+
+    @Test("a closed view sends one empty list and is forgotten, also when nobody listens")
+    func closedViewSendsOneEmptyListAndIsForgotten() throws {
+        for listens in [true, false] {
+            let harness = try Harness()
+            if !listens { harness.sessions.onChanged = nil }
+            let a = try harness.open("v")
+            try harness.attach(a)
+            harness.frames.tick()
+            a.close()
+            harness.frames.tick()
+            #expect(harness.log.sets.map(\.version) == (listens ? [2, 3] : []))
+            #expect(harness.log.sets.last?.slots.isEmpty != false)
+            #expect(harness.sessions.routeCount == 0)
+            harness.frames.tick()
+            #expect(harness.log.sets.count == (listens ? 2 : 0))
+        }
+    }
+
+    @Test("at most one list per view and frame")
     func atMostOnePublicationPerFrame() throws {
         let harness = try Harness()
-        let log = EmitLog()
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
-        _ = harness.sessions.subscribe(viewId: "w", subscriptionId: "t", emit: log.record)
-
+        let log = harness.log
         let a = try harness.open("v")
         let w = try harness.open("w")
         let (_, first) = try harness.attach(a)
@@ -310,7 +242,7 @@ struct ElementSessionTests {
         #expect(harness.frames.posted == 1)
         harness.frames.tick()
         #expect(log.sets.map(\.viewId).sorted() == ["v", "w"])
-        #expect(log.sets.first { $0.viewId == "v" }?.version == 1)
+        #expect(log.sets.map(\.version) == [3, 4])
         #expect(log.sets.first { $0.viewId == "v" }?.slots.count == 2)
 
         // A change that is not material posts no frame.
@@ -319,14 +251,14 @@ struct ElementSessionTests {
         second.offer(Harness.offer(token: 1))
         #expect(harness.frames.posted == 1)
 
-        // Attach and dispose within one frame: the set is unchanged, nothing is published.
+        // Attach and dispose within one frame: the list is unchanged, nothing is sent.
         let (_, transient) = try harness.attach(a, id: "transient")
         transient.disposed()
         #expect(harness.frames.posted == 2)
         harness.frames.tick()
         #expect(log.sets.count == 2)
 
-        // A content change bumps the version once, however many changes the frame holds.
+        // However many changes the frame holds, one new version.
         try harness.fixture.setRating(5)
         first.update(context: harness.fixture.context())
         first.offer(Harness.offer(token: 2))
@@ -334,28 +266,203 @@ struct ElementSessionTests {
         #expect(harness.frames.posted == 3)
         harness.frames.tick()
         let v = try #require(log.sets.last)
-        #expect(v.viewId == "v" && v.version == 2)
+        #expect(log.sets.count == 3 && v.viewId == "v" && v.version == 5)
         #expect(v.slots.first?.contentVersion == 2)
         #expect(v.slots.first?.context.bindings["rating"] == .number(5))
 
-        // A change made while emitting goes to the next frame.
-        let reentrant = EmitLog()
-        reentrant.onEmit = { _ in first.offer(Harness.offer(token: 4)) }
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: reentrant.record)
+        // A change made by the listener goes to the next frame.
+        log.onEmit = { _ in first.offer(Harness.offer(token: 4)) }
         second.offer(Harness.offer(token: 5))
         harness.frames.tick()
-        #expect(reentrant.sets.map(\.version) == [3])
+        #expect(log.sets.map(\.version) == [3, 4, 5, 6])
         #expect(harness.frames.pending.count == 1)
-        reentrant.onEmit = nil
+        log.onEmit = nil
         harness.frames.tick()
-        #expect(reentrant.sets.map(\.version) == [3, 4])
+        #expect(log.sets.map(\.version) == [3, 4, 5, 6, 7])
+    }
+
+    // MARK: - Handles and sessions
+
+    @Test("a replacement fences its predecessor; the predecessor never changes the list again")
+    func replacementFencesPredecessor() throws {
+        let harness = try Harness()
+
+        // A attaches one slot and is still waiting for its configuration: its lookup handed out a
+        // factory whose renderer has not attached yet.
+        let a = try harness.open("v")
+        let (attachedA, rendererA) = try harness.attach(a)
+        let handleA = try #require(rendererA.handle)
+        let lateFactory = try #require(a.lookup("rating", "late"))
+        harness.frames.tick()
+
+        let b = try harness.open("v")
+        #expect(!a.isOpen && b.isOpen)
+        #expect(a.bind(handleA, child: UIView()) == nil)
+        #expect(attachedA.retireCount == 1 && attachedA.surrenderCount == 0)
+        // The declared type stays claimed by the fenced session; another one is not.
+        #expect(a.lookup("rating", "hero") != nil)
+        #expect(a.lookup("other", "hero") == nil)
+
+        // A's configuration completes after B opened: the late renderer gets no handle and its
+        // attachment ends at once.
+        let lateRenderer = lateFactory()
+        let lateAttachment = FakeAttachment()
+        lateRenderer.attached(lateAttachment, context: harness.fixture.context())
+        #expect(lateAttachment.retireCount == 1)
+        #expect((lateRenderer as? PluginSlotRenderer)?.handle == nil)
+
+        let (attachedB, rendererB) = try harness.attach(b)
+        harness.frames.tick()
+        let sent = harness.log.sets
+        #expect(sent.count == 2)
+        #expect(sent.last?.slots.map(\.handle) == [try #require(rendererB.handle)])
+
+        // A's late close sends nothing and leaves B current.
+        a.close()
+        #expect(harness.frames.pending.isEmpty)
+        harness.frames.tick()
+        #expect(harness.log.sets == sent)
+        #expect(b.isOpen && harness.sessions.current(viewId: "v") === b)
+        #expect(attachedA.retireCount == 1 && attachedB.retireCount == 0)
+    }
+
+    @Test("a send to a stale handle is rejected and reaches no attachment")
+    func staleHandleSendIsRejected() throws {
+        let harness = try Harness()
+        let (attachedA, rendererA) = try harness.attach(harness.open("v"))
+        let handleA = try #require(rendererA.handle)
+        let (attachedB, rendererB) = try harness.attach(harness.open("v"))
+        let handleB = try #require(rendererB.handle)
+        #expect(handleA != handleB)
+
+        #expect(!harness.sessions.send(handleA, payload: ["probe": "A"]))
+        #expect(!harness.sessions.send("unknown", payload: [:]))
+        #expect(attachedA.sent.isEmpty && attachedB.sent.isEmpty)
+
+        // B's own handle goes to B's attachment only.
+        #expect(harness.sessions.send(handleB, payload: ["probe": "B"]))
+        #expect(attachedB.sent.count == 1 && attachedB.sent.first?["probe"] as? String == "B")
+        #expect(attachedA.sent.isEmpty)
+
+        // After a surrender the handle is stale too.
+        harness.sessions.surrender(handleB)
+        #expect(!harness.sessions.send(handleB, payload: ["probe": "B"]))
+        #expect(attachedB.sent.count == 1)
+    }
+
+    @Test("a handle of the replaced session does not bind in the new one")
+    func oldHandleDoesNotBindInTheNewSession() throws {
+        let harness = try Harness()
+        let (attachedA, rendererA) = try harness.attach(harness.open("v"))
+        let b = try harness.open("v")
+        let (attachedB, rendererB) = try harness.attach(b)
+        let handleB = try #require(rendererB.handle)
+        let binding = try #require(b.bind(handleB, child: UIView()))
+
+        #expect(b.bind(try #require(rendererA.handle), child: UIView()) == nil)
+        #expect(binding.isBound)
+        #expect(attachedA.boundChildren.isEmpty && attachedB.boundChildren.count == 1)
+    }
+
+    @Test("a live handle of another view does not bind")
+    func foreignLiveHandleCannotBindInOtherSession() throws {
+        let harness = try Harness()
+        let v = try harness.open("v"), w = try harness.open("w")
+        let (attachedV, rendererV) = try harness.attach(v)
+        let (attachedW, rendererW) = try harness.attach(w)
+        let handleV = try #require(rendererV.handle), handleW = try #require(rendererW.handle)
+        let bindingV = try #require(v.bind(handleV, child: UIView()))
+        let bindingW = try #require(w.bind(handleW, child: UIView()))
+
+        #expect(v.bind(handleW, child: UIView()) == nil)
+        #expect(bindingV.isBound && bindingW.isBound)
+        #expect(attachedV.boundChildren.count == 1 && attachedW.boundChildren.count == 1)
+    }
+
+    @Test("a surrender ends the slot of its own view only")
+    func surrenderReachesOnlyItsOwnView() throws {
+        let harness = try Harness()
+        let (attachedV, rendererV) = try harness.attach(harness.open("v"))
+        let (attachedW, rendererW) = try harness.attach(harness.open("w"))
+
+        harness.sessions.surrender(try #require(rendererV.handle))
+        #expect(attachedV.surrenderCount == 1 && attachedW.surrenderCount == 0)
+        #expect(harness.sessions.send(try #require(rendererW.handle), payload: [:]))
+        #expect(attachedW.sent.count == 1)
+    }
+
+    @Test("a repeated or stale surrender does not reach the attachment again")
+    func repeatSurrenderReachesTheAttachmentOnce() throws {
+        let harness = try Harness()
+        let a = try harness.open("v")
+        let (attachment, renderer) = try harness.attach(a)
+        let (other, otherRenderer) = try harness.attach(a, id: "second")
+        harness.frames.tick()
+        let handle = try #require(renderer.handle)
+
+        harness.sessions.surrender("unknown")
+        #expect(attachment.surrenderCount == 0)
+
+        harness.sessions.surrender(handle)
+        harness.sessions.surrender(handle)
+        #expect(attachment.surrenderCount == 1)
+        // The UIBuilder disposal after the surrender is a no-op for the session.
+        renderer.disposed()
+
+        harness.frames.tick()
+        #expect(harness.log.sets.last?.slots.map(\.handle) == [try #require(otherRenderer.handle)])
+        #expect(other.surrenderCount == 0)
+    }
+
+    @Test("closing the runtime surrenders live attachments and forgets every view")
+    func closeRuntimeReleasesEverything() throws {
+        let harness = try Harness()
+        let a = try harness.open("v")
+        let w = try harness.open("w")
+        let (attachedA, rendererA) = try harness.attach(a)
+        let (attachedW, _) = try harness.attach(w)
+        let (gone, goneRenderer) = try harness.attach(w, id: "gone")
+        w.surrender(try #require(goneRenderer.handle))
+        let lateFactory = try #require(a.lookup("rating", "late"))
+        #expect(harness.frames.pending.count == 1)
+        let lastVersion = harness.sessions.currentSlots(viewId: "v").version
+
+        harness.sessions.closeRuntime()
+
+        // Runtime loss: renderer-dependent occurrences fall back (surrender), never a bare retire.
+        #expect(attachedA.surrenderCount == 1 && attachedA.retireCount == 0)
+        #expect(attachedW.surrenderCount == 1 && attachedW.retireCount == 0)
+        #expect(gone.surrenderCount == 1)
+        #expect(harness.frames.pending.isEmpty)
+        #expect(harness.sessions.routeCount == 0)
+        #expect(harness.sessions.attachmentCount == 0)
+        #expect(!a.isOpen && !w.isOpen)
+        #expect(a.lookup("rating", "hero") != nil)
+        #expect(a.lookup("other", "hero") == nil)
+        #expect(harness.sessions.current(viewId: "v") == nil)
+
+        // The waiting list is not sent, the old handles are stale, a late attach falls back.
+        harness.frames.tick()
+        #expect(harness.log.sets.isEmpty)
+        let oldHandle = try #require(rendererA.handle)
+        #expect(!harness.sessions.send(oldHandle, payload: [:]))
+        let late = FakeAttachment()
+        lateFactory().attached(late, context: harness.fixture.context())
+        #expect(late.surrenderCount == 1 && late.retireCount == 0)
+        a.close()
+        #expect(harness.frames.pending.isEmpty)
+
+        // The next runtime continues both counters.
+        let empty = harness.sessions.currentSlots(viewId: "v")
+        #expect(empty.slots.isEmpty && empty.version > lastVersion)
+        let (_, nextRenderer) = try harness.attach(harness.open("v"))
+        #expect(try #require(nextRenderer.handle) != oldHandle)
     }
 
     @Test("a takeover by a node with another payload, and back, reaches the slot")
     func takeoverDeliversTheOwnersDeclaration() async throws {
         let harness = try Harness()
-        let log = EmitLog()
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
+        let log = harness.log
         let session = try harness.open("v", types: ["rating"])
         let flow = try TwoNodeFlow(resolver: session.resolver)
 
@@ -389,8 +496,7 @@ struct ElementSessionTests {
     @Test("the resolver is one stable composite that claims the declared types through the real host")
     func resolverClaimsDeclaredTypesThroughTheRealHost() throws {
         let harness = try Harness()
-        let log = EmitLog()
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
+        let log = harness.log
         let session = try harness.open("v", types: ["rating"])
         let resolver = try #require(session.resolver as? AdaptyUIHostedElements)
         #expect(session.resolver as AnyObject === resolver)
@@ -432,7 +538,7 @@ struct ElementSessionTests {
         session.close()
         #expect(attachment.isRetired && !registry.isSurrendered(occurrence))
         harness.frames.tick()
-        #expect(log.sets.last?.slots == [] && log.sets.last?.epoch == session.epoch)
+        #expect(log.sets.last?.slots == [])
 
         // Runtime loss surrenders a real attachment.
         let next = try harness.open("v", types: ["rating"])
@@ -447,15 +553,15 @@ struct ElementSessionTests {
         #expect(live.isRetired && nextRegistry.isSurrendered(occurrence))
     }
 
-    @Test("a live key binds through its attachment; a stale key does not")
+    @Test("a live handle binds through its attachment; a stale one does not")
     func bindRoutesToTheAttachment() throws {
         let harness = try Harness()
         let a = try harness.open("v")
         let (attachment, renderer) = try harness.attach(a)
-        let key = try #require(renderer.key)
+        let handle = try #require(renderer.handle)
         let child = UIView()
 
-        let binding = try #require(a.bind(key, child: child))
+        let binding = try #require(a.bind(handle, child: child))
         #expect(attachment.boundChildren.count == 1 && attachment.boundChildren.first === child)
         let inner = try #require(attachment.bindings.first)
         #expect(binding.isBound)
@@ -464,22 +570,31 @@ struct ElementSessionTests {
         binding.unbind()
         #expect(!binding.isBound && !inner.isBound)
 
-        #expect(a.bind(SlotKey(epoch: a.epoch + 1, handle: key.handle), child: child) == nil)
+        #expect(a.bind("unknown", child: child) == nil)
         a.close()
-        #expect(a.bind(key, child: child) == nil)
+        #expect(a.bind(handle, child: child) == nil)
         #expect(attachment.boundChildren.count == 1)
     }
 
-    @Test("handles are opaque, valid on the wire and unique within an epoch")
-    func handlesAreOpaqueAndUniquePerEpoch() throws {
-        let harness = try Harness()
-        let a = try harness.open("v")
+    @Test("handles are valid on the wire and never repeat in the process")
+    func handlesAreUniqueInTheProcess() throws {
+        let first = try Harness(counters: .process), second = try Harness(counters: .process)
         var handles: [String] = []
-        for index in 0 ..< 40 {
-            let (_, renderer) = try harness.attach(a, id: "e\(index)")
-            handles.append(try #require(renderer.key?.handle))
+        func attachSome(_ harness: Harness, _ viewId: String) throws {
+            let session = try harness.open(viewId)
+            for index in 0 ..< 10 {
+                let (_, renderer) = try harness.attach(session, id: "e\(index)")
+                handles.append(try #require(renderer.handle))
+            }
         }
-        #expect(Set(handles).count == handles.count)
+        for harness in [first, second] {
+            try attachSome(harness, "v")
+            try attachSome(harness, "w")
+        }
+        try attachSome(first, "v")
+        first.sessions.closeRuntime()
+        try attachSome(first, "v")
+        #expect(handles.count == 60 && Set(handles).count == 60)
         #expect(handles.allSatisfy(SlotWire.isValidHandle))
     }
 
@@ -494,54 +609,34 @@ struct ElementSessionTests {
         #expect(session.isOpen && harness.sessions.current(viewId: "v") === session)
     }
 
-    @Test("epochs are process-monotonic across registries")
-    func epochsAreProcessMonotonic() throws {
-        let first = HostedElementSessions(scheduler: FakeFrames())
-        let second = HostedElementSessions(scheduler: FakeFrames())
-        let e1 = try #require(first.open(viewId: "v", types: ["rating"])).epoch
-        let e2 = try #require(second.open(viewId: "v", types: ["rating"])).epoch
-        let e3 = try #require(first.open(viewId: "w", types: ["rating"])).epoch
-        #expect(e1 >= 1 && e2 > e1 && e3 > e2)
-        #expect(e3 <= SlotWire.maxCounter)
-    }
-
-    @Test("an emit that changes the registry does not make another subscriber miss its set")
-    func reentrantEmitDoesNotStarveOthers() throws {
-        let harness = try Harness()
-        let first = EmitLog(), second = EmitLog(), dropped = EmitLog()
-        first.onEmit = { _ in
-            harness.sessions.unsubscribe(subscriptionId: "s")
-            harness.sessions.unsubscribe(subscriptionId: "u")
-            _ = try? harness.open("x")
+    @Test("versions grow in the order the lists were written, across registries and runtimes")
+    func versionsAreUniqueInTheProcess() throws {
+        let first = try Harness(counters: .process), second = try Harness(counters: .process)
+        var versions: [Int64] = []
+        func write(_ harness: Harness, _ viewId: String) throws {
+            let session = try harness.open(viewId)
+            versions.append(harness.sessions.currentSlots(viewId: viewId).version)
+            try harness.attach(session)
+            versions.append(harness.sessions.currentSlots(viewId: viewId).version)
         }
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: first.record)
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "t", emit: second.record)
-        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "u", emit: dropped.record)
-        let a = try harness.open("v")
-        try harness.attach(a)
-        harness.frames.tick()
-        #expect(first.sets.count == 1)
-        #expect(second.sets.count == 1 && second.sets.first == first.sets.first)
-        // A subscription removed by an earlier listener gets nothing.
-        #expect(dropped.sets.isEmpty)
-        #expect(harness.sessions.subscriptionCount == 1)
-        // The registry change made by the listener waits for the next frame.
-        #expect(harness.frames.pending.count == 1)
+        try write(first, "v")
+        try write(second, "v")
+        try write(first, "w")
+        first.sessions.closeRuntime()
+        versions.append(first.sessions.currentSlots(viewId: "v").version)
+        try write(first, "v")
+        try write(second, "w")
+        #expect(versions.count == 11)
+        #expect(zip(versions, versions.dropFirst()).allSatisfy { $0 < $1 }, "\(versions)")
+        #expect(versions.allSatisfy { (1 ... SlotWire.maxCounter).contains($0) })
     }
 
-    @Test("an unobserved closed host is forgotten; a new subscriber starts at null")
-    func unobservedClosedRouteIsPruned() throws {
-        let harness = try Harness()
-        let a = try harness.open("v")
-        try harness.attach(a)
-        harness.frames.tick()
-        a.close()
-        harness.frames.tick()
-        #expect(harness.sessions.routeCount == 0)
-        #expect(harness.sessions.subscribe(viewId: "v", subscriptionId: "s") { _ in }.epoch == nil)
-        harness.sessions.unsubscribe(subscriptionId: "s")
-        harness.sessions.unsubscribe(subscriptionId: "s")
-        #expect(harness.sessions.routeCount == 0)
+    @Test("the last version of the wire range is used")
+    func theLastVersionIsUsed() throws {
+        let harness = try Harness(counters: SlotCounters(lastVersion: 9_007_199_254_740_990))
+        let last = harness.sessions.currentSlots(viewId: "v")
+        #expect(last.version == 9_007_199_254_740_991)
+        #expect(try SlotWire.decode(SlotSetV1.self, from: SlotWire.encode(last)) == last)
     }
 
     // MARK: - Fallback of an ended session
@@ -585,10 +680,10 @@ struct ElementSessionTests {
             let flow = try FallbackFlow(resolver: a.resolver)
             try await flow.waitUntil { a.records().count == 1 }
 
-            let key = SlotKey(epoch: a.epoch, handle: try #require(a.records().first?.handle))
+            let handle = try #require(a.records().first?.handle)
             let child = UIButton(frame: CGRect(x: 0, y: 0, width: 80, height: 40))
             child.accessibilityIdentifier = "content:hero"
-            let binding = try #require(a.bind(key, child: child))
+            let binding = try #require(a.bind(handle, child: child))
             binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
             try await flow.waitUntil { flow.usable == ["content:hero"] }
             let made = global.made["cta:hero", default: 0]
@@ -622,15 +717,6 @@ struct ElementSessionTests {
 private final class Box<Value> {
     var value: Value
     init(_ value: Value) { self.value = value }
-}
-
-@MainActor
-private final class EpochCounter {
-    var last: Int64 = 0
-    func next() -> Int64 {
-        last += 1
-        return last
-    }
 }
 
 @MainActor
@@ -683,6 +769,8 @@ private final class FakeAttachment: AdaptySlotAttachment {
 
     func bind(child: UIView) -> (any AdaptySlotBinding)? {
         guard !isEnded else { return nil }
+        // A second bind replaces the first, as in UIBuilder.
+        bindings.last?.unbind()
         boundChildren.append(child)
         bindings.append(FakeBinding())
         return bindings.last
@@ -968,13 +1056,15 @@ private struct Harness {
     let frames: FakeFrames
     let fixture: SessionContextFixture
     let sessions: HostedElementSessions
+    /// Every list given to `onChanged`.
+    let log = EmitLog()
 
-    init() throws {
+    init(counters: SlotCounters = SlotCounters()) throws {
         let frames = FakeFrames()
-        let epochs = EpochCounter()
         self.frames = frames
         fixture = try SessionContextFixture()
-        sessions = HostedElementSessions(scheduler: frames, nextEpoch: { epochs.next() })
+        sessions = HostedElementSessions(scheduler: frames, counters: counters)
+        sessions.onChanged = log.record
     }
 
     static func offer(token: Int64) -> AdaptySlotOffer {
@@ -993,13 +1083,6 @@ private struct Harness {
         let attachment = FakeAttachment()
         renderer.attached(attachment, context: fixture.context())
         return (attachment, renderer)
-    }
-}
-
-private extension PluginSlotRenderer {
-    var key: SlotKey? {
-        guard let handle, let epoch = session?.epoch else { return nil }
-        return SlotKey(epoch: epoch, handle: handle)
     }
 }
 

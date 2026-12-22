@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "adapty_ui_get_custom_elements",
+    "view_id": "v1"
+  },
+  "response": {
+    "success": {
+      "view_id": "v1",
+      "version": 1,
+      "slots": []
+    }
+  }
+}

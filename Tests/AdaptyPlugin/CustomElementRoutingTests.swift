@@ -19,53 +19,25 @@ import UIKit
 struct CustomElementRoutingTests {
     // MARK: - Requests
 
-    @Test("subscribe routes and returns the fixture shape, epoch written as null")
-    func subscribeRoutesAndReturnsTheFixtureShape() async throws {
+    @Test("the list request returns the fixture shape; with a session it returns the newest list")
+    func getReturnsTheFixtureShape() async throws {
         let harness = try Harness()
         defer { harness.restore() }
 
-        let (response, raw) = try harness.callFixture("subscribe-no-host.json")
-        expectJSONEqual(try Fixtures.response("subscribe-no-host.json"), response, "subscribe reply")
-        #expect(raw.contains(#""epoch":null"#))
-        #expect(harness.sessions.subscriptionCount == 1)
+        let (response, _) = try harness.callFixture("get-empty.json")
+        expectJSONEqual(try Fixtures.response("get-empty.json"), response, "empty list")
+        #expect(harness.sessions.routeCount == 0 && harness.frames.posted == 0)
 
-        // RN passes the method next to arguments without it.
-        let again = try harness.call(SlotWire.methodSubscribe, ["view_id": "v1", "subscription_id": "s1"])
-        expectJSONEqual(try Fixtures.response("subscribe-no-host.json"), again, "re-subscribe reply")
-        #expect(harness.sessions.subscriptionCount == 1)
-        #expect(harness.frames.posted == 0)
-
-        // With a host, the reply carries the newest set, an unpublished change included.
+        // RN passes the method next to arguments without it. An unsent change is included.
         let session = try harness.open()
-        _ = try harness.attach(session, FakeAttachment())
-        let newest = try #require(try harness.call(SlotWire.methodSubscribe, ["view_id": "v1", "subscription_id": "s2"]) as? [String: Any])
-        let success = try #require(newest["success"] as? [String: Any])
-        let snapshot = try #require(success["snapshot"] as? [String: Any])
-        #expect(success["subscription_id"] as? String == "s2")
-        #expect(snapshot["epoch"] as? Int == 1 && snapshot["version"] as? Int == 1)
-        #expect((snapshot["slots"] as? [Any])?.count == 1)
-    }
-
-    @Test("unsubscribe routes and returns the fixture shape; repeating it is harmless")
-    func unsubscribeRoutesAndReturnsTheFixtureShape() async throws {
-        let harness = try Harness()
-        defer { harness.restore() }
-
-        _ = try harness.callFixture("subscribe-no-host.json")
-        let session = try harness.open()
-        harness.frames.tick()
-        #expect(harness.handler.events.count == 1)
-
-        let (response, _) = try harness.callFixture("unsubscribe.json")
-        expectJSONEqual(try Fixtures.response("unsubscribe.json"), response, "unsubscribe reply")
-        #expect(harness.sessions.subscriptionCount == 0)
-        let (repeated, _) = try harness.callFixture("unsubscribe.json")
-        expectJSONEqual(try Fixtures.response("unsubscribe.json"), repeated, "repeated unsubscribe reply")
-
-        // No event after unsubscribe.
-        _ = try harness.attach(session, FakeAttachment())
-        harness.frames.tick()
-        #expect(harness.handler.events.count == 1)
+        let renderer = try harness.attach(session, FakeAttachment())
+        let reply = try #require(try harness.call(SlotWire.methodGet, ["view_id": "v1"]) as? [String: Any])
+        let list = try #require(reply["success"] as? [String: Any])
+        #expect(list["view_id"] as? String == "v1")
+        #expect(try #require(list["version"] as? Int) >= 2)
+        let slots = try #require(list["slots"] as? [[String: Any]])
+        #expect(slots.map { $0["handle"] as? String } == [renderer.handle])
+        #expect(harness.handler.events.isEmpty)
     }
 
     @Test("send routes to the attachment and replies in the fixture shape")
@@ -73,7 +45,6 @@ struct CustomElementRoutingTests {
         let harness = try Harness()
         defer { harness.restore() }
         let session = try harness.open()
-        #expect(session.epoch == 1)
         let attachment = FakeAttachment()
         let renderer = try harness.attach(session, attachment)
         #expect(renderer.handle == "h1")
@@ -96,8 +67,8 @@ struct CustomElementRoutingTests {
         expectJSONEqual(try Fixtures.response("send-rejected.json"), rejected, "rejected")
     }
 
-    @Test("a send without a current session or with a stale key is rejected")
-    func sendWithoutSessionOrStaleKeyIsRejected() async throws {
+    @Test("a send without a session or with a stale handle is rejected")
+    func sendWithoutSessionOrStaleHandleIsRejected() async throws {
         let harness = try Harness()
         defer { harness.restore() }
         let rejected = try Fixtures.response("send-rejected.json")
@@ -111,11 +82,7 @@ struct CustomElementRoutingTests {
         let attachment = FakeAttachment()
         _ = try harness.attach(a, attachment)
 
-        // Another epoch, another handle.
         var request = try #require(Fixtures.request("send-rejected.json") as? [String: Any])
-        request["epoch"] = 2
-        expectJSONEqual(rejected, try harness.call(SlotWire.methodSend, request), "stale epoch")
-        request["epoch"] = 1
         request["handle"] = "h2"
         expectJSONEqual(rejected, try harness.call(SlotWire.methodSend, request), "unknown handle")
 
@@ -126,7 +93,7 @@ struct CustomElementRoutingTests {
         #expect(attachment.sent.isEmpty)
     }
 
-    @Test("surrender is idempotent: a stale key is also true, the attachment surrenders once")
+    @Test("surrender is idempotent: a stale handle is also true, the attachment surrenders once")
     func surrenderIsIdempotent() async throws {
         let harness = try Harness()
         defer { harness.restore() }
@@ -147,6 +114,26 @@ struct CustomElementRoutingTests {
         #expect(attachment.surrenderCount == 1)
     }
 
+    @Test("a late surrender after a replacement leaves the successor alone")
+    func lateSurrenderAfterReplacementLeavesTheSuccessor() throws {
+        let harness = try Harness()
+        defer { harness.restore() }
+        let attachmentA = FakeAttachment(), attachmentB = FakeAttachment()
+        let handleA = try #require(try harness.attach(harness.open(), attachmentA).handle)
+        let b = try harness.open()
+        let handleB = try #require(try harness.attach(b, attachmentB).handle)
+
+        func success(_ method: String, _ args: [String: Any]) throws -> Bool? {
+            (try harness.call(method, args) as? [String: Any])?["success"] as? Bool
+        }
+        #expect(try success(SlotWire.methodSurrender, ["handle": handleA]) == true)
+        #expect(try success(SlotWire.methodSurrender, ["handle": "unknown"]) == true)
+        #expect(attachmentA.surrenderCount == 0 && attachmentB.surrenderCount == 0)
+        #expect(try success(SlotWire.methodSend, ["handle": handleB, "payload": ["n": 1]]) == true)
+        #expect(attachmentB.sent.count == 1)
+        #expect(b.bind(handleB, child: UIView())?.isBound == true)
+    }
+
     @Test("the ordered entry preserves the call order up to the flow script")
     func orderedEntryPreservesCallOrder() throws {
         let harness = try Harness()
@@ -158,8 +145,7 @@ struct CustomElementRoutingTests {
 
         var send = try #require(Fixtures.request("send-accepted.json") as? [String: Any])
         send["handle"] = try #require(session.records().first?.handle)
-        send["epoch"] = session.epoch
-        let surrender: [String: Any] = ["view_id": "v1", "epoch": session.epoch, "handle": send["handle"] ?? ""]
+        let surrender: [String: Any] = ["handle": send["handle"] ?? ""]
         func message(_ probe: String) -> [String: Any] {
             var copy = send
             copy["payload"] = ["probe": probe]
@@ -185,13 +171,12 @@ struct CustomElementRoutingTests {
         let attachment = FakeAttachment()
         _ = try harness.attach(session, attachment)
 
-        for name in ["subscribe-no-host.json", "unsubscribe.json", "send-accepted.json", "surrender.json"] {
+        for name in ["get-empty.json", "send-accepted.json", "surrender.json"] {
             let data = await AdaptyPlugin.execute(withJson: try Fixtures.body(name))
             let response = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
             #expect(response["success"] == nil && response["error"] != nil, "\(name)")
         }
         #expect(attachment.sent.isEmpty && attachment.surrenderCount == 0)
-        #expect(harness.sessions.subscriptionCount == 0)
     }
 
     @Test("the ordered entry answers a malformed request with the decoding error and ignores other methods")
@@ -210,17 +195,13 @@ struct CustomElementRoutingTests {
             return copy
         }
         let cases: [(String, String, Any)] = [
-            ("subscribe without view_id", SlotWire.methodSubscribe, ["subscription_id": "s1"]),
-            ("subscribe with a numeric view_id", SlotWire.methodSubscribe, ["view_id": 1, "subscription_id": "s1"]),
-            ("subscribe under another method", SlotWire.methodSubscribe, ["method": SlotWire.methodUnsubscribe, "view_id": "v1", "subscription_id": "s1"]),
-            ("unsubscribe without subscription_id", SlotWire.methodUnsubscribe, [String: Any]()),
+            ("get without view_id", SlotWire.methodGet, [String: Any]()),
+            ("get with a numeric view_id", SlotWire.methodGet, ["view_id": 1]),
+            ("get under another method", SlotWire.methodGet, ["method": SlotWire.methodSend, "view_id": "v1"]),
             ("send without payload", SlotWire.methodSend, edited(send) { $0["payload"] = nil }),
             ("send with an array payload", SlotWire.methodSend, edited(send) { $0["payload"] = [1] }),
             ("send with a bad handle", SlotWire.methodSend, edited(send) { $0["handle"] = "h 1" }),
-            ("send with a negative epoch", SlotWire.methodSend, edited(send) { $0["epoch"] = -1 }),
-            ("send with a fractional epoch", SlotWire.methodSend, edited(send) { $0["epoch"] = 1.5 }),
-            ("send with an epoch above 2^53-1", SlotWire.methodSend, edited(send) { $0["epoch"] = 9_007_199_254_740_992 as Int64 }),
-            ("surrender without epoch", SlotWire.methodSurrender, edited(surrender) { $0["epoch"] = nil }),
+            ("surrender without a handle", SlotWire.methodSurrender, edited(surrender) { $0["handle"] = nil }),
             ("surrender with an empty handle", SlotWire.methodSurrender, edited(surrender) { $0["handle"] = "" }),
         ]
         for (label, method, args) in cases {
@@ -235,7 +216,6 @@ struct CustomElementRoutingTests {
 
         #expect(AdaptyPlugin.executeCustomElementRequest(method: "get_paywall", withJson: Data("{}".utf8)) == nil)
         #expect(attachment.sent.isEmpty && attachment.surrenderCount == 0)
-        #expect(harness.sessions.subscriptionCount == 0)
     }
 
     // MARK: - Event
@@ -244,10 +224,7 @@ struct CustomElementRoutingTests {
     func eventCarriesTheFixtureShape() async throws {
         let harness = try Harness()
         defer { harness.restore() }
-        _ = try harness.callFixture("subscribe-no-host.json")
-
         let session = try harness.open()
-        harness.frames.tick()
         try harness.fixture.setRating(4)
         let renderer = try harness.attach(session, FakeAttachment())
         harness.frames.tick()
@@ -255,8 +232,8 @@ struct CustomElementRoutingTests {
         harness.frames.tick()
 
         let events = harness.handler.events
-        #expect(events.map(\.id) == Array(repeating: SlotWire.eventChanged, count: 3))
-        #expect(events.compactMap { (($0.json as? [String: Any])?["snapshot"] as? [String: Any])?["version"] as? Int } == [1, 2, 3])
+        #expect(events.map(\.id) == Array(repeating: SlotWire.eventChanged, count: 2))
+        #expect(events.compactMap { (($0.json as? [String: Any])?["snapshot"] as? [String: Any])?["version"] as? Int } == [2, 3])
         let last = try #require(events.last)
         expectJSONEqual(try Fixtures.object("event-first-offer.json"), last.json, "event")
     }
@@ -270,9 +247,7 @@ struct CustomElementRoutingTests {
         defer { harness.restore() }
 
         wrapper.flowView.handle(event: StubEvent(id: "flow_view_did_appear"))
-        _ = try harness.callFixture("subscribe-no-host.json")
         let session = try harness.open()
-        harness.frames.tick()
         let renderer = try harness.attach(session, FakeAttachment())
         harness.frames.tick()
         for token in 1 ... 40 {
@@ -281,7 +256,7 @@ struct CustomElementRoutingTests {
         }
 
         #expect(wrapper.queue == ["flow_view_did_appear"])
-        #expect(wrapper.sharedIds.count == 42)
+        #expect(wrapper.sharedIds.count == 41)
         #expect(wrapper.sharedIds.allSatisfy { $0 == SlotWire.eventChanged })
     }
 
@@ -293,13 +268,12 @@ struct CustomElementRoutingTests {
         defer { harness.restore() }
         #expect(AdaptyPlugin.customElementSessions as AnyObject === harness.sessions)
 
-        _ = try harness.callFixture("subscribe-no-host.json")
         let session = try harness.open()
         let attachment = FakeAttachment()
         _ = try harness.attach(session, attachment)
 
         AdaptyPlugin.customElementSessions.closeRuntime()
-        #expect(harness.sessions.subscriptionCount == 0 && harness.sessions.routeCount == 0)
+        #expect(harness.sessions.routeCount == 0)
         #expect(attachment.surrenderCount == 1)
         let (send, _) = try harness.callFixture("send-rejected.json")
         expectJSONEqual(try Fixtures.response("send-rejected.json"), send, "send after closeRuntime")
@@ -350,7 +324,6 @@ struct CustomElementRoutingTests {
         for fence in [false, true] {
             let harness = try Harness()
             defer { harness.restore() }
-            _ = try harness.callFixture("subscribe-no-host.json")
             let probe = RegistryProbe()
             let session = try harness.open()
             let factory = try harness.claim(session)
@@ -371,9 +344,7 @@ struct CustomElementRoutingTests {
             #expect(session.records().isEmpty && replacement?.records().isEmpty != false)
             harness.frames.tick()
             #expect(harness.handler.events.count == eventsBefore)
-            if let replacement {
-                #expect(harness.handler.lastSnapshot?["epoch"] as? Int == Int(replacement.epoch))
-            }
+            #expect(harness.sessions.current(viewId: "v1") === replacement)
         }
     }
 
@@ -403,12 +374,12 @@ struct CustomElementRoutingTests {
         let session = try harness.open()
         let factory = try harness.claim(session)
         _ = probe.registry.attach(harness.occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
-        let key = SlotKey(epoch: session.epoch, handle: try #require(session.records().first?.handle))
+        let handle = try #require(session.records().first?.handle)
 
-        #expect(session.send(key, payload: ["n": 1]))
+        #expect(session.send(handle, payload: ["n": 1]))
         #expect(probe.dispatched.value == 1)
         _ = try harness.open()
-        #expect(!session.send(key, payload: ["n": 2]))
+        #expect(!session.send(handle, payload: ["n": 2]))
         #expect(probe.dispatched.value == 1)
     }
 }
@@ -419,15 +390,6 @@ struct CustomElementRoutingTests {
 private final class Box<Value> {
     var value: Value
     init(_ value: Value) { self.value = value }
-}
-
-@MainActor
-private final class EpochCounter {
-    var last: Int64 = 0
-    func next() -> Int64 {
-        last += 1
-        return last
-    }
 }
 
 @MainActor
@@ -460,7 +422,6 @@ private final class RecordingHandler: EventHandler, @unchecked Sendable {
     private var recorded: [Recorded] = []
 
     var events: [Recorded] { lock.locked { recorded } }
-    var lastSnapshot: [String: Any]? { (events.last?.json as? [String: Any])?["snapshot"] as? [String: Any] }
 
     func handle(event: AdaptyPluginEvent) {
         let json = (try? event.asAdaptyJsonData).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? NSNull()
@@ -600,7 +561,6 @@ private final class RegistryProbe {
 @MainActor
 private final class Harness {
     let frames: FakeFrames
-    let epochs: EpochCounter
     let handler: RecordingHandler
     let sessions: HostedElementSessions
     let router: CustomElementRouter
@@ -609,12 +569,11 @@ private final class Harness {
 
     init(eventHandler: (any EventHandler)? = nil) throws {
         let frames = FakeFrames()
-        let epochs = EpochCounter()
         let handler = RecordingHandler()
         self.frames = frames
-        self.epochs = epochs
         self.handler = handler
-        sessions = HostedElementSessions(scheduler: frames, nextEpoch: { epochs.next() })
+        // Fresh counters: the handles and versions of the fixtures.
+        sessions = HostedElementSessions(scheduler: frames, counters: SlotCounters())
         router = CustomElementRouter(sessions: sessions, eventHandler: eventHandler ?? handler)
         fixture = try RoutingContextFixture()
         previous = CustomElementRouter.current

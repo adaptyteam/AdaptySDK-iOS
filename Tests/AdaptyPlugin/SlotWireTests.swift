@@ -53,13 +53,9 @@ struct SlotWireTests {
             let success = try #require(response["success"])
             let (encodedRequest, encodedResponse): (Any, Any)
             switch name {
-            case _ where name.hasPrefix("subscribe-"):
-                encodedRequest = try parse(SlotWire.encode(decode(SlotSubscribeRequestV1.self, request)))
-                encodedResponse = try parse(.success(decode(SlotSubscribeReplyV1.self, success)))
-            case _ where name.hasPrefix("unsubscribe"):
-                encodedRequest = try parse(SlotWire.encode(decode(SlotUnsubscribeRequestV1.self, request)))
-                #expect((success as? NSNumber).map(isBool) == true && (success as? Bool) == true)
-                encodedResponse = try parse(.success())
+            case _ where name.hasPrefix("get-"):
+                encodedRequest = try parse(SlotWire.encode(decode(SlotListRequestV1.self, request)))
+                encodedResponse = try parse(.success(decode(SlotSetV1.self, success)))
             case _ where name.hasPrefix("send-"):
                 encodedRequest = try parse(SlotWire.encode(decode(SlotSendRequestV1.self, request)))
                 encodedResponse = try parse(.success(#require(success as? Bool)))
@@ -71,16 +67,13 @@ struct SlotWireTests {
                 continue
             }
             expectJSONEqual(request, encodedRequest, "\(name) request")
-            let expectedResponse = name.hasPrefix("subscribe-") ? strip(response, Shape.subscribeResponse) : response
-            expectJSONEqual(expectedResponse, encodedResponse, "\(name) response")
+            expectJSONEqual(response, encodedResponse, "\(name) response")
         }
     }
 
     @Test("fixtures decode to the expected values")
     func fixturesDecodeToExpectedValues() throws {
         let nulls = try decode(SlotSetChangedEventV1.self, Fixtures.object("event-nulls-and-unsupported.json"))
-        #expect(nulls.subscriptionId == "s1")
-        #expect(nulls.snapshot.epoch == 1)
         #expect(nulls.snapshot.version == 2)
         let slot = try #require(nulls.snapshot.slots.first)
         #expect(slot.context.payload == nil)
@@ -107,18 +100,19 @@ struct SlotWireTests {
         let offerNull = try decode(SlotSetChangedEventV1.self, Fixtures.object("event-offer-null.json"))
         #expect(offerNull.snapshot.slots.first?.offer == nil)
 
-        let noHost = try decode(SlotSubscribeReplyV1.self, Fixtures.success("subscribe-no-host.json"))
-        #expect(noHost == SlotSubscribeReplyV1(subscriptionId: "s1", snapshot: SlotSetV1(viewId: "v1", epoch: nil, version: 0, slots: [])))
+        #expect(try decode(SlotListRequestV1.self, Fixtures.request("get-empty.json")) == SlotListRequestV1(viewId: "v1"))
+        let empty = try decode(SlotSetV1.self, Fixtures.success("get-empty.json"))
+        #expect(empty == SlotSetV1(viewId: "v1", version: 1, slots: []))
+        let list = try decode(SlotSetV1.self, Fixtures.success("get-list.json"))
+        #expect(try list == decode(SlotSetChangedEventV1.self, Fixtures.object("event-first-offer.json")).snapshot)
 
         let send = try decode(SlotSendRequestV1.self, Fixtures.request("send-accepted.json"))
         #expect(send == SlotSendRequestV1(
-            viewId: "v1",
-            key: SlotKey(epoch: 1, handle: "h1"),
+            handle: "h1",
             payload: ["action": .string("like"), "count": .number(1), "meta": .object(["source": .null])]
         ))
         let surrender = try decode(SlotSurrenderRequestV1.self, Fixtures.request("surrender.json"))
-        #expect(surrender == SlotSurrenderRequestV1(viewId: "v1", key: SlotKey(epoch: 1, handle: "h1")))
-        #expect(try decode(SlotUnsubscribeRequestV1.self, Fixtures.request("unsubscribe.json")).subscriptionId == "s1")
+        #expect(surrender == SlotSurrenderRequestV1(handle: "h1"))
     }
 
     @Test("invalid fixtures are rejected for their reason")
@@ -138,13 +132,10 @@ struct SlotWireTests {
     @Test("malformed sets and requests are rejected for their reason")
     func malformedInputIsRejected() throws {
         let cases: [(String, SlotWireError.Reason, Data)] = try [
-            ("epoch omitted", .missingField, mutated(snapshot: { $0["epoch"] = nil })),
             ("version omitted", .missingField, mutated(snapshot: { $0["version"] = nil })),
             ("offer omitted", .missingField, mutated(slot: { $0["offer"] = nil })),
             ("payload omitted", .missingField, mutated(slot: { $0.edit("context") { $0["payload"] = nil } })),
-            ("null epoch with slots", .preHostState, mutated(snapshot: { $0["epoch"] = NSNull(); $0["version"] = 0 })),
-            ("null epoch with version", .preHostState, mutated(snapshot: { $0["epoch"] = NSNull(); $0["slots"] = [Any]() })),
-            ("negative epoch", .counterOutOfRange, mutated(snapshot: { $0["epoch"] = -1 })),
+            ("negative version", .counterOutOfRange, mutated(snapshot: { $0["version"] = -1 })),
             ("fractional version", .notInteger, mutated(snapshot: { $0["version"] = 1.5 })),
             ("string version", .notInteger, mutated(snapshot: { $0["version"] = "3" })),
             ("boolean version", .notInteger, mutated(snapshot: { $0["version"] = true })),
@@ -175,24 +166,24 @@ struct SlotWireTests {
         }
 
         let requests: [(String, SlotWireError.Reason, String, any Decodable.Type)] = [
-            ("bad send handle", .invalidHandle, #"{"view_id":"v","epoch":1,"handle":"a b","payload":{}}"#, SlotSendRequestV1.self),
-            ("fractional send epoch", .notInteger, #"{"view_id":"v","epoch":1.5,"handle":"h","payload":{}}"#, SlotSendRequestV1.self),
-            ("send payload not an object", .wrongType, #"{"view_id":"v","epoch":1,"handle":"h","payload":[1]}"#, SlotSendRequestV1.self),
-            ("send without payload", .missingField, #"{"view_id":"v","epoch":1,"handle":"h"}"#, SlotSendRequestV1.self),
-            ("negative surrender epoch", .counterOutOfRange, #"{"view_id":"v","epoch":-1,"handle":"h"}"#, SlotSurrenderRequestV1.self),
-            ("foreign method", .unknownValue, #"{"method":"adapty_ui_send_app_message","view_id":"v","subscription_id":"s"}"#, SlotSubscribeRequestV1.self),
+            ("list request without view_id", .missingField, "{}", SlotListRequestV1.self),
+            ("bad send handle", .invalidHandle, #"{"handle":"a b","payload":{}}"#, SlotSendRequestV1.self),
+            ("send payload not an object", .wrongType, #"{"handle":"h","payload":[1]}"#, SlotSendRequestV1.self),
+            ("send without payload", .missingField, #"{"handle":"h"}"#, SlotSendRequestV1.self),
+            ("surrender without handle", .missingField, "{}", SlotSurrenderRequestV1.self),
+            ("foreign method", .unknownValue, #"{"method":"adapty_ui_send_app_message","view_id":"v"}"#, SlotListRequestV1.self),
         ]
         for (label, reason, json, type) in requests {
             expectRejected(label, reason) { _ = try SlotWire.decode(type, from: Data(json.utf8)) }
         }
         // `method` may be absent: RN passes it separately.
-        #expect(try SlotWire.decode(SlotUnsubscribeRequestV1.self, from: Data(#"{"subscription_id":"s"}"#.utf8)).subscriptionId == "s")
+        #expect(try SlotWire.decode(SlotListRequestV1.self, from: Data(#"{"view_id":"v"}"#.utf8)).viewId == "v")
     }
 
     @Test("Foundation decoding errors map to reasons")
     func decodingErrorsMapToReasons() {
         let context = DecodingError.Context(codingPath: [SlotDynamicKey("snapshot")], debugDescription: "test")
-        #expect(SlotWireError(DecodingError.keyNotFound(SlotDynamicKey("epoch"), context)) == SlotWireError(.missingField, "snapshot.epoch"))
+        #expect(SlotWireError(DecodingError.keyNotFound(SlotDynamicKey("version"), context)) == SlotWireError(.missingField, "snapshot.version"))
         #expect(SlotWireError(DecodingError.typeMismatch(Int64.self, context)).reason == .wrongType)
         #expect(SlotWireError(DecodingError.valueNotFound(Int64.self, context)).reason == .wrongType)
         #expect(SlotWireError(DecodingError.dataCorrupted(context)).reason == .malformed)
@@ -202,9 +193,6 @@ struct SlotWireTests {
 
     @Test("required-nullable fields are written as explicit JSON null in the serialized string")
     func requiredNullableFieldsAreEncodedAsExplicitNull() throws {
-        let noHost = SlotSetV1(viewId: "v1", epoch: nil, version: 0, slots: [])
-        #expect(try text(SlotWire.encode(noHost)) == #"{"epoch":null,"slots":[],"version":0,"view_id":"v1"}"#)
-
         let record = Self.record(
             "h1",
             context: SlotContextV1(
@@ -216,35 +204,31 @@ struct SlotWireTests {
             ),
             offer: nil
         )
-        let event = SlotSetChangedEventV1(subscriptionId: "s1", snapshot: SlotSetV1(viewId: "v1", epoch: 1, version: 1, slots: [record]))
+        let event = SlotSetChangedEventV1(snapshot: SlotSetV1(viewId: "v1", version: 1, slots: [record]))
         let encoded = try text(SlotWire.encode(event))
         for fragment in [#""offer":null"#, #""payload":null"#, #""title":null"#, #""comment":null"#, #""hero":null"#] {
             #expect(encoded.contains(fragment), "\(fragment) in \(encoded)")
         }
 
         // The plugin's own reply envelope keeps them as well.
-        let reply = AdaptyJsonData.success(SlotSubscribeReplyV1(subscriptionId: "s1", snapshot: noHost)).asAdaptyJsonString
-        #expect(reply.contains(#""epoch":null"#), "\(reply)")
-        let eventReply = AdaptyJsonData.success(event).asAdaptyJsonString
-        #expect(eventReply.contains(#""offer":null"#) && eventReply.contains(#""payload":null"#), "\(eventReply)")
+        let reply = AdaptyJsonData.success(event.snapshot).asAdaptyJsonString
+        #expect(reply.contains(#""offer":null"#) && reply.contains(#""payload":null"#), "\(reply)")
     }
 
     @Test("the encoder checks the same invariants as the decoder")
     func encoderRejectsInvalidValues() {
         let cases: [(String, SlotWireError.Reason, any Encodable)] = [
-            ("duplicate handles", .duplicateHandle, SlotSetV1(viewId: "v", epoch: 1, version: 1, slots: [Self.record("h1"), Self.record("h1")])),
-            ("bad handle", .invalidHandle, SlotSetV1(viewId: "v", epoch: 1, version: 1, slots: [Self.record("h:1")])),
-            ("null epoch with slots", .preHostState, SlotSetV1(viewId: "v", epoch: nil, version: 0, slots: [Self.record("h1")])),
-            ("null epoch with version", .preHostState, SlotSetV1(viewId: "v", epoch: nil, version: 1, slots: [])),
-            ("version overflow", .counterOutOfRange, SlotSetV1(viewId: "v", epoch: 1, version: SlotWire.maxCounter + 1, slots: [])),
-            ("negative epoch", .counterOutOfRange, SlotSetV1(viewId: "v", epoch: -1, version: 1, slots: [])),
+            ("duplicate handles", .duplicateHandle, SlotSetV1(viewId: "v", version: 1, slots: [Self.record("h1"), Self.record("h1")])),
+            ("bad handle", .invalidHandle, SlotSetV1(viewId: "v", version: 1, slots: [Self.record("h:1")])),
+            ("version overflow", .counterOutOfRange, SlotSetV1(viewId: "v", version: SlotWire.maxCounter + 1, slots: [])),
+            ("negative version", .counterOutOfRange, SlotSetV1(viewId: "v", version: -1, slots: [])),
             ("single record: negative content version", .counterOutOfRange, Self.record("h1", contentVersion: -1)),
             ("single record: bad handle", .invalidHandle, Self.record("")),
             ("infinite max", .invalidDimension, SlotOfferV1(token: 1, maxWidth: .infinity, direction: .ltr)),
             ("negative max", .invalidDimension, SlotOfferV1(token: 1, maxWidth: -1, direction: .ltr)),
             ("NaN binding", .nonFiniteNumber, SlotContextV1(payload: nil, strings: [:], bindings: ["x": .number(.nan)], assets: [:], isEnabled: true)),
-            ("send with bad handle", .invalidHandle, SlotSendRequestV1(viewId: "v", key: SlotKey(epoch: 1, handle: "a b"), payload: [:])),
-            ("surrender with negative epoch", .counterOutOfRange, SlotSurrenderRequestV1(viewId: "v", key: SlotKey(epoch: -1, handle: "h"))),
+            ("send with bad handle", .invalidHandle, SlotSendRequestV1(handle: "a b", payload: [:])),
+            ("surrender with empty handle", .invalidHandle, SlotSurrenderRequestV1(handle: "")),
         ]
         for (label, reason, value) in cases {
             expectRejected(label, reason) { _ = try SlotWire.encode(value) }
@@ -279,21 +263,6 @@ struct SlotWireTests {
         #expect(zero == 0 && zero.sign == .plus)
         #expect(fields["t"] == .bool(true))
         #expect(fields["one"] == .number(1))
-    }
-
-    @Test("sets order by (epoch, version); a null epoch orders below every epoch")
-    func orderingFollowsEpochThenVersion() {
-        func set(_ epoch: Int64?, _ version: Int64) -> SlotSetV1 {
-            SlotSetV1(viewId: "v", epoch: epoch, version: version, slots: [])
-        }
-        #expect(set(1, 2).supersedes(set(1, 1)))
-        #expect(!set(1, 1).supersedes(set(1, 1)))
-        #expect(!set(1, 1).supersedes(set(1, 2)))
-        #expect(set(2, 1).supersedes(set(1, 9)))
-        #expect(!set(1, 9).supersedes(set(2, 1)))
-        #expect(set(0, 0).supersedes(set(nil, 0)))
-        #expect(!set(nil, 0).supersedes(set(1, 1)))
-        #expect(!set(nil, 0).supersedes(set(nil, 0)))
     }
 
     // MARK: - Projection
@@ -488,7 +457,7 @@ struct SlotWireTests {
         #expect(!a.updateContext(SlotProjection.context(sourceA)))
         #expect(a.contentVersion == 2)
 
-        let set = SlotSetV1(viewId: "v1", epoch: 1, version: 2, slots: [a.record, b.record])
+        let set = SlotSetV1(viewId: "v1", version: 2, slots: [a.record, b.record])
         let slots = try #require(parse(SlotWire.encode(set)) as? [String: Any])["slots"] as? [[String: Any]]
         #expect(slots?.map { ($0["content_version"] as? NSNumber)?.int64Value } == [2, 1])
     }
@@ -615,9 +584,8 @@ private indirect enum Shape: Sendable {
     static let offer = Shape.object(["token": .strict, "max_width": .strict, "direction": .strict])
     static let context = Shape.object(["payload": .strict, "strings": .strict, "bindings": .strict, "assets": .strict, "is_enabled": .strict])
     static let slot = Shape.object(["handle": .strict, "custom_type": .strict, "custom_id": .strict, "content_version": .strict, "context": context, "offer": offer])
-    static let snapshot = Shape.object(["view_id": .strict, "epoch": .strict, "version": .strict, "slots": .array(slot)])
-    static let event = Shape.object(["id": .strict, "subscription_id": .strict, "snapshot": snapshot])
-    static let subscribeResponse = Shape.object(["success": .object(["subscription_id": .strict, "snapshot": snapshot])])
+    static let snapshot = Shape.object(["view_id": .strict, "version": .strict, "slots": .array(slot)])
+    static let event = Shape.object(["id": .strict, "snapshot": snapshot])
 }
 
 /// Drops additive fields.

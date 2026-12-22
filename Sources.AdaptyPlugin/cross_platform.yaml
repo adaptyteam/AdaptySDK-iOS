@@ -169,18 +169,17 @@ $requests:
   # Experimental, may change in any release. Protocol 1 is chosen through a
   # native module constant and is not sent. Units are logical: pt on iOS, dp on Android.
 
-  ### subscribeCustomElements ###
-  AdaptyUISubscribeCustomElements.Request: #request
+  ### getCustomElements ###
+  AdaptyUIGetCustomElements.Request: #request
     x-experimental: true
     type: object
-    description: "Idempotent per subscription_id; the reply carries the current full set"
-    required: [method, view_id, subscription_id]
+    description: "The current list of a view; a view that native does not know gets an empty list with a new version"
+    required: [method, view_id]
     properties:
-      method: { const: "adapty_ui_subscribe_custom_elements" }
+      method: { const: "adapty_ui_get_custom_elements" }
       view_id: { type: string, description: "View Id" }
-      subscription_id: { type: string, description: "Chosen by the wrapper, fresh per subscription" }
 
-  AdaptyUISubscribeCustomElements.Response: #response
+  AdaptyUIGetCustomElements.Response: #response
     x-experimental: true
     type: object
     oneOf:
@@ -189,43 +188,15 @@ $requests:
           error: { $ref: "#/$defs/AdaptyError" }
       - required: [success]
         properties:
-          success:
-            type: object
-            required: [subscription_id, snapshot]
-            properties:
-              subscription_id: { type: string }
-              snapshot: { $ref: "#/$defs/SlotSetV1" }
-
-  ### unsubscribeCustomElements ###
-  AdaptyUIUnsubscribeCustomElements.Request: #request
-    x-experimental: true
-    type: object
-    description: "Idempotent"
-    required: [method, subscription_id]
-    properties:
-      method: { const: "adapty_ui_unsubscribe_custom_elements" }
-      subscription_id: { type: string }
-
-  AdaptyUIUnsubscribeCustomElements.Response: #response
-    x-experimental: true
-    type: object
-    oneOf:
-      - required: [error]
-        properties:
-          error: { $ref: "#/$defs/AdaptyError" }
-      - required: [success]
-        properties:
-          success: { const: true }
+          success: { $ref: "#/$defs/SlotSetV1" }
 
   ### sendCustomElementMessage ###
   AdaptyUISendCustomElementMessage.Request: #request
     x-experimental: true
     type: object
-    required: [method, view_id, epoch, handle, payload]
+    required: [method, handle, payload]
     properties:
       method: { const: "adapty_ui_send_custom_element_message" }
-      view_id: { type: string, description: "View Id" }
-      epoch: { type: integer, minimum: 0, maximum: 9007199254740991 }
       handle: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
       payload:
         type: object
@@ -250,11 +221,9 @@ $requests:
     x-experimental: true
     type: object
     description: "Idempotent. The occurrence shows the authored fallback, latched"
-    required: [method, view_id, epoch, handle]
+    required: [method, handle]
     properties:
       method: { const: "adapty_ui_surrender_custom_element" }
-      view_id: { type: string, description: "View Id" }
-      epoch: { type: integer, minimum: 0, maximum: 9007199254740991 }
       handle: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
 
   AdaptyUISurrenderCustomElement.Response: #response
@@ -266,7 +235,7 @@ $requests:
           error: { $ref: "#/$defs/AdaptyError" }
       - required: [success]
         properties:
-          success: { const: true, description: "Also for a stale key" }
+          success: { const: true, description: "Also for a stale handle" }
 
   ### presentOnboardingView ###
   AdaptyUIPresentOnboardingView.Request: #request
@@ -1149,11 +1118,10 @@ $events:
   FlowViewEvent.CustomElementsChanged:
     x-experimental: true
     type: object
-    description: "Full slot set for one subscription. Wrapper-internal, not a flow view callback"
-    required: [id, subscription_id, snapshot]
+    description: "Full slot set of one view. Wrapper-internal, not a flow view callback"
+    required: [id, snapshot]
     properties:
       id: { const: "flow_view_custom_elements_changed" }
-      subscription_id: { type: string }
       snapshot: { $ref: "#/$defs/SlotSetV1" }
 
   Event.DidLoadLatestProfile:
@@ -2357,39 +2325,19 @@ $defs:
   SlotSetV1: #response #event
     x-experimental: true
     type: object
-    description: >-
-      All active slots of one embedded view, ordered by (epoch, version): a newer epoch
-      supersedes an older one regardless of version. epoch null is only the pre-host state
-      (subscribe before any host) and orders below every integer epoch. A closed host with
-      no replacement publishes slots [] under its own epoch with a bumped version while
-      observed; a view whose host closed unobserved is forgotten and restarts at null for
-      a later subscription. The first reply of a new subscription is the baseline: a null
-      reply clears the set a consumer kept from an earlier subscription, unless an event
-      of the new subscription was already applied
-    required: [view_id, epoch, version, slots]
+    description: "All live slots of one embedded view, in attach order"
+    required: [view_id, version, slots]
     properties:
       view_id: { type: string, description: "View Id" }
-      epoch:
-        description: "Host incarnation, process-monotonic; null only before the first host"
-        anyOf:
-          - { type: integer, minimum: 0, maximum: 9007199254740991 }
-          - { type: "null" }
       version:
         type: integer
         minimum: 0
         maximum: 9007199254740991
-        description: "Host-local, grows with every published change"
+        description: "One counter for the whole process; for one view the higher number is the newer list"
       slots:
         type: array
         description: "Handles are unique within the set"
         items: { $ref: "#/$defs/SlotRecordV1" }
-    if:
-      required: [epoch]
-      properties: { epoch: { type: "null" } }
-    then:
-      properties:
-        version: { const: 0 }
-        slots: { maxItems: 0 }
 
   SlotRecordV1: #response #event
     x-experimental: true
@@ -2399,7 +2347,7 @@ $defs:
       handle:
         type: string
         pattern: "^[A-Za-z0-9_-]{1,64}$"
-        description: "Opaque, one per attach; slot marker is <epoch>:<handle>:<token>"
+        description: "Opaque, one per attach, unique in the process and never reused; the slot marker is `<handle>:<token>`"
       custom_type: { type: string }
       custom_id: { type: string }
       content_version:

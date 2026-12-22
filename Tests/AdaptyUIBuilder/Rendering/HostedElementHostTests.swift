@@ -563,6 +563,25 @@ struct HostedElementHostTests {
         #expect(b.superview === container)
     }
 
+    @Test("a late size of a revoked binding does not resize the same child")
+    func lateSizeOfARevokedBindingDoesNotResizeTheSameChild() throws {
+        let slot = try BareSlot()
+        let attachment: HostedSlotAttachment = slot.attachment
+        let child = UIView()
+        let first = try #require(attachment.bind(child: child))
+        let second = try #require(attachment.bind(child: child))
+        attachment.hostWidth = 320
+        attachment.sizingModel.select(width: 200)
+        attachment.sizingModel.flush()
+        second.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 1)
+        #expect(attachment.frame == CGSize(width: 80, height: 40))
+
+        first.submitMeasuredSize(CGSize(width: 90, height: 50), forOffer: 1)
+        #expect(attachment.frame == CGSize(width: 80, height: 40))
+        second.submitMeasuredSize(CGSize(width: 90, height: 50), forOffer: 1)
+        #expect(attachment.frame == CGSize(width: 90, height: 50))
+    }
+
     @Test("a child that ends the attachment while being inserted is not bound")
     func childEndingTheAttachmentOnInsertionIsNotBound() throws {
         let slot = try BareSlot()

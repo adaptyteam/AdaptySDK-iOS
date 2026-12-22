@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "adapty_ui_get_custom_elements",
+    "view_id": "v1"
+  },
+  "response": {
+    "success": {
+      "view_id": "v1",
+      "version": 3,
+      "slots": [
+        {
+          "handle": "h1",
+          "custom_type": "review_card",
+          "custom_id": "r",
+          "content_version": 1,
+          "context": {
+            "payload": "{\"variant\":\"compact\"}",
+            "strings": {
+              "title": "Reviews"
+            },
+            "bindings": {
+              "rating": 4,
+              "comment": null
+            },
+            "assets": {
+              "accent": {
+                "type": "color",
+                "value": "#334455FF"
+              }
+            },
+            "is_enabled": true
+          },
+          "offer": {
+            "token": 7,
+            "max_width": 240,
+            "direction": "ltr"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -28,7 +28,7 @@ public extension AdaptyPlugin {
 
 @_spi(AdaptyCustomElementsHosting)
 public extension AdaptyPlugin {
-    /// Runs one of the four custom element methods (subscribe, unsubscribe, send, surrender)
+    /// Runs one of the three custom element methods (list, send, surrender)
     /// synchronously on the main actor, so calls made in order take effect in that order; `execute`
     /// does not know them. `nil` for any other method (nothing ran).
     @MainActor
@@ -44,8 +44,7 @@ public extension AdaptyPlugin {
             }
         }
         return switch method {
-        case SlotWire.methodSubscribe: decoded(SlotSubscribeRequestV1.self, router.subscribe)
-        case SlotWire.methodUnsubscribe: decoded(SlotUnsubscribeRequestV1.self, router.unsubscribe)
+        case SlotWire.methodGet: decoded(SlotListRequestV1.self, router.currentSlots)
         case SlotWire.methodSend: decoded(SlotSendRequestV1.self, router.send)
         case SlotWire.methodSurrender: decoded(SlotSurrenderRequestV1.self, router.surrender)
         default: nil
@@ -56,7 +55,7 @@ public extension AdaptyPlugin {
 // MARK: - Event
 
 extension FlowViewEvent {
-    /// `flow_view_custom_elements_changed`: the full set of one subscription.
+    /// `flow_view_custom_elements_changed`: the full list of one view.
     struct CustomElementsChanged: AdaptyPluginEvent {
         let id = SlotWire.eventChanged
         let wire: SlotSetChangedEventV1
@@ -83,38 +82,31 @@ final class CustomElementRouter {
     init(sessions: HostedElementSessions = HostedElementSessions(), eventHandler: (any EventHandler)? = nil) {
         self.sessions = sessions
         self.eventHandler = eventHandler
+        // Weak: the router owns the sessions.
+        sessions.onChanged = { [weak self] in self?.emit($0) }
     }
 
-    func subscribe(_ request: SlotSubscribeRequestV1) -> AdaptyJsonData {
-        let subscriptionId = request.subscriptionId
-        let snapshot = sessions.subscribe(viewId: request.viewId, subscriptionId: subscriptionId) { [weak self] set in
-            self?.emit(SlotSetChangedEventV1(subscriptionId: subscriptionId, snapshot: set))
-        }
-        return .success(SlotSubscribeReplyV1(subscriptionId: subscriptionId, snapshot: snapshot))
+    /// The reply is the list itself.
+    func currentSlots(_ request: SlotListRequestV1) -> AdaptyJsonData {
+        .success(sessions.currentSlots(viewId: request.viewId))
     }
 
-    func unsubscribe(_ request: SlotUnsubscribeRequestV1) -> AdaptyJsonData {
-        sessions.unsubscribe(subscriptionId: request.subscriptionId)
-        return .success()
-    }
-
-    /// `false` without a current session or for a stale key.
+    /// `false` for a stale handle or a refused message.
     func send(_ request: SlotSendRequestV1) -> AdaptyJsonData {
-        let payload = request.payload.mapValues(\.plainValue)
-        return .success(sessions.current(viewId: request.viewId)?.send(request.key, payload: payload) ?? false)
+        .success(sessions.send(request.handle, payload: request.payload.mapValues(\.plainValue)))
     }
 
-    /// Idempotent: a stale key is also `true`.
+    /// Idempotent: a stale handle is also `true`.
     func surrender(_ request: SlotSurrenderRequestV1) -> AdaptyJsonData {
-        sessions.current(viewId: request.viewId)?.surrender(request.key)
+        sessions.surrender(request.handle)
         return .success()
     }
 
     /// Through the shared plugin handler, never a flow view's own handler: wrappers buffer the latter
-    /// in a bounded pending queue that slot sets must not flood. A dropped set is recovered by re-subscribe (D7).
-    private func emit(_ wire: SlotSetChangedEventV1) {
+    /// in a bounded pending queue that slot lists must not flood. A missed list comes back with the list request.
+    private func emit(_ list: SlotSetV1) {
         guard let handler = eventHandler ?? AdaptyPlugin.sharedEventHandler else { return }
-        handler.handle(event: FlowViewEvent.CustomElementsChanged(wire: wire))
+        handler.handle(event: FlowViewEvent.CustomElementsChanged(wire: SlotSetChangedEventV1(snapshot: list)))
     }
 }
 

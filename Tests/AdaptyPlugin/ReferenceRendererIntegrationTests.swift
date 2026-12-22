@@ -13,7 +13,7 @@ import Testing
 import UIKit
 
 /// Task 7: a `UILabel` reference renderer plays the wrapper's part over the real plugin session.
-/// It subscribes, sends and surrenders with wire JSON through the plugin's custom element router,
+/// It asks for the list, sends and surrenders with wire JSON through the plugin's custom element router,
 /// reads slot sets from the decoded change events, binds through the host's session and answers
 /// offers with measured sizes. Flows are real UIBuilder renders whose script records custom element
 /// messages. The router is this runtime's own (the process router is not swapped, so this suite does
@@ -21,27 +21,27 @@ import UIKit
 @Suite("Reference renderer integration through the plugin session", .serialized)
 @MainActor
 struct ReferenceRendererIntegrationTests {
-    @Test("Host replaced: a send with the old key is rejected and no script receives it")
+    @Test("Host replaced: a send with the old handle is rejected and no script receives it")
     func staleSendReachesNoScript() async throws {
         let runtime = Runtime()
         defer { runtime.restore() }
 
         let hostA = try await FlowHost.make(runtime, title: "A")
-        let rendererA = ReferenceRenderer(runtime, host: hostA, subscriptionId: "sA")
-        try await rendererA.subscribe()
+        let rendererA = ReferenceRenderer(runtime, host: hostA)
+        try await rendererA.start()
         try await hostA.waitUntil { rendererA.slots.count == 1 && hostA.attachment?.isReady == true }
-        let keyA = try #require(rendererA.slots.values.first?.key)
+        let keyA = try #require(rendererA.slots.values.first?.handle)
         let attachmentA = try #require(hostA.attachment)
 
         // B registers under the same view id: A is fenced.
         let hostB = try await FlowHost.make(runtime, title: "B")
         #expect(attachmentA.isRetired)
 
-        let rendererB = ReferenceRenderer(runtime, host: hostB, subscriptionId: "sB")
-        try await rendererB.subscribe()
+        let rendererB = ReferenceRenderer(runtime, host: hostB)
+        try await rendererB.start()
         try await hostB.waitUntil { rendererB.slots.count == 1 && hostB.attachment?.isReady == true }
-        let keyB = try #require(rendererB.slots.values.first?.key)
-        #expect(keyB.epoch > keyA.epoch)
+        let keyB = try #require(rendererB.slots.values.first?.handle)
+        #expect(keyB != keyA)
 
         #expect(try rendererA.send(keyA, probe: "A") == false)
         await hostA.settle()
@@ -53,11 +53,11 @@ struct ReferenceRendererIntegrationTests {
         #expect(hostB.receipts == ["r:B"])
         #expect(hostA.receipts.isEmpty)
 
-        // The wrapper drops A; B stays the view id's host. A's subscriber never went back to A's epoch.
+        // The wrapper drops A; B stays the view id's host. After B's first list A's handle never comes back.
         hostA.drop()
         #expect(runtime.sessions.current(viewId: FlowHost.viewId) === hostB.session)
-        let firstB = try #require(rendererA.sets.firstIndex { $0.epoch == keyB.epoch })
-        #expect(rendererA.sets[firstB...].allSatisfy { $0.epoch == keyB.epoch })
+        let firstB = try #require(rendererA.sets.firstIndex { $0.slots.contains { $0.handle == keyB } })
+        #expect(rendererA.sets[firstB...].allSatisfy { !$0.slots.contains { $0.handle == keyA } })
         #expect(rendererA.ignoredForeignSlots > 0)
         hostB.drop()
     }
@@ -67,8 +67,8 @@ struct ReferenceRendererIntegrationTests {
         let runtime = Runtime()
         defer { runtime.restore() }
         let host = try await FlowHost.make(runtime, title: "Reviews")
-        let renderer = ReferenceRenderer(runtime, host: host, subscriptionId: "s1")
-        try await renderer.subscribe()
+        let renderer = ReferenceRenderer(runtime, host: host)
+        try await renderer.start()
         try await host.waitForSteadyState(renderer)
 
         let attachment = try #require(host.attachment)
@@ -103,8 +103,8 @@ struct ReferenceRendererIntegrationTests {
         let runtime = Runtime()
         defer { runtime.restore() }
         let host = try await FlowHost.make(runtime, title: "Verified reviews from buyers")
-        let renderer = ReferenceRenderer(runtime, host: host, subscriptionId: "s1")
-        try await renderer.subscribe()
+        let renderer = ReferenceRenderer(runtime, host: host)
+        try await renderer.start()
         try await host.waitForSteadyState(renderer)
 
         let attachment = try #require(host.attachment)
@@ -152,12 +152,12 @@ struct ReferenceRendererIntegrationTests {
         // The authored `cta` fallback is served by the global resolver.
         try await withGlobalResolver(FallbackResolver(markers: markers)) {
             let host = try await FlowHost.make(runtime, title: "Reviews", withFallback: true)
-            let renderer = ReferenceRenderer(runtime, host: host, subscriptionId: "s1")
-            try await renderer.subscribe()
+            let renderer = ReferenceRenderer(runtime, host: host)
+            try await renderer.start()
             try await host.waitForSteadyState(renderer)
             try await host.waitUntil { host.usable == ["content:r"] }
             let attachment = try #require(host.attachment)
-            let key = try #require(renderer.slots.values.first?.key)
+            let key = try #require(renderer.slots.values.first?.handle)
             let made = markers.made["cta:r", default: 0]
 
             // The wrapper's error boundary path; the hand-over is checked within the surrender's main-actor turn.
@@ -208,8 +208,8 @@ struct ReferenceRendererIntegrationTests {
         let runtime = Runtime()
         defer { runtime.restore() }
         let host = try await FlowHost.make(runtime, title: "Verified reviews from buyers")
-        let renderer = ReferenceRenderer(runtime, host: host, subscriptionId: "s1")
-        try await renderer.subscribe()
+        let renderer = ReferenceRenderer(runtime, host: host)
+        try await renderer.start()
         try await host.waitForSteadyState(renderer)
         let attachment = try #require(host.attachment)
 
@@ -263,7 +263,7 @@ private final class Box<Value> {
 
 /// The plugin runtime under test: a fresh session registry behind its own custom element router
 /// (what `AdaptyPlugin.execute` reaches through the process router), change events decoded from
-/// their wire JSON and handed to the subscription that asked for them.
+/// their wire JSON and handed to every renderer.
 @MainActor
 private final class Runtime {
     let events = WireEvents()
@@ -285,10 +285,9 @@ private final class Runtime {
         body["method"] = method
         let data = try JSONSerialization.data(withJSONObject: body)
         let reply: AdaptyJsonData = switch method {
-        case SlotWire.methodSubscribe: router.subscribe(try SlotWire.decode(SlotSubscribeRequestV1.self, from: data))
+        case SlotWire.methodGet: router.currentSlots(try SlotWire.decode(SlotListRequestV1.self, from: data))
         case SlotWire.methodSend: router.send(try SlotWire.decode(SlotSendRequestV1.self, from: data))
-        case SlotWire.methodSurrender: router.surrender(try SlotWire.decode(SlotSurrenderRequestV1.self, from: data))
-        default: router.unsubscribe(try SlotWire.decode(SlotUnsubscribeRequestV1.self, from: data))
+        default: router.surrender(try SlotWire.decode(SlotSurrenderRequestV1.self, from: data))
         }
         return try Self.success(reply)
     }
@@ -302,12 +301,12 @@ private final class Runtime {
 /// Plugin events as a wrapper receives them: serialized, then decoded with the wire codec.
 private final class WireEvents: EventHandler, @unchecked Sendable {
     private let lock = NSLock()
-    private var listeners: [String: @MainActor (SlotSetV1) -> Void] = [:]
+    private var listeners: [@MainActor (SlotSetV1) -> Void] = []
     private(set) var decodeFailures = 0
 
-    func listen(_ subscriptionId: String, _ listener: @escaping @MainActor (SlotSetV1) -> Void) {
+    func listen(_ listener: @escaping @MainActor (SlotSetV1) -> Void) {
         lock.lock()
-        listeners[subscriptionId] = listener
+        listeners.append(listener)
         lock.unlock()
     }
 
@@ -323,14 +322,13 @@ private final class WireEvents: EventHandler, @unchecked Sendable {
             return
         }
         lock.lock()
-        let listener = listeners[decoded.subscriptionId]
+        let listeners = listeners
         lock.unlock()
-        guard let listener else { return }
         let snapshot = decoded.snapshot
         if Thread.isMainThread {
-            MainActor.assumeIsolated { listener(snapshot) }
+            MainActor.assumeIsolated { listeners.forEach { $0(snapshot) } }
         } else {
-            DispatchQueue.main.async { listener(snapshot) }
+            DispatchQueue.main.async { listeners.forEach { $0(snapshot) } }
         }
     }
 }
@@ -338,24 +336,24 @@ private final class WireEvents: EventHandler, @unchecked Sendable {
 // MARK: - Reference renderer
 
 /// The wrapper's part, with a `UILabel` as the rendered child: one label per slot of the host's
-/// own epoch, text from the projected context, measured under the offered max width and submitted
+/// own session, text from the projected context, measured under the offered max width and submitted
 /// one main turn later (as a commit would), keyed by the offer token.
 @MainActor
 private final class ReferenceRenderer {
     struct Sample: Equatable {
-        let key: SlotKey
+        let handle: String
         let size: CGSize
         let token: Int64
     }
 
     final class Slot {
-        let key: SlotKey
+        let handle: String
         let label: UILabel
         let binding: any PluginElementBinding
         var measured: (token: Int64, contentVersion: Int64)?
 
-        init(key: SlotKey, label: UILabel, binding: any PluginElementBinding) {
-            self.key = key
+        init(handle: String, label: UILabel, binding: any PluginElementBinding) {
+            self.handle = handle
             self.label = label
             self.binding = binding
         }
@@ -363,7 +361,6 @@ private final class ReferenceRenderer {
 
     private let runtime: Runtime
     private weak var host: FlowHost?
-    let subscriptionId: String
 
     /// Samples wait for `commitHeldSample()`.
     var holdSamples = false
@@ -376,34 +373,29 @@ private final class ReferenceRenderer {
     private(set) var textChanges = 0
     private(set) var ignoredForeignSlots = 0
 
-    init(_ runtime: Runtime, host: FlowHost, subscriptionId: String) {
+    init(_ runtime: Runtime, host: FlowHost) {
         self.runtime = runtime
         self.host = host
-        self.subscriptionId = subscriptionId
     }
 
     /// The single slot's latest record.
     var record: SlotRecordV1? { applied?.slots.first { slots[$0.handle] != nil } }
     var label: UILabel? { slots.values.first?.label }
 
-    func subscribe() async throws {
-        runtime.events.listen(subscriptionId) { [weak self] in self?.apply($0) }
-        let reply = try runtime.call(SlotWire.methodSubscribe, ["view_id": FlowHost.viewId, "subscription_id": subscriptionId])
+    func start() async throws {
+        runtime.events.listen { [weak self] in self?.apply($0) }
+        let reply = try runtime.call(SlotWire.methodGet, ["view_id": FlowHost.viewId])
         let data = try JSONSerialization.data(withJSONObject: reply)
-        apply(try SlotWire.decode(SlotSubscribeReplyV1.self, from: data).snapshot)
+        apply(try SlotWire.decode(SlotSetV1.self, from: data))
     }
 
-    func send(_ key: SlotKey, probe: String) throws -> Bool? {
-        try runtime.call(SlotWire.methodSend, [
-            "view_id": FlowHost.viewId, "epoch": key.epoch, "handle": key.handle, "payload": ["probe": probe],
-        ]) as? Bool
+    func send(_ handle: String, probe: String) throws -> Bool? {
+        try runtime.call(SlotWire.methodSend, ["handle": handle, "payload": ["probe": probe]]) as? Bool
     }
 
     /// Surrender is answered synchronously by the router.
-    func surrenderNow(_ key: SlotKey) throws -> Bool? {
-        try runtime.call(SlotWire.methodSurrender, [
-            "view_id": FlowHost.viewId, "epoch": key.epoch, "handle": key.handle,
-        ]) as? Bool
+    func surrenderNow(_ handle: String) throws -> Bool? {
+        try runtime.call(SlotWire.methodSurrender, ["handle": handle]) as? Bool
     }
 
     func commitHeldSample() {
@@ -411,29 +403,29 @@ private final class ReferenceRenderer {
         commit(held.removeFirst())
     }
 
-    /// Ordered by (epoch, version): an older or equal set never replaces the applied one.
+    /// Ordered by version: an older or equal set never replaces the applied one.
     private func apply(_ set: SlotSetV1) {
-        if let applied, !set.supersedes(applied) { return }
+        if let applied, set.version <= applied.version { return }
         applied = set
         sets.append(set)
-        guard let session = host?.session, set.epoch == session.epoch else {
-            ignoredForeignSlots += set.slots.count
-            return
-        }
+        guard let session = host?.session else { return }
         let live = Set(set.slots.map(\.handle))
         for (handle, slot) in slots where !live.contains(handle) {
             slots[handle] = nil
             slot.binding.unbind()
         }
         for record in set.slots {
-            let key = SlotKey(epoch: session.epoch, handle: record.handle)
             let slot: Slot
             if let existing = slots[record.handle] {
                 slot = existing
             } else {
                 let label = Self.makeLabel(id: record.customId)
-                guard let binding = session.bind(key, child: label) else { continue }
-                slot = Slot(key: key, label: label, binding: binding)
+                // Another session's handle does not bind here.
+                guard let binding = session.bind(record.handle, child: label) else {
+                    ignoredForeignSlots += 1
+                    continue
+                }
+                slot = Slot(handle: record.handle, label: label, binding: binding)
                 slots[record.handle] = slot
             }
             render(record, in: slot)
@@ -452,7 +444,7 @@ private final class ReferenceRenderer {
         let cap = offer.maxWidth.map { CGFloat($0) } ?? .greatestFiniteMagnitude
         let fitted = slot.label.sizeThatFits(CGSize(width: cap, height: .greatestFiniteMagnitude))
         let size = CGSize(width: min(fitted.width.rounded(.up), cap), height: fitted.height.rounded(.up))
-        let sample = Sample(key: slot.key, size: size, token: offer.token)
+        let sample = Sample(handle: slot.handle, size: size, token: offer.token)
         if holdSamples {
             held.append(sample)
         } else {
@@ -462,7 +454,7 @@ private final class ReferenceRenderer {
 
     /// The child takes the measured frame and the binding gets the sample, as a commit would.
     private func commit(_ sample: Sample) {
-        guard let slot = slots[sample.key.handle], slot.key == sample.key else { return }
+        guard let slot = slots[sample.handle] else { return }
         slot.label.frame = CGRect(origin: .zero, size: sample.size)
         slot.binding.submitMeasuredSize(sample.size, forOffer: sample.token)
         submitted.append(sample)

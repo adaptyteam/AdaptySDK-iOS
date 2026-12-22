@@ -1,13 +1,11 @@
 {
   "id": "flow_view_custom_elements_changed",
-  "subscription_id": "s1",
   "snapshot": {
     "view_id": "v1",
-    "epoch": 2,
-    "version": 1,
+    "version": 4,
     "slots": [
       {
-        "handle": "h1",
+        "handle": "h2",
         "custom_type": "review_card",
         "custom_id": "r",
         "content_version": 1,
@@ -29,7 +27,7 @@
           "is_enabled": true
         },
         "offer": {
-          "token": 1,
+          "token": 7,
           "max_width": 240,
           "direction": "ltr"
         }
