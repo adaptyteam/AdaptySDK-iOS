@@ -21,15 +21,6 @@ enum Event: Sendable {
     case system(AdaptySystemEventParameters)
 }
 
-extension Event {
-    var isLowPriority: Bool {
-        switch self {
-        case .system: true
-        default: false
-        }
-    }
-}
-
 extension Event: Encodable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: Event.CodingKeys.self)

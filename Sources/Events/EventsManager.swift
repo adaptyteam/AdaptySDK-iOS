@@ -17,30 +17,50 @@ final class EventsManager {
         static let sendingLimitEvents = 500
     }
 
-    private let eventStorages = EventsStorage.all.map { EventCollectionStorage(with: $0) }
+    private let eventStorageByPriority: [Event.Priority: EventCollectionStorage]
+    private let allEventStorages: [EventCollectionStorage]
+    private let highPriorityStorageIndex: Int?
+
     private var configuration = EventsBackendConfiguration()
     private var backendSession: Backend.EventsExecutor?
     private var sending: Bool = false
+    /// Bumped by clear(): a send started before it must not signal counters from before the reset.
+    private var generation = 0
+
+    nonisolated let highPriorityEventsSentSignals: AsyncStream<Int>
+    private nonisolated let highPriorityEventsSentSignalsContinuation: AsyncStream<Int>.Continuation
+
+    init() {
+        (highPriorityEventsSentSignals, highPriorityEventsSentSignalsContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+        eventStorageByPriority = EventsStorage.byPriority.mapValues { EventCollectionStorage(with: $0) }
+        let sortedStorages = eventStorageByPriority.sorted { $0.key.rawValue < $1.key.rawValue }
+        allEventStorages = sortedStorages.map(\.value)
+        highPriorityStorageIndex = sortedStorages.firstIndex { $0.key == .high }
+    }
 
     func set(backend: Backend) async {
         backendSession = backend.createEventsExecutor()
         let state = await backend.networkManager.currentState
         configuration = .init(state)
-        guard eventStorages.hasEvents || configuration.isExpired else { return }
+        guard allEventStorages.hasEvents || configuration.isExpired else { return }
         needSendEvents()
     }
 
-    func trackEvent(_ unpacked: Event.Unpacked) throws(EventsError) {
+    func clear() {
+        generation += 1
+        allEventStorages.forEach { $0.clear() }
+    }
+
+    @discardableResult
+    func trackEvent(_ unpacked: Event.Unpacked) throws(EventsError) -> Int? {
         guard !configuration.blacklist.contains(unpacked.event.name) else {
-            return
+            return nil
         }
 
+        let counter: Int?
         do {
-            if unpacked.event.isLowPriority {
-                try eventStorages.last?.add(unpacked)
-            } else {
-                try eventStorages.first?.add(unpacked)
-            }
+            let eventStorage = eventStorageByPriority[unpacked.event.priority]
+            counter = try eventStorage?.add(unpacked)
         } catch {
             let error = EventsError.encoding(error)
             log.error(error.description)
@@ -48,10 +68,11 @@ final class EventsManager {
         }
 
         needSendEvents()
+        return unpacked.event.priority == .high ? counter : nil
     }
 
     private func hasEvents() -> Bool {
-        eventStorages.hasEvents
+        allEventStorages.hasEvents
     }
 
     private func needSendEvents() {
@@ -83,22 +104,24 @@ final class EventsManager {
         let currentState = await session.manager.fetchCurrentState()
         configuration = .init(currentState)
 
-        let events = eventStorages.getEvents(
+        let events = allEventStorages.getEvents(
             limit: Constants.sendingLimitEvents,
             blackList: configuration.blacklist
         )
+        let generation = generation
 
-        guard events.elements.isNotEmpty else {
-            eventStorages.subtract(oldIndexes: events.endIndex)
-            return
+        if events.elements.isNotEmpty {
+            try await session.sendEvents(
+                userId: ProfileStorage.userId,
+                events: events.elements
+            )
         }
 
-        try await session.sendEvents(
-            userId: ProfileStorage.userId,
-            events: events.elements
-        )
+        allEventStorages.subtract(taken: events.taken)
 
-        eventStorages.subtract(oldIndexes: events.endIndex)
+        if generation == self.generation, let index = highPriorityStorageIndex, let high = events.taken[index] {
+            highPriorityEventsSentSignalsContinuation.yield(high.lastCounter)
+        }
     }
 }
 
@@ -108,25 +131,27 @@ private extension [EventCollectionStorage] {
         contains { $0.isNotEmpty }
     }
 
-    func getEvents(limit: Int, blackList: Set<String>) -> (elements: [Data], endIndex: [Int?]) {
+    typealias Taken = (endIndex: Int, lastCounter: Int)
+
+    func getEvents(limit: Int, blackList: Set<String>) -> (elements: [Data], taken: [Taken?]) {
         var limit = limit
-        let initResult = (elements: [Data](), endIndex: [Int?]())
+        let initResult = (elements: [Data](), taken: [Taken?]())
         return reduce(initResult) { result, storage in
             guard limit > 0,
-                  let (elements, endIndex) = storage.getEvents(limit: limit, blackList: blackList)
+                  let (elements, endIndex, lastCounter) = storage.getEvents(limit: limit, blackList: blackList)
             else {
-                return (result.elements, result.endIndex + [nil])
+                return (result.elements, result.taken + [nil])
             }
 
             limit -= elements.count
-            return (result.elements + elements, result.endIndex + [endIndex])
+            return (result.elements + elements, result.taken + [(endIndex, lastCounter)])
         }
     }
 
-    func subtract(oldIndexes: [Int?]) {
-        for (optionalIndex, storage) in zip(oldIndexes, self) {
-            guard let index = optionalIndex else { continue }
-            storage.subtract(newStartIndex: index + 1)
+    func subtract(taken: [Taken?]) {
+        for (taken, storage) in zip(taken, self) {
+            guard let taken else { continue }
+            storage.subtract(newStartIndex: taken.endIndex + 1)
         }
     }
 }

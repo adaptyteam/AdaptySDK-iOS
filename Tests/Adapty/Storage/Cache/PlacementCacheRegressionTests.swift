@@ -719,7 +719,7 @@ extension StorageCacheTests {
                     try #require(manager.segmentId == segment)
                     try #require(before.isEmpty == eligible)
                 }
-                let eventCount = await EventsStorage.all[0].eventsCount
+                let eventCount = await EventsStorage.byPriority[.normal]!.eventsCount
                 defer {
                     #expect(PlacementURLProtocol.stub.requests == requests)
                     #expect(PlacementURLProtocol.stub.profileRequests.isEmpty)
@@ -747,7 +747,7 @@ extension StorageCacheTests {
             @EventsManagerActor
             private func checkAssignmentEvent(after count: Int, result: any PlacementContent) async throws {
                 // The SDK enqueues assignment events in a detached task.
-                let storage = EventsStorage.all[0]
+                let storage = EventsStorage.byPriority[.normal]!
                 let deadline = Date().addingTimeInterval(5)
                 while storage.eventsCount == count, Date() < deadline {
                     try await Task.sleep(duration: .milliseconds(1))

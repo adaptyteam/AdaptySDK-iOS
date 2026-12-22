@@ -11,47 +11,51 @@ private let log = Log.storage
 
 @EventsManagerActor
 final class EventsStorage {
-    static var all = Kind.allCases.map { EventsStorage(kind: $0) }
+    static let byPriority = Dictionary(uniqueKeysWithValues: Event.Priority.allCases.map {
+        ($0, EventsStorage(priority: $0))
+    })
 
-    private let kind: Kind
+    private static let userDefaults = Storage.userDefaults
 
-    private init(kind: Kind) {
-        self.kind = kind
-    }
+    private let priority: Event.Priority
 
-    var eventsCount: Int {
-        AllEventsStorage.eventsCount[kind] ?? 0
-    }
+    var eventsCount: Int
+    var events: [Data]?
 
-    var events: [Data]? {
-        AllEventsStorage.events[kind] ?? nil
+    private init(priority: Event.Priority) {
+        self.priority = priority
+        self.eventsCount = Self.userDefaults.integer(forKey: priority.counterKey)
+        self.events = Self.userDefaults.object(forKey: priority.eventsKey) as? [Data]
     }
 
     func incrementEventCount() {
-        AllEventsStorage.incrementEventCount(kind)
+        let nextValue = eventsCount + 1
+        Self.userDefaults.set(nextValue, forKey: priority.counterKey)
+        eventsCount = nextValue
+        log.debug("Save \(priority.prefix)Event Counter = \(nextValue) success.")
     }
 
     func setEvents(_ value: [Data]) {
-        AllEventsStorage.setEvents(value, kind)
+        Self.userDefaults.set(value, forKey: priority.eventsKey)
+        events = value
+        log.debug("Save \(priority.prefix)Events success.")
     }
 
     func clear() {
-        AllEventsStorage.clear(kind)
-    }
-
-    static func clearAll() {
-        all.forEach { $0.clear() }
+        Self.userDefaults.removeObject(forKey: priority.counterKey)
+        Self.userDefaults.removeObject(forKey: priority.eventsKey)
+        events = nil
+        eventsCount = 0
     }
 }
 
-private enum Kind: Sendable, Hashable, CaseIterable {
-    case defaultEvents
-    case sysLogEvents
-
+private extension Event.Priority {
     var prefix: String {
         switch self {
-        case .defaultEvents: ""
-        case .sysLogEvents: "SysLog"
+        case .high: "High"
+        case .normal: ""
+        case .low: "Low"
+        case .system: "SysLog"
         }
     }
 
@@ -64,35 +68,3 @@ private enum Kind: Sendable, Hashable, CaseIterable {
     }
 }
 
-@EventsManagerActor
-private final class AllEventsStorage {
-    private static let userDefaults = Storage.userDefaults
-
-    static var eventsCount: [Kind: Int] = Dictionary(Kind.allCases.map {
-        ($0, userDefaults.integer(forKey: $0.counterKey))
-    }) { first, _ in first }
-
-    static var events: [Kind: [Data]?] = Dictionary(Kind.allCases.map {
-        ($0, userDefaults.object(forKey: $0.eventsKey) as? [Data])
-    }) { first, _ in first }
-
-    static func incrementEventCount(_ kind: Kind) {
-        let nextValue = (eventsCount[kind] ?? 0) + 1
-        userDefaults.set(nextValue, forKey: kind.counterKey)
-        eventsCount[kind] = nextValue
-        log.debug("Save \(kind.prefix)Event Counter = \(nextValue) success.")
-    }
-
-    static func setEvents(_ value: [Data], _ kind: Kind) {
-        userDefaults.set(value, forKey: kind.eventsKey)
-        events[kind] = value
-        log.debug("Save \(kind.prefix)Events success.")
-    }
-
-    static func clear(_ kind: Kind) {
-        userDefaults.removeObject(forKey: kind.counterKey)
-        userDefaults.removeObject(forKey: kind.eventsKey)
-        events[kind] = nil
-        eventsCount[kind] = 0
-    }
-}
