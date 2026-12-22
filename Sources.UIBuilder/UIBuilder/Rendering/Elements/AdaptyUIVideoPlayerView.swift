@@ -113,13 +113,63 @@ private struct AdaptyUIVideoPlaceholderView: View {
     }
 }
 
+/// An empty view over the video that tells the player when to play: from the first time the video
+/// can be seen until the view goes away. A video scrolled off the screen, or on a pager page that is
+/// not shown, plays on; it pauses while the view is out of its window.
+final class AdaptyUIVideoVisibilityView: UIView, VisibilityPolledView {
+    private let manager: AdaptyUIVideoPlayerManager
+    private var hasAppeared = false
+
+    init(manager: AdaptyUIVideoPlayerManager) {
+        self.manager = manager
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            VisibilityPoller.shared.remove(self)
+            manager.setActive(false, view: ObjectIdentifier(self))
+        } else if hasAppeared {
+            manager.setActive(true, view: ObjectIdentifier(self))
+        } else {
+            VisibilityPoller.shared.add(self)
+            checkVisibility()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        checkVisibility()
+    }
+
+    func checkVisibility() {
+        guard !hasAppeared, computeIsOnScreen() else { return }
+        hasAppeared = true
+        VisibilityPoller.shared.remove(self)
+        manager.setActive(true, view: ObjectIdentifier(self))
+    }
+
+    func detach() {
+        removeFromSuperview()
+        manager.forget(view: ObjectIdentifier(self))
+    }
+}
+
 struct AdaptyUIVideoPlayerView: UIViewControllerRepresentable {
     var player: AVPlayer
     var manager: AdaptyUIVideoPlayerManager
     var videoGravity: AVLayerVideoGravity
 
-    func makeCoordinator() -> AdaptyUIVideoPlayerManager {
-        manager
+    func makeCoordinator() -> AdaptyUIVideoVisibilityView {
+        AdaptyUIVideoVisibilityView(manager: manager)
     }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
@@ -132,15 +182,20 @@ struct AdaptyUIVideoPlayerView: UIViewControllerRepresentable {
         playerViewController.player = player
         playerViewController.videoGravity = videoGravity
         playerViewController.allowsPictureInPicturePlayback = false
-        context.coordinator.start()
+
+        let visibilityView = context.coordinator
+        if let container = playerViewController.contentOverlayView {
+            visibilityView.frame = container.bounds
+            container.addSubview(visibilityView)
+        }
 
         return playerViewController
     }
 
     func updateUIViewController(_: AVPlayerViewController, context _: Context) {}
 
-    static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator: AdaptyUIVideoPlayerManager) {
-        coordinator.stop()
+    static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator: AdaptyUIVideoVisibilityView) {
+        coordinator.detach()
         uiViewController.player = nil
     }
 }

@@ -14,7 +14,9 @@ import SwiftUI
 /// - holds the first frame for `startDelay`, plays `loopCount` loops (forever when `.infinite`)
 ///   with `loopDelay` on the last frame between loops, and stops on the last frame;
 /// - `onPlayToEnd` is called at the end of every loop;
-/// - `start()` always begins from the first frame, with the start delay and the full loop count.
+/// - a new view begins from the first frame, with the start delay and the full loop count;
+/// - pauses while every view that shows the video is out of its window, then goes on from
+///   the same point, be it a frame or the rest of a delay.
 @MainActor
 class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
     enum PlayerState {
@@ -50,11 +52,24 @@ class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
     var onPlayToEnd: (() -> Void)?
 
     private let playback: VC.Playback
-    private var isStarted = false
-    private var finishedLoops: UInt = 0
-    private var pendingPlay: DispatchWorkItem?
+    private enum Phase {
+        case idle
+        /// The next loop begins in `left` seconds.
+        case waiting(left: TimeInterval)
+        case playing
+        case finished
+    }
 
-    /// Creates the player paused, `start()` begins playback.
+    private var phase: Phase = .idle
+    private var isPaused = true
+    private var finishedLoops: UInt = 0
+    private var pendingPlay: (work: DispatchWorkItem, deadline: DispatchTime)?
+
+    /// Elements with the same video and playback share the player.
+    private var knownViews = Set<ObjectIdentifier>()
+    private var activeViews = Set<ObjectIdentifier>()
+
+    /// Creates the player paused, it plays once a view appears on screen.
     init(
         asset: AVAsset,
         playback: VC.Playback
@@ -93,48 +108,86 @@ class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
         )
     }
 
-    func start() {
-        stop()
-        isStarted = true
-        finishedLoops = 0
-        playFromBeginning(after: playback.startDelay, rewindFirst: true)
+    /// The first activation of a view starts playback, the next ones resume it.
+    func setActive(_ isActive: Bool, view: ObjectIdentifier) {
+        if isActive {
+            guard activeViews.insert(view).inserted else { return }
+            if knownViews.insert(view).inserted {
+                start()
+            } else {
+                resume()
+            }
+        } else if activeViews.remove(view) != nil, activeViews.isEmpty {
+            pause()
+        }
     }
 
-    func stop() {
-        isStarted = false
-        pendingPlay?.cancel()
-        pendingPlay = nil
+    /// The view is gone for good.
+    func forget(view: ObjectIdentifier) {
+        setActive(false, view: view)
+        knownViews.remove(view)
+    }
+
+    /// From the first frame, with the start delay and the full loop count.
+    func start() {
+        pause()
+        finishedLoops = 0
+        phase = .waiting(left: playback.startDelay)
+        if playback.startDelay > 0 { player?.seek(to: .zero) }
+        resume()
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        switch phase {
+        case let .waiting(left): playLoop(after: left)
+        case .playing: player?.play()
+        case .idle, .finished: break
+        }
+    }
+
+    func pause() {
+        isPaused = true
+        if let pendingPlay {
+            pendingPlay.work.cancel()
+            let left = Double(pendingPlay.deadline.uptimeNanoseconds) - Double(DispatchTime.now().uptimeNanoseconds)
+            phase = .waiting(left: max(0, left / 1_000_000_000))
+            self.pendingPlay = nil
+        }
         player?.pause()
     }
 
     private func didPlayToEnd() {
-        guard isStarted else { return }
+        guard case .playing = phase else { return }
         finishedLoops += 1
 
         if let loopCount = playback.finiteLoopCountOrNil, finishedLoops >= loopCount {
+            phase = .finished
             player?.pause()
         } else {
-            playFromBeginning(after: playback.loopDelay, rewindFirst: false)
+            phase = .waiting(left: playback.loopDelay)
+            // The end may be reported just after the pause; the next loop then waits for `resume()`.
+            if !isPaused { playLoop(after: playback.loopDelay) }
         }
         onPlayToEnd?()
     }
 
-    /// - Parameter rewindFirst: which frame is shown during the delay: the first one, or the current one.
-    private func playFromBeginning(after delay: TimeInterval, rewindFirst: Bool) {
-        if rewindFirst || delay <= 0 { player?.seek(to: .zero) }
+    private func playLoop(after delay: TimeInterval) {
         guard delay > 0 else {
+            phase = .playing
+            player?.seek(to: .zero)
             player?.play()
             return
         }
 
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            pendingPlay = nil
-            if !rewindFirst { player?.seek(to: .zero) }
-            player?.play()
+            self?.pendingPlay = nil
+            self?.playLoop(after: 0)
         }
-        pendingPlay = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        let deadline = DispatchTime.now() + delay
+        pendingPlay = (work, deadline)
+        DispatchQueue.main.asyncAfter(deadline: deadline, execute: work)
     }
 
     private func playerStatusDidChange(

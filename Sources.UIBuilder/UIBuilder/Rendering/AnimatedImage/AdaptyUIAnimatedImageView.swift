@@ -27,7 +27,7 @@ extension UIImage {
 ///   with `loopDelay` on the last frame between loops, and stops on the last frame;
 /// - pauses in background (iOS) and resumes from the same frame;
 /// - with `tint`, fills the opaque part of every frame with the tint color.
-final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
+final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView, VisibilityPolledView {
     private var playback: VC.Playback?
     private var tint: UIColor?
     private let tintMaskLayer = CALayer()
@@ -71,23 +71,8 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
         }
     }
 
-    fileprivate func checkVisibility() {
+    func checkVisibility() {
         setOnScreen(computeIsOnScreen())
-    }
-
-    private func computeIsOnScreen() -> Bool {
-        guard let window, bounds.width > 0, bounds.height > 0 else { return false }
-        // A hidden or transparent ancestor hides the view too; SwiftUI `.opacity` lands on an ancestor layer.
-        var opacity: Float = 1
-        var current: CALayer? = layer
-        while let layer = current, layer !== window.layer {
-            if layer.isHidden { return false }
-            opacity *= layer.opacity
-            current = layer.superlayer
-        }
-        guard opacity > 0.01 else { return false }
-        let rect = convert(bounds, to: window).intersection(window.bounds)
-        return !rect.isNull && rect.width > 0.5 && rect.height > 0.5
     }
 
     private func setOnScreen(_ value: Bool) {
@@ -162,44 +147,6 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
         CATransaction.setDisableActions(true)
         tintMaskLayer.frame = bounds
         CATransaction.commit()
-    }
-}
-
-/// One visibility check, 8 times a second, for every player view in a window. Scrolling and SwiftUI
-/// opacity give a view no callback, so it is polled; the link runs only while some view is in a window.
-// ponytail: polls while a finished animation stays on screen; callbacks from the scroll view if that matters.
-@MainActor
-final class VisibilityPoller: NSObject {
-    static let shared = VisibilityPoller()
-
-    private let views = NSHashTable<AdaptyUIAnimatedImagePlayerView>.weakObjects()
-    private var link: CADisplayLink?
-
-    var isPolling: Bool { link != nil }
-
-    func add(_ view: AdaptyUIAnimatedImagePlayerView) {
-        views.add(view)
-        guard link == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(tick))
-        link.preferredFramesPerSecond = 8
-        link.add(to: .main, forMode: .common)
-        self.link = link
-    }
-
-    func remove(_ view: AdaptyUIAnimatedImagePlayerView) {
-        views.remove(view)
-        stopIfIdle()
-    }
-
-    @objc private func tick() {
-        views.allObjects.forEach { $0.checkVisibility() }
-        stopIfIdle()
-    }
-
-    private func stopIfIdle() {
-        guard views.allObjects.isEmpty else { return }
-        link?.invalidate()
-        link = nil
     }
 }
 

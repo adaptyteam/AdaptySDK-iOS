@@ -323,12 +323,21 @@ struct AnimatedImageTests {
             window.isHidden = true
             otherWindow.isHidden = true
         }
-        #expect(VisibilityPoller.shared.isPolling)
-
+        #expect(VisibilityPoller.shared.contains(first))
+        #expect(VisibilityPoller.shared.contains(second))
         first.removeFromSuperview()
-        #expect(VisibilityPoller.shared.isPolling)
-        second.removeFromSuperview()
-        #expect(!VisibilityPoller.shared.isPolling)
+        #expect(!VisibilityPoller.shared.contains(first))
+        #expect(VisibilityPoller.shared.contains(second))
+
+        // The shared poller also serves the views of other suites, so its link is checked on a separate one.
+        let poller = VisibilityPoller()
+        poller.add(first)
+        poller.add(second)
+        #expect(poller.isPolling)
+        poller.remove(first)
+        #expect(poller.isPolling)
+        poller.remove(second)
+        #expect(!poller.isPolling)
     }
 
     @Test("A frame missing from the buffer keeps the shown frame, not frame 0")

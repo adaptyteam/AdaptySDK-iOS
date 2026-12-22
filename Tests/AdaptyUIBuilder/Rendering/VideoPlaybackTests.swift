@@ -10,7 +10,9 @@
 @testable import AdaptyUIBuilder
 import AVFoundation
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 
 @Suite(
     "Video Playback",
@@ -81,22 +83,124 @@ struct VideoPlaybackTests {
         #expect(run.ends[1].timeIntervalSince(run.ends[0]) >= 0.5 + Self.duration - 0.05)
     }
 
-    @Test("stop cancels a delayed start; the next start counts loops anew")
-    func stopAndRestart() async throws {
-        let run = try await Run(.init(startDelay: 0.2, loopDelay: 0, rawLoopCount: 1))
+    @Test("pause holds a delay, resume waits out the rest of it; the next start counts loops anew")
+    func pauseDuringDelay() async throws {
+        let run = try await Run(.init(startDelay: 1.5, loopDelay: 0, rawLoopCount: 1))
         defer { run.finish() }
 
         run.manager.start()
-        run.manager.stop()
-        try await Self.sleep(0.8)
+        try await Self.sleep(1)
+        run.manager.pause()
+        try await Self.sleep(1)
         #expect(run.ends.isEmpty)
         #expect(run.player.rate == 0)
 
-        for count in 1 ... 2 {
-            run.manager.start()
-            try await Self.waitUntil { run.ends.count == count }
-            #expect(run.ends.count == count)
-        }
+        let resumedAt = Date()
+        run.manager.resume()
+        #expect(run.player.rate == 0)
+        try await Self.waitUntil { run.ends.count == 1 }
+        let end = try #require(run.ends.first)
+        #expect(end.timeIntervalSince(resumedAt) < 1.5, "the delay did not begin anew")
+
+        run.manager.start()
+        try await Self.waitUntil { run.ends.count == 2 }
+        #expect(run.ends.count == 2)
+    }
+
+    @Test("pause keeps the frame, resume goes on from it")
+    func pauseDuringLoop() async throws {
+        let run = try await Run(.init(startDelay: 0, loopDelay: 0, rawLoopCount: 1), duration: 2)
+        defer { run.finish() }
+
+        run.manager.start()
+        try await Self.waitUntil { run.player.currentTime().seconds > 0.5 }
+        run.manager.pause()
+        let pausedAt = run.player.currentTime().seconds
+        #expect(pausedAt > 0.5)
+        try await Self.sleep(0.3)
+        #expect(abs(run.player.currentTime().seconds - pausedAt) < 0.1)
+
+        run.manager.resume()
+        #expect(run.player.currentTime().seconds >= pausedAt - 0.1)
+        try await Self.waitUntil { run.ends.count == 1 }
+        #expect(run.ends.count == 1)
+    }
+
+    // MARK: - Visibility
+
+    @Test("Views that share a player: a new view restarts it, the last one to leave pauses it")
+    func sharedPlayer() async throws {
+        let run = try await Run(.init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        defer { run.finish() }
+        let first = NSObject(), second = NSObject()
+
+        run.manager.setActive(true, view: ObjectIdentifier(first))
+        try await Self.waitUntil { run.ends.count == 1 }
+        // A finished video stays finished when its view comes back.
+        run.manager.setActive(false, view: ObjectIdentifier(first))
+        run.manager.setActive(true, view: ObjectIdentifier(first))
+        #expect(run.player.rate == 0)
+
+        run.manager.setActive(true, view: ObjectIdentifier(second))
+        #expect(run.player.rate > 0)
+        run.manager.forget(view: ObjectIdentifier(first))
+        #expect(run.player.rate > 0)
+        run.manager.forget(view: ObjectIdentifier(second))
+        #expect(run.player.rate == 0)
+    }
+
+    @Test("The element starts once it can be seen, plays on when scrolled away and pauses out of the window")
+    func elementVisibility() async throws {
+        let run = try await Run(.init(startDelay: 0.3, loopDelay: 0, rawLoopCount: 1), duration: 3)
+        defer { run.finish() }
+
+        let host = UIHostingController(rootView: AdaptyUIVideoPlayerView(
+            player: run.player,
+            manager: run.manager,
+            videoGravity: .resizeAspect
+        ))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.isHidden = false
+        defer { window.isHidden = true }
+        root.addChild(host)
+        host.view.frame = CGRect(x: 500, y: 0, width: 64, height: 64)
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+
+        try await Self.sleep(1)
+        #expect(run.player.currentTime().seconds == 0)
+
+        let appearedAt = Date()
+        host.view.frame.origin.x = 0
+        try await Self.waitUntil { run.player.currentTime().seconds > 0.5 }
+        #expect(Date().timeIntervalSince(appearedAt) >= 0.3 + 0.5 - 0.05)
+
+        // Out of the window: paused, then goes on from there.
+        host.view.removeFromSuperview()
+        #expect(run.player.rate == 0)
+        let pausedAt = run.player.currentTime().seconds
+        try await Self.sleep(0.3)
+        root.view.addSubview(host.view)
+        try await Self.waitUntil { run.player.rate > 0 }
+        #expect(run.player.rate > 0)
+        #expect(run.player.currentTime().seconds >= pausedAt - 0.1)
+
+        // Scrolled away or transparent: plays to the end.
+        host.view.frame.origin.x = 500
+        host.view.alpha = 0
+        try await Self.sleep(0.3)
+        #expect(run.player.rate > 0)
+        try await Self.waitUntil { run.ends.count == 1 }
+        #expect(run.ends.count == 1)
+
+        // Finished: another appearance neither replays it nor repeats the action.
+        host.view.frame.origin.x = 0
+        host.view.alpha = 1
+        try await Self.sleep(0.5)
+        #expect(run.ends.count == 1)
+        #expect(run.player.rate == 0)
     }
 
     // MARK: - Tools
@@ -108,8 +212,8 @@ struct VideoPlaybackTests {
         private(set) var ends: [Date] = []
         private let url: URL
 
-        init(_ playback: VC.Playback) async throws {
-            url = try await VideoPlaybackTests.writeVideo()
+        init(_ playback: VC.Playback, duration: TimeInterval = VideoPlaybackTests.duration) async throws {
+            url = try await VideoPlaybackTests.writeVideo(duration: duration)
             manager = AdaptyUIVideoPlayerManager(asset: AVURLAsset(url: url), playback: playback)
             player = try #require(manager.player)
             manager.onPlayToEnd = { [weak self] in self?.ends.append(Date()) }
@@ -119,7 +223,7 @@ struct VideoPlaybackTests {
         }
 
         func finish() {
-            manager.stop()
+            manager.pause()
             try? FileManager.default.removeItem(at: url)
         }
     }
@@ -134,7 +238,7 @@ struct VideoPlaybackTests {
     }
 
     /// 64x64 black H.264, 30 fps.
-    private static func writeVideo() async throws -> URL {
+    private static func writeVideo(duration: TimeInterval) async throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
