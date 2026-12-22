@@ -483,17 +483,22 @@ struct ElementSessionTests {
         let first = try #require(try await slot(payload: "A"))
         #expect(first.context.payload == "A" && first.contentVersion == 1)
 
-        flow.model.showsSecond = true
-        let second = try #require(try await slot(payload: "B"))
-        #expect(second.context.payload == "B" && second.contentVersion == 2)
-        #expect(second.handle == first.handle)
+        // Without the promoted node's own update the payload stays "B", but only once SwiftUI has begun
+        // to skip unchanged representables: observed 0.1-0.4 s after the first render, sometimes later,
+        // and from then on in every round. Hence several rounds with a pause.
+        for round in 1 ... 10 {
+            let version = Int64(2 * round)
+            flow.model.showsSecond = true
+            let second = try #require(try await slot(payload: "B"))
+            try #require(second.context.payload == "B" && second.contentVersion == version, "round \(round)")
+            #expect(second.handle == first.handle)
 
-        // SwiftUI skips updates of unchanged representables only some 100 ms after their first render.
-        try await Task.sleep(for: .milliseconds(500))
-        flow.model.showsSecond = false
-        let back = try #require(try await slot(payload: "A"))
-        #expect(back.context.payload == "A" && back.contentVersion == 3)
-        #expect(back.handle == first.handle)
+            try await Task.sleep(for: .milliseconds(200))
+            flow.model.showsSecond = false
+            let back = try #require(try await slot(payload: "A"))
+            try #require(back.context.payload == "A" && back.contentVersion == version + 1, "round \(round)")
+            #expect(back.handle == first.handle)
+        }
     }
 
     // MARK: - Extra cases
