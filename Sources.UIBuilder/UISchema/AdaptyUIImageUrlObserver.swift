@@ -9,6 +9,7 @@ import Foundation
 
 package protocol AdaptyUIImageUrlObserver: Sendable {
     func extractedImageUrls(_: Set<URL>)
+    func extractedDataAssets(_: [AdaptyUIRemoteDataAsset])
 }
 
 extension AdaptyUIBuilder {
@@ -32,8 +33,9 @@ extension AdaptyUIBuilder {
         Task {
             guard let observer = await holder.imageUrlObserver else { return }
             let urls = schema.extractImageUrls(forLocalId: localeId)
-            guard urls.isNotEmpty else { return }
-            observer.extractedImageUrls(urls)
+            if urls.isNotEmpty { observer.extractedImageUrls(urls) }
+            let dataAssets = schema.extractRemoteDataAssets(forLocalId: localeId)
+            if !dataAssets.isEmpty { observer.extractedDataAssets(dataAssets) }
         }
     }
 }

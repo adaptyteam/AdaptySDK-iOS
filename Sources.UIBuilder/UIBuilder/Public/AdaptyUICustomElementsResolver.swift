@@ -58,7 +58,7 @@ public protocol AdaptyUICustomElementsResolver {
 ///   state — players, network clients — belongs in the state of the app view,
 ///   not in the closure.
 public struct AdaptyUICustomElementBuilder {
-    let build: @MainActor (String, String, AdaptyUICustomElementContext) -> AnyView
+    let build: @MainActor (String, String, AdaptyUICustomElementContext) -> AnyView?
 
     public init<Content: View>(
         @ViewBuilder _ build: @escaping @MainActor (
@@ -69,6 +69,20 @@ public struct AdaptyUICustomElementBuilder {
     ) {
         self.build = { type, id, context in
             AnyView(build(type, id, context))
+        }
+    }
+
+    /// Builder that can decline an element, for example when an asset it needs
+    /// is missing. On `nil` the element is not served and its fallback is shown.
+    public init<Content: View>(
+        optional build: @escaping @MainActor (
+            _ type: String,
+            _ id: String,
+            _ context: AdaptyUICustomElementContext
+        ) -> Content?
+    ) {
+        self.build = { type, id, context in
+            build(type, id, context).map { AnyView($0) }
         }
     }
 }

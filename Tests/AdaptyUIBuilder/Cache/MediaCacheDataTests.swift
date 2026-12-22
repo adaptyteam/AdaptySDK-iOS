@@ -5,6 +5,7 @@
 
 @testable import AdaptyUIBuilder
 import Foundation
+import SwiftUI
 import Testing
 
 /// Answers requests when told to, and counts them.
@@ -189,4 +190,90 @@ struct MediaCacheDataTests {
         #expect(try await AdaptyUIBuilder.fetchData(file) == Data([7]))
         #expect(onDisk(file) == nil)
     }
+
+    #if canImport(UIKit)
+    @Test("The policy decides what is loaded in advance, not what can be fetched")
+    func policies() async throws {
+        let element = AdaptyUICustomElementBuilder { _, _, _ in EmptyView() }
+        let addon = StubAddon(
+            elements: [.init(type: "stub", builder: element)],
+            formats: [.init(id: "sdk", caching: .sdk), .init(id: "addon", caching: .addon), .init(id: "none", caching: .none)]
+        )
+        let registry = AdaptyUIAddonsRegistry()
+        try registry.install(addon)
+
+        var urls: [String: URL] = [:]
+        for format in ["sdk", "addon", "none", "unknown", "app"] { urls[format] = try url() }
+        defer { urls.values.forEach(forget) }
+        urls.values.forEach { DataStub.answer($0, .init(body: bytes)) }
+
+        registry.preload(urls.map { format, url in
+            .init(customType: format == "app" ? "app_type" : "stub", customId: "id_\(format)", key: "file", asset: .init(format: format, url: url))
+        })
+        let appURL = try #require(urls["app"]), sdkURL = try #require(urls["sdk"])
+        try await DataStub.reached(appURL)
+        try await DataStub.reached(sdkURL)
+        for _ in 0 ..< 500 where addon.preloaded.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+
+        let preloaded = try #require(addon.preloaded.first)
+        #expect(addon.preloaded.count == 1)
+        #expect(preloaded.map(\.customId) == ["id_addon"])
+        #expect(preloaded.first?.customType == "stub")
+        #expect(preloaded.first?.key == "file")
+        #expect(preloaded.first?.asset.url == urls["addon"])
+        for format in ["addon", "none", "unknown"] {
+            let url = try #require(urls[format])
+            #expect(DataStub.count(url) == 0, "\(format)")
+            #expect(try await AdaptyUIBuilder.fetchData(url) == bytes)
+            #expect(onDisk(url) == bytes)
+        }
+    }
+
+    @Test("A schema with a data asset starts the download without being waited for")
+    func preloadFromSchema() async throws {
+        let url = try url()
+        defer { forget(url) }
+        let schema = try AdaptyUISchema(
+            from: """
+            {
+              "format": "5.2.0",
+              "assets": [{ "type": "data", "id": "file", "format": "any", "url": "\(url.absoluteString)" }],
+              "screens": { "main": { "content": {
+                "type": "custom", "custom_id": "a", "custom_type": "app_type", "assets": { "file": "file" }
+              } } }
+            }
+            """,
+            configuration: .init(device: .phone)
+        )
+        AdaptyUIBuilder.ImageUrlPrefetcher.shared.initialize()
+        // The observer is registered asynchronously.
+        for _ in 0 ..< 100 where DataStub.count(url) == 0 {
+            AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocalId: "en")
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // Reached while the answer is still held back: nobody waited for it.
+        try await DataStub.reached(url)
+        DataStub.answer(url, .init(body: bytes))
+        #expect(try await AdaptyUIBuilder.fetchData(url) == bytes)
+    }
+    #endif
 }
+
+#if canImport(UIKit)
+
+@MainActor
+private final class StubAddon: AdaptyUIAddon {
+    let elements: [AdaptyUIAddonCustomElementInfo]
+    let formats: [AdaptyUIAddonDataAssetInfo]
+    var preloaded: [[AdaptyUIAddonDataAsset]] = []
+
+    init(elements: [AdaptyUIAddonCustomElementInfo], formats: [AdaptyUIAddonDataAssetInfo]) {
+        self.elements = elements
+        self.formats = formats
+    }
+
+    func supportedCustomElements() -> [AdaptyUIAddonCustomElementInfo] { elements }
+    func supportedDataAssets() -> [AdaptyUIAddonDataAssetInfo] { formats }
+    func preloadDataAssets(_ assets: [AdaptyUIAddonDataAsset]) async { preloaded.append(assets) }
+}
+#endif

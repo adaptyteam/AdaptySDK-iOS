@@ -97,6 +97,16 @@ package extension AdaptyUIBuilder {
             AdaptyUIBuilder.setImageUrlObserver(self)
         }
 
+        package nonisolated func extractedDataAssets(_ assets: [AdaptyUIRemoteDataAsset]) {
+            #if canImport(UIKit)
+            Task { @MainActor in
+                AdaptyUIAddonsRegistry.shared.preload(assets.map {
+                    .init(customType: $0.customType, customId: $0.customId, key: $0.key, asset: $0.asset.asDataAsset)
+                })
+            }
+            #endif
+        }
+
         package nonisolated func extractedImageUrls(_ urls: Set<URL>) {
             Task { @MainActor in
                 let logId = Log.stamp

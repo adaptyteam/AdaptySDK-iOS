@@ -480,6 +480,20 @@ public extension AdaptyUI {
     static func setCustomElementsResolver(_ resolver: (any AdaptyUICustomElementsResolver)?) {
         AdaptyUIBuilder.setCustomElementsResolver(resolver)
     }
+
+    /// Adds an addon that renders custom elements of the types it declares.
+    ///
+    /// The resolver of the app stays in place and serves all other types; for a
+    /// type of the addon it is not asked. Install addons before loading flows,
+    /// so that their assets are loaded in advance. Installing the same instance
+    /// again does nothing.
+    ///
+    /// - Throws: ``AdaptyUIAddonError`` when the addon declares a type that
+    ///   another installed addon already renders, or repeats a type or a format.
+    ///   The addon is then not installed at all.
+    static func install(_ addon: any AdaptyUIAddon) throws {
+        try AdaptyUIAddonsRegistry.shared.install(addon)
+    }
 }
 
 #endif
