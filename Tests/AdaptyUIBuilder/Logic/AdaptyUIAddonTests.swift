@@ -97,6 +97,38 @@ struct AdaptyUIAddonTests {
         #expect(addon.asked == ["lottie"])
     }
 
+    // MARK: - Fallback
+
+    @Test("The substitute of an unserved element", arguments: [
+        (#""fallback": { "type": "box" }, "fallback_asset_id": "picture""#, false, "element"),
+        (#""fallback_asset_id": "picture""#, true, "image"),
+        (#""fallback_asset_id": "movie""#, true, "video"),
+        (#""fallback_asset_id": "paint""#, true, "placeholder"),
+        (#""fallback_asset_id": "paint""#, false, "empty"),
+        (#""fallback_asset_id": "missing""#, false, "empty"),
+        (#""payload": "{}""#, true, "placeholder"),
+        (#""payload": "{}""#, false, "empty"),
+    ])
+    func substitute(fields: String, placeholders: Bool, expected: String) throws {
+        let (flow, element) = try Self.flow(fields: fields)
+        let substitute = AdaptyUICustomElementSubstitute(
+            for: element,
+            assetsViewModel: flow.assetsViewModel,
+            mode: .light,
+            screen: AdaptyUIScreenInstanceKey.defaultValue,
+            showsDebugPlaceholders: placeholders
+        )
+        let actual = switch substitute {
+        case .element: "element"
+        case let .image(image) where image.aspect == .fit: "image"
+        case let .video(video) where video.aspect == .fit: "video"
+        case .placeholder: "placeholder"
+        case .empty: "empty"
+        default: "wrong aspect"
+        }
+        #expect(actual == expected)
+    }
+
     // MARK: - Assets loaded in advance
 
     @Test("Remote data assets are collected from every element, for the locale and both color schemes")
