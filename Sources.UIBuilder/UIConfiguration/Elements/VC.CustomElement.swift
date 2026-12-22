@@ -16,6 +16,5 @@ extension VC {
         let bindings: [String: Variable]?
         let payload: String?
         let fallback: ElementIndex?
-        let fallbackAssetId: AssetIdentifier?
     }
 }

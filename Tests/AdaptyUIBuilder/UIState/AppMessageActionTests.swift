@@ -107,8 +107,7 @@ enum AppMessageActionTests {
                         strings: nil,
                         bindings: nil,
                         payload: nil,
-                        fallback: nil,
-                        fallbackAssetId: nil
+                        fallback: nil
                     ),
                     payload: ["kind": "tap"]
                 )

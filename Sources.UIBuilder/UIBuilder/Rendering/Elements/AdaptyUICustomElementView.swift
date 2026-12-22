@@ -46,23 +46,10 @@ struct AdaptyUICustomElementView: View {
 
     @ViewBuilder
     private var unservedBody: some View {
-        switch AdaptyUICustomElementSubstitute(
-            for: element,
-            assetsViewModel: assetsViewModel,
-            mode: colorScheme.toVCMode,
-            screen: screen,
-            showsDebugPlaceholders: showsDebugPlaceholders
-        ) {
-        case let .element(fallback):
+        if let fallback = element.fallback {
             AdaptyUIElementView(fallback, screenHolderBuilder: { EmptyView() })
                 .onAppear { logUnserved() }
-        case let .image(image):
-            AdaptyUIImageView(.unresolvedAsset(image))
-                .onAppear { logUnserved() }
-        case let .video(video):
-            AdaptyUIVideoView(video: video)
-                .onAppear { logUnserved() }
-        case .placeholder:
+        } else if showsDebugPlaceholders {
             // Colours are fixed rather than inherited: the placeholder has to be
             // readable over whatever the configuration draws behind it.
             Text("custom \(element.type):\(element.id)")
@@ -72,17 +59,11 @@ struct AdaptyUICustomElementView: View {
                 .padding(.vertical, 6)
                 .background(Color.red.opacity(0.7))
                 .cornerRadius(6)
-                .onAppear {
-                    logUnserved()
-                    logUnusableFallbackAsset()
-                }
-        case .empty:
+                .onAppear { logUnserved() }
+        } else {
             Color.clear
                 .frame(width: 0, height: 0)
-                .onAppear {
-                    logUnserved()
-                    logUnusableFallbackAsset()
-                }
+                .onAppear { logUnserved() }
         }
     }
 
@@ -102,48 +83,6 @@ struct AdaptyUICustomElementView: View {
 
     private func logUnserved() {
         Log.ui.warn("custom element \(element.type):\(element.id) is not served by a resolver")
-    }
-
-    private func logUnusableFallbackAsset() {
-        guard let id = element.fallbackAssetId else { return }
-        Log.ui.warn("custom element \(element.type):\(element.id) fallback asset \(id) is neither an image nor a video, ignored")
-    }
-}
-
-/// What is drawn in place of an element nobody serves, in order of priority.
-@MainActor
-enum AdaptyUICustomElementSubstitute {
-    case element(VC.ElementIndex)
-    case image(VC.Image)
-    case video(VC.VideoPlayer)
-    case placeholder
-    case empty
-
-    init(
-        for element: VC.CustomElement,
-        assetsViewModel: AdaptyUIAssetsViewModel,
-        mode: VC.Mode,
-        screen: VS.ScreenInstance,
-        showsDebugPlaceholders: Bool
-    ) {
-        if let fallback = element.fallback {
-            self = .element(fallback)
-            return
-        }
-
-        if let id = element.fallbackAssetId {
-            let asset = assetsViewModel.resolvedAsset(.assetId(id), mode: mode, screen: screen)
-            if asset.asVideoAsset != nil {
-                self = .video(.init(asset: .assetId(id), aspect: .fit, loop: true, actions: []))
-                return
-            }
-            if asset.asImageAsset != nil {
-                self = .image(.init(asset: .assetId(id), aspect: .fit, tint: nil))
-                return
-            }
-        }
-
-        self = showsDebugPlaceholders ? .placeholder : .empty
     }
 }
 

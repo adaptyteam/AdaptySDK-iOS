@@ -16,7 +16,6 @@ extension Schema {
         let bindings: [String: Variable]?
         let payload: String?
         let fallback: Schema.Element?
-        let fallbackAssetId: Schema.AssetIdentifier?
     }
 }
 
@@ -54,8 +53,7 @@ extension Schema.ConfigurationBuilder {
             strings: from.strings,
             bindings: from.bindings,
             payload: from.payload,
-            fallback: elementIndices.pop(from.fallback != nil),
-            fallbackAssetId: from.fallbackAssetId
+            fallback: elementIndices.pop(from.fallback != nil)
         )
     }
 }
@@ -69,7 +67,6 @@ extension Schema.CustomElement: DecodableWithConfiguration {
         case bindings
         case payload
         case fallback
-        case fallbackAssetId = "fallback_asset_id"
     }
 
     init(from decoder: Decoder, configuration: Schema.InternalDecodingConfiguration) throws {
@@ -81,8 +78,7 @@ extension Schema.CustomElement: DecodableWithConfiguration {
             strings: container.decodeIfPresent([String: Schema.StringReference].self, forKey: .strings),
             bindings: container.decodeIfPresent([String: Schema.Variable].self, forKey: .bindings),
             payload: container.decodeIfPresent(String.self, forKey: .payload),
-            fallback: container.decodeIfExist(Schema.Element.self, forKey: .fallback, configuration: configuration),
-            fallbackAssetId: container.decodeIfPresent(Schema.AssetIdentifier.self, forKey: .fallbackAssetId)
+            fallback: container.decodeIfExist(Schema.Element.self, forKey: .fallback, configuration: configuration)
         )
         configuration.collector.customElements.append(self)
     }
