@@ -115,9 +115,14 @@ private struct AdaptyUIVideoPlaceholderView: View {
 
 struct AdaptyUIVideoPlayerView: UIViewControllerRepresentable {
     var player: AVPlayer
+    var manager: AdaptyUIVideoPlayerManager
     var videoGravity: AVLayerVideoGravity
 
-    func makeUIViewController(context _: Context) -> AVPlayerViewController {
+    func makeCoordinator() -> AdaptyUIVideoPlayerManager {
+        manager
+    }
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
         let playerViewController = AVPlayerViewController()
         playerViewController.view.backgroundColor = .clear
 
@@ -127,16 +132,15 @@ struct AdaptyUIVideoPlayerView: UIViewControllerRepresentable {
         playerViewController.player = player
         playerViewController.videoGravity = videoGravity
         playerViewController.allowsPictureInPicturePlayback = false
-        player.seek(to: .zero)
-        player.play()
+        context.coordinator.start()
 
         return playerViewController
     }
 
     func updateUIViewController(_: AVPlayerViewController, context _: Context) {}
 
-    static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator _: ()) {
-        uiViewController.player?.pause()
+    static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator: AdaptyUIVideoPlayerManager) {
+        coordinator.stop()
         uiViewController.player = nil
     }
 }
@@ -166,8 +170,7 @@ struct AdaptyUIVideoView: View {
         ).asVideoAsset {
             let playerManager = viewModel.getOrCreatePlayerManager(
                 for: videoAsset,
-                assetRef: video.asset,
-                loop: !video.playback.playOnce,
+                playback: video.playback,
                 onPlayToEnd: video.actions.isEmpty ? nil : { [weak stateViewModel] in
                     stateViewModel?.execute(actions: video.actions, screen: screen)
                 }
@@ -185,13 +188,14 @@ struct AdaptyUIVideoView: View {
                 if let player = playerManager.player {
                     AdaptyUIVideoPlayerView(
                         player: player,
+                        manager: playerManager,
                         videoGravity: video.aspect.videoGravity
                     )
                 }
             }
             .applyAspectLayout(ratio: videoAsset.ratio, aspect: video.aspect)
             .clipped()
-            .id(videoAsset.id)
+            .id(AdaptyUIAssetsViewModel.PlayerKey(videoId: videoAsset.id, playback: video.playback))
         } else {
             Rectangle()
         }

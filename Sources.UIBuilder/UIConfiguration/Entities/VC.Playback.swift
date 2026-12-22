@@ -8,7 +8,7 @@
 import Foundation
 
 extension VC {
-    struct Playback: Sendable, Equatable {
+    struct Playback: Sendable, Hashable {
         let startDelay: TimeInterval
         let loopDelay: TimeInterval
         let rawLoopCount: UInt

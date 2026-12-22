@@ -10,6 +10,11 @@
 import AVKit
 import SwiftUI
 
+/// Plays a video according to `VC.Playback`:
+/// - holds the first frame for `startDelay`, plays `loopCount` loops (forever when `.infinite`)
+///   with `loopDelay` on the last frame between loops, and stops on the last frame;
+/// - `onPlayToEnd` is called at the end of every loop;
+/// - `start()` always begins from the first frame, with the start delay and the full loop count.
 @MainActor
 class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
     enum PlayerState {
@@ -44,10 +49,18 @@ class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
     private nonisolated(unsafe) var endObserver: (any NSObjectProtocol)?
     var onPlayToEnd: (() -> Void)?
 
+    private let playback: VC.Playback
+    private var isStarted = false
+    private var finishedLoops: UInt = 0
+    private var pendingPlay: DispatchWorkItem?
+
+    /// Creates the player paused, `start()` begins playback.
     init(
         asset: AVAsset,
-        loop: Bool
+        playback: VC.Playback
     ) {
+        self.playback = playback
+
         let newItem = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: newItem)
         newPlayer.isMuted = true
@@ -56,9 +69,8 @@ class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
 
         super.init()
 
-        if loop {
-            newPlayer.actionAtItemEnd = .none
-        }
+        // Without a delay the next loop follows seamlessly; otherwise the player rests on the last frame.
+        newPlayer.actionAtItemEnd = playback.playOnce || playback.loopDelay > 0 ? .pause : .none
 
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
@@ -66,11 +78,7 @@ class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                if loop {
-                    self?.player?.seek(to: .zero)
-                    self?.player?.play()
-                }
-                self?.onPlayToEnd?()
+                self?.didPlayToEnd()
             }
         }
 
@@ -83,7 +91,50 @@ class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
                 }
             }
         )
-        player?.play()
+    }
+
+    func start() {
+        stop()
+        isStarted = true
+        finishedLoops = 0
+        playFromBeginning(after: playback.startDelay, rewindFirst: true)
+    }
+
+    func stop() {
+        isStarted = false
+        pendingPlay?.cancel()
+        pendingPlay = nil
+        player?.pause()
+    }
+
+    private func didPlayToEnd() {
+        guard isStarted else { return }
+        finishedLoops += 1
+
+        if let loopCount = playback.finiteLoopCountOrNil, finishedLoops >= loopCount {
+            player?.pause()
+        } else {
+            playFromBeginning(after: playback.loopDelay, rewindFirst: false)
+        }
+        onPlayToEnd?()
+    }
+
+    /// - Parameter rewindFirst: which frame is shown during the delay: the first one, or the current one.
+    private func playFromBeginning(after delay: TimeInterval, rewindFirst: Bool) {
+        if rewindFirst || delay <= 0 { player?.seek(to: .zero) }
+        guard delay > 0 else {
+            player?.play()
+            return
+        }
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            pendingPlay = nil
+            if !rewindFirst { player?.seek(to: .zero) }
+            player?.play()
+        }
+        pendingPlay = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func playerStatusDidChange(
