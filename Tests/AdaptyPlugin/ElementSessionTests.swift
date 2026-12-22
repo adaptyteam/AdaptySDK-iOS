@@ -351,6 +351,39 @@ struct ElementSessionTests {
         #expect(reentrant.sets.map(\.version) == [3, 4])
     }
 
+    @Test("a takeover by a node with another payload, and back, reaches the slot")
+    func takeoverDeliversTheOwnersDeclaration() async throws {
+        let harness = try Harness()
+        let log = EmitLog()
+        _ = harness.sessions.subscribe(viewId: "v", subscriptionId: "s", emit: log.record)
+        let session = try harness.open("v", types: ["rating"])
+        let flow = try TwoNodeFlow(resolver: session.resolver)
+
+        func slot(payload: String) async throws -> SlotRecordV1? {
+            for _ in 0 ..< 150 {
+                flow.layout()
+                harness.frames.tick()
+                if log.sets.last?.slots.first?.context.payload == payload { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(log.sets.last?.slots.count == 1)
+            return log.sets.last?.slots.first
+        }
+
+        let first = try #require(try await slot(payload: "A"))
+        #expect(first.context.payload == "A" && first.contentVersion == 1)
+
+        flow.model.showsSecond = true
+        let second = try #require(try await slot(payload: "B"))
+        #expect(second.context.payload == "B" && second.contentVersion == 2)
+        #expect(second.handle == first.handle)
+
+        flow.model.showsSecond = false
+        let back = try #require(try await slot(payload: "A"))
+        #expect(back.context.payload == "A" && back.contentVersion == 3)
+        #expect(back.handle == first.handle)
+    }
+
     // MARK: - Extra cases
 
     @Test("the resolver is one stable composite that claims the declared types through the real host")
@@ -375,7 +408,7 @@ struct ElementSessionTests {
 
         // A real UIBuilder attachment feeds the session with the projected live context.
         let registry = AdaptyUIHostedElementRegistry()
-        let occurrence = HostedElementOccurrence(screenInstanceId: harness.fixture.screen.id, customType: "rating", customId: "hero")
+        let occurrence = HostedElementOccurrence(screenInstanceId: harness.fixture.screen.id, navigatorId: "root", customType: "rating", customId: "hero")
         let attachment = registry.attach(occurrence, factory: factory, context: harness.fixture.context(), hostWidth: 320)
         harness.frames.tick()
         let record = try #require(log.sets.last?.slots.first)
@@ -701,6 +734,78 @@ private struct MarkerView: UIViewRepresentable {
 }
 
 @MainActor
+private final class TwoNodeModel: ObservableObject {
+    @Published var showsSecond = false
+}
+
+/// Two rendered declarations of `rating:hero` with payloads "A" and "B".
+@MainActor
+private final class TwoNodeFlow {
+    let model = TwoNodeModel()
+    private var window: UIWindow!
+
+    init(resolver: any AdaptyUICustomElementsResolver) throws {
+        let fixture = try SessionContextFixture()
+        let configuration = AdaptyUIBuilder.FlowConfiguration(
+            logId: "element-session-two-node-test",
+            viewConfiguration: fixture.viewConfiguration,
+            products: [],
+            tagResolver: nil,
+            timerResolver: nil,
+            assetsResolver: nil,
+            customElementsResolver: resolver
+        )
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.rootViewController = UIHostingController(rootView: TwoNodeRoot(
+            model: model,
+            configuration: configuration,
+            screen: fixture.screen
+        ))
+        window.makeKeyAndVisible()
+        layout()
+    }
+
+    deinit {
+        MainActor.assumeIsolated { window.isHidden = true }
+    }
+
+    func layout() {
+        window.rootViewController?.view.setNeedsLayout()
+        window.rootViewController?.view.layoutIfNeeded()
+    }
+}
+
+private struct TwoNodeRoot: View {
+    @ObservedObject var model: TwoNodeModel
+    let configuration: AdaptyUIBuilder.FlowConfiguration
+    let screen: VS.ScreenInstance
+
+    private func element(_ payload: String) -> AdaptyUICustomElementView {
+        .init(VC.CustomElement(id: "hero", type: "rating", assets: nil, strings: nil, bindings: nil, payload: payload, fallback: nil))
+    }
+
+    var body: some View {
+        VStack {
+            element("A")
+            if model.showsSecond { element("B") }
+        }
+        .frame(width: 320, height: 200, alignment: .topLeading)
+        .withScreenInstance(screen)
+        .withCustomElementsHostWidth(320)
+        .environmentObjects(
+            stateViewModel: configuration.stateViewModel,
+            flowViewModel: configuration.flowViewModel,
+            productsViewModel: configuration.productsViewModel,
+            tagResolverViewModel: configuration.tagResolverViewModel,
+            timerViewModel: configuration.timerViewModel,
+            screensViewModel: configuration.screensViewModel,
+            assetsViewModel: configuration.assetsViewModel,
+            customElementsViewModel: configuration.customElementsViewModel
+        )
+    }
+}
+
+@MainActor
 private final class FallbackModel: ObservableObject {
     /// Another screen instance: a new occurrence.
     @Published var otherScreen = false
@@ -776,7 +881,7 @@ private final class FallbackFlow {
 
     var attachment: HostedSlotAttachment? {
         configuration.customElementsViewModel.hostedElements.peek(
-            HostedElementOccurrence(screenInstanceId: instance(other: model.otherScreen).id, customType: "rating", customId: "hero")
+            HostedElementOccurrence(screenInstanceId: instance(other: model.otherScreen).id, navigatorId: "root", customType: "rating", customId: "hero")
         )
     }
 
@@ -902,6 +1007,7 @@ private extension PluginSlotRenderer {
 @MainActor
 private struct SessionContextFixture {
     let configuration: AdaptyUIBuilder.FlowConfiguration
+    let viewConfiguration: AdaptyUIConfiguration
     let element: VC.CustomElement
     let screen: VS.ScreenInstance
 
@@ -927,6 +1033,7 @@ private struct SessionContextFixture {
             withLocaleId: "en",
             envoriment: .elementSessionTest
         )
+        self.viewConfiguration = viewConfiguration
         configuration = AdaptyUIBuilder.FlowConfiguration(
             logId: "element-session-test",
             viewConfiguration: viewConfiguration,

@@ -596,7 +596,7 @@ private final class FlowHost {
     }
 
     var occurrence: HostedElementOccurrence {
-        HostedElementOccurrence(screenInstanceId: instance.id, customType: "review_card", customId: "r")
+        HostedElementOccurrence(screenInstanceId: instance.id, navigatorId: "root", customType: "review_card", customId: "r")
     }
 
     var attachment: HostedSlotAttachment? {

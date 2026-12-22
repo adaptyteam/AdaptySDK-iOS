@@ -67,6 +67,7 @@ public struct AdaptyUICustomElementContext {
 
     /// What a hosted renderer would read differently: a change of it is forwarded as `update`.
     struct DeliveryKey: Equatable {
+        let declarationID: UUID
         let screenInstanceId: String
         let colorScheme: ColorScheme
         let showsDebugPlaceholders: Bool
@@ -76,6 +77,7 @@ public struct AdaptyUICustomElementContext {
 
     var deliveryKey: DeliveryKey {
         .init(
+            declarationID: element.declarationID,
             screenInstanceId: screen.id,
             colorScheme: colorScheme,
             showsDebugPlaceholders: showsDebugPlaceholders,

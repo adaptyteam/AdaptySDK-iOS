@@ -9,6 +9,8 @@ import Foundation
 
 extension VC {
     struct CustomElement: Sendable, Identifiable {
+        /// Tells declarations apart: two nodes may share `id` and `type` and differ in the rest.
+        let declarationID = UUID()
         let id: String
         let type: String
         let assets: [String: AssetReference]? 

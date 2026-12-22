@@ -20,6 +20,8 @@ import UIKit
 /// Two elements with the same type and id in one screen instance share an occurrence.
 struct HostedElementOccurrence: Hashable {
     let screenInstanceId: String
+    /// Instance ids are unique only within a navigator.
+    let navigatorId: String
     let customType: String
     let customId: String
 }
@@ -496,7 +498,8 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     fileprivate func leaseDidUnbind(_ lease: Lease) {
         guard binding === lease else { return }
         revokeBinding(removeChild: true)
-        sizingModel.clearFrame()
+        // Removing the child may have bound another one, which may have sized the slot already.
+        if binding == nil { sizingModel.clearFrame() }
     }
 
     fileprivate func lease(_ lease: Lease, measured size: CGSize, token: Int64, serial: Int64) {
@@ -527,7 +530,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         /// A sample of the live lease updates the frame unless its token is older than the newest applied
         /// one; only a token in the offer window can confirm the ideal width (Rev 11 §5.3).
         func submitMeasuredSize(_ points: CGSize, forOffer token: Int64) {
-            guard isLive,
+            guard isBound,
                   points.width.isFinite, points.height.isFinite,
                   points.width >= 0, points.height >= 0
             else { return }
@@ -648,7 +651,7 @@ final class HostedSlotSizingModel {
     /// Serial of the last applied sample of the current binding.
     private var lastSerial: Int64 = 0
     /// Newest offer token applied in the current binding; a lower token is a late sample (Task 10f).
-    private var appliedToken: Int64?
+    private(set) var appliedToken: Int64?
     /// Offer named by the token of the last applied sample; `nil` outside the window.
     private(set) var lastSampleOffer: OfferRecord?
 

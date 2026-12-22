@@ -315,7 +315,7 @@ struct CustomElementRoutingTests {
         let disposed = Box(0)
         let occurrences = [
             harness.occurrence,
-            HostedElementOccurrence(screenInstanceId: "other", customType: "review_card", customId: "r"),
+            HostedElementOccurrence(screenInstanceId: "other", navigatorId: "root", customType: "review_card", customId: "r"),
         ]
 
         weak var weakSession: HostedElementSession?
@@ -626,7 +626,7 @@ private final class Harness {
     }
 
     var occurrence: HostedElementOccurrence {
-        HostedElementOccurrence(screenInstanceId: fixture.screen.id, customType: "review_card", customId: "r")
+        HostedElementOccurrence(screenInstanceId: fixture.screen.id, navigatorId: "root", customType: "review_card", customId: "r")
     }
 
     static func offer(token: Int64) -> AdaptySlotOffer {

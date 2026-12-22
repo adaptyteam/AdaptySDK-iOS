@@ -627,6 +627,69 @@ struct HostedElementHostTests {
         #expect(released == nil)
     }
 
+    @Test("a child that binds another one while it is unbound keeps the replacement's size")
+    func reentrantBindOnUnbindKeepsItsSize() throws {
+        let slot = try BareSlot()
+        let attachment: HostedSlotAttachment = slot.attachment
+        let old = ReentrantView()
+        let first = try #require(attachment.bind(child: old))
+        let other = UIView()
+        var inner: (any AdaptySlotBinding)?
+        old.onRemove = {
+            inner = attachment.bind(child: other)
+            inner?.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
+        }
+
+        first.unbind()
+        #expect(inner?.isBound == true)
+        #expect(attachment.frame == CGSize(width: 80, height: 40))
+    }
+
+    @Test("a child moved out of the slot changes neither the frame nor the applied token")
+    func movedChildCannotSubmitASize() throws {
+        let slot = try BareSlot()
+        let attachment: HostedSlotAttachment = slot.attachment
+        let child = UIView()
+        let binding = try #require(attachment.bind(child: child))
+        attachment.hostWidth = 320
+        for width in [200.0, 100.0] {
+            attachment.sizingModel.select(width: width)
+            attachment.sizingModel.flush()
+        }
+        #expect(attachment.sizingModel.currentOffer?.token == 2)
+        binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 1)
+
+        let elsewhere = UIView()
+        elsewhere.addSubview(child)
+        binding.submitMeasuredSize(CGSize(width: 90, height: 50), forOffer: 2)
+        #expect(attachment.frame == CGSize(width: 80, height: 40))
+        #expect(attachment.sizingModel.appliedToken == 1)
+    }
+
+    @Test("elements of two navigators with one screen instance id have their own slots and latches")
+    func navigatorsKeepOwnSlots() async throws {
+        let probe = FactoryProbe()
+        let fixture = try Fixture(resolver: AdaptyUIHostedElements { _, _ in probe.factory })
+        let window = render(TwoNavigators(fixture: fixture))
+        try await pollUntil { probe.renderers.count == 2 }
+        let first = try #require(probe.renderers[0].slot as? HostedSlotAttachment)
+        let second = try #require(probe.renderers[1].slot as? HostedSlotAttachment)
+        #expect(first !== second)
+        #expect(first.occurrence != second.occurrence)
+
+        first.surrender()
+        await mainQueueTurn()
+        window.rootViewController?.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        let registry = fixture.configuration.customElementsViewModel.hostedElements
+        #expect(registry.isSurrendered(first.occurrence))
+        #expect(!registry.isSurrendered(second.occurrence))
+        #expect(!second.isEnded)
+        #expect(probe.renderers.count == 2)
+        #expect(probe.renderers.map(\.events) == [["attached:1", "disposed"], ["attached:1"]])
+        withExtendedLifetime(window) {}
+    }
+
     // MARK: Retire
 
     @Test("retire ends at once; one turn later the renderer is disposed and the registry entry is gone")
@@ -998,7 +1061,7 @@ private struct Fixture {
     let otherScreen: VS.ScreenInstance
 
     var occurrence: HostedElementOccurrence {
-        HostedElementOccurrence(screenInstanceId: screen.id, customType: element.type, customId: element.id)
+        HostedElementOccurrence(screenInstanceId: screen.id, navigatorId: "root", customType: element.type, customId: element.id)
     }
 
     private static let variable = VC.Variable(path: ["rating"], setter: nil, scope: .global, converter: nil)
@@ -1324,6 +1387,38 @@ private extension VC.EnvironmentConstants {
 }
 
 #endif
+
+/// One element shown by two navigators whose screen instances share an id.
+private struct TwoNavigators: View {
+    let fixture: Fixture
+
+    var body: some View {
+        let configuration = fixture.configuration
+        VStack {
+            ForEach(["root", "overlay"], id: \.self) { navigatorId in
+                AdaptyUICustomElementView(fixture.element)
+                    .withScreenInstance(VS.ScreenInstance(
+                        id: fixture.screen.id,
+                        navigatorId: navigatorId,
+                        configuration: fixture.screen.configuration,
+                        contextPath: fixture.screen.contextPath
+                    ))
+            }
+        }
+        .frame(width: 320, height: 200, alignment: .topLeading)
+        .withCustomElementsHostWidth(320)
+        .environmentObjects(
+            stateViewModel: configuration.stateViewModel,
+            flowViewModel: configuration.flowViewModel,
+            productsViewModel: configuration.productsViewModel,
+            tagResolverViewModel: configuration.tagResolverViewModel,
+            timerViewModel: configuration.timerViewModel,
+            screensViewModel: configuration.screensViewModel,
+            assetsViewModel: configuration.assetsViewModel,
+            customElementsViewModel: configuration.customElementsViewModel
+        )
+    }
+}
 
 private struct AnimatedBranches<Slot: View>: View {
     @ObservedObject var model: HarnessModel

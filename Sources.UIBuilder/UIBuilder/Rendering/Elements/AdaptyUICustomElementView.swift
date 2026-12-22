@@ -39,7 +39,7 @@ struct AdaptyUICustomElementView: View {
 
     var body: some View {
         let registry = customElementsViewModel.hostedElements
-        let occurrence = HostedElementOccurrence(screenInstanceId: screen.id, customType: element.type, customId: element.id)
+        let occurrence = HostedElementOccurrence(screenInstanceId: screen.id, navigatorId: screen.navigatorId, customType: element.type, customId: element.id)
         // A surrendered occurrence goes straight to the authored fallback: no resolver is asked. It
         // was served, so its fallback is expected, not a configuration gap.
         if registry.isSurrendered(occurrence) {

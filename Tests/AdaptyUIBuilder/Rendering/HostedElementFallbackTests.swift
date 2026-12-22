@@ -278,7 +278,7 @@ struct HostedElementFallbackTests {
         try await withHarness { harness in
             try await harness.waitUntil { harness.probe.renderers.count == 1 }
             let registry = harness.configuration.customElementsViewModel.hostedElements
-            let occurrence = HostedElementOccurrence(screenInstanceId: "elsewhere", customType: "rating", customId: "hero")
+            let occurrence = HostedElementOccurrence(screenInstanceId: "elsewhere", navigatorId: "root", customType: "rating", customId: "hero")
             let attachment = registry.attach(
                 occurrence,
                 factory: harness.probe.factory,
