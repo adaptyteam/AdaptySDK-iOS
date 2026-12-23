@@ -317,14 +317,18 @@ struct HostedElementHostTests {
         let outgoing = try #require(attachment.container.superview)
 
         for index in [1, 0] {
+            let drawn = CommittedFrames { attachment.container.window != nil && attachment.container.isGateOpen }
+            defer { drawn.stop() }
             try flow.select(index)
-            try await flow.waitUntil { flow.probe.renderers[0].ids.last == (index == 0 ? "zero" : "one") }
+            // No forced layout: the frames are SwiftUI's own.
+            try await pollUntil { flow.probe.renderers[0].ids.last == (index == 0 ? "zero" : "one") }
             if index == 1, animated {
                 #expect(outgoing.window != nil, "the outgoing branch is still in its transition")
             }
-            await mainQueueTurn()
-            flow.layout()
-            #expect(attachment.container.window != nil && attachment.container.isGateOpen)
+            try await drawn.wait(frames: 10)
+            // iOS 18 may lay the new view out one display frame later.
+            #expect(drawn.frames.filter { !$0 }.count <= 1)
+            #expect(drawn.frames.last == true)
             #expect(child.superview === attachment.container)
             try await Task.sleep(for: .milliseconds(700))
         }
@@ -1996,10 +2000,6 @@ private final class SectionFlow {
 
     deinit {
         MainActor.assumeIsolated { window.isHidden = true }
-    }
-
-    func layout() {
-        window.rootViewController?.view.layoutIfNeeded()
     }
 
     func select(_ index: Int) throws {
