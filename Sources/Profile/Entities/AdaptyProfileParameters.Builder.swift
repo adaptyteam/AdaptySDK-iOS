@@ -52,7 +52,8 @@ public extension AdaptyProfileParameters.Builder {
         }
 
         let formatter = DateFormatter()
-        formatter.dateFormat = "YYYY-MM-dd"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
         parameters.birthday = formatter.string(from: value)
         return self
     }
