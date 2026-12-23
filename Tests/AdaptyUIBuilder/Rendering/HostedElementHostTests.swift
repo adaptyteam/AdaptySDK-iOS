@@ -189,38 +189,58 @@ struct HostedElementHostTests {
             registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
         }
         func show(_ frame: AdaptyUIHostedElementFrameView, _ slot: AdaptyUIHostedSlotSizing) {
-            let attachment = attach()
-            attachment.show(in: frame, sizing: slot)
-            attachment.sizing = slot
-            slot.attachment = attachment
+            attach().show(in: frame, sizing: slot)
         }
         let (a, b, c) = (AdaptyUIHostedElementFrameView(), AdaptyUIHostedElementFrameView(), AdaptyUIHostedElementFrameView())
         let (sa, sb, sc) = (AdaptyUIHostedSlotSizing(), AdaptyUIHostedSlotSizing(), AdaptyUIHostedSlotSizing())
         show(a, sa)
         let attachment = attach()
 
-        // Three live nodes: exactly one owner, the rest contested.
+        // Three live nodes: the first keeps the slot, the rest are contested one turn later.
         show(b, sb)
         show(c, sc)
-        #expect(attachment.container.superview === c)
-        #expect(sc.attachment === attachment && !sc.isContested)
-        #expect(sa.isContested && sb.isContested)
-        #expect(sa.attachment == nil && sb.attachment == nil)
+        await mainQueueTurn()
+        #expect(attachment.container.superview === a)
+        #expect(sa.attachment === attachment && !sa.isContested)
+        #expect(sb.isContested && sc.isContested)
+        #expect(sb.attachment == nil && sc.attachment == nil)
         #expect(probe.renderers.single?.events == ["attached:1"])
 
-        // The owner leaves: the latest waiter takes over, the attachment is not ended.
-        c.dismantle()
+        // The owner leaves: the earliest waiter takes over, the attachment is not ended.
+        a.dismantle()
         try await Task.sleep(for: .milliseconds(50))
         #expect(!attachment.isDisposed)
         #expect(attachment.container.superview === b)
         #expect(sb.attachment === attachment && !sb.isContested)
-        #expect(sa.isContested)
+        #expect(sc.isContested)
 
         // A waiting node that leaves is forgotten; the last owner leaving ends the occurrence.
-        a.dismantle()
+        c.dismantle()
         b.dismantle()
         try await pollUntil { attachment.isDisposed }
         #expect(probe.renderers.single?.events == ["attached:1", "disposed"])
+    }
+
+    @Test("A view made before the one it replaces is dismantled gets the slot in the same turn")
+    func makeBeforeDismantleKeepsAttachment() async throws {
+        let fixture = try Fixture()
+        let probe = FactoryProbe()
+        let registry = AdaptyUIHostedElementRegistry()
+        let (old, new) = (AdaptyUIHostedElementFrameView(), AdaptyUIHostedElementFrameView())
+        let (oldSlot, newSlot) = (AdaptyUIHostedSlotSizing(), AdaptyUIHostedSlotSizing())
+        for (frame, slot) in [(old, oldSlot), (new, newSlot)] {
+            let attachment = registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
+            attachment.show(in: frame, sizing: slot)
+        }
+        let attachment = try #require(registry.peek(fixture.occurrence))
+        old.dismantle()
+        #expect(attachment.container.superview === new)
+        #expect(newSlot.attachment === attachment && attachment.sizing === newSlot)
+        // It was never a duplicate: no fallback, now or later.
+        #expect(!newSlot.isContested)
+        await mainQueueTurn()
+        #expect(!newSlot.isContested && !attachment.isEnded)
+        #expect(probe.renderers.single?.events == ["attached:1"])
     }
 
     @Test("An outgoing view of a removal transition does not keep the attachment from the incoming one")
@@ -231,15 +251,18 @@ struct HostedElementHostTests {
         let attachment = registry.attach(fixture.occurrence, factory: probe.factory, context: fixture.context(), hostWidth: nil)
         let outgoing = AdaptyUIHostedElementFrameView()
         let outgoingSlot = AdaptyUIHostedSlotSizing()
+        let tracker = HostedSlotNodesTracker()
         attachment.show(in: outgoing, sizing: outgoingSlot)
-        attachment.sizing = outgoingSlot
+        tracker.update([HostedSlotNode(outgoingSlot)])
 
-        // The incoming node is made while the outgoing one is still alive.
+        // The incoming node is made while the outgoing one is still alive but no longer listed.
         let incoming = AdaptyUIHostedElementFrameView()
         let incomingSlot = AdaptyUIHostedSlotSizing()
         attachment.show(in: incoming, sizing: incomingSlot)
-        attachment.sizing = incomingSlot
-        incomingSlot.attachment = attachment
+        #expect(attachment.container.superview === outgoing)
+        tracker.update([HostedSlotNode(incomingSlot)])
+        #expect(attachment.container.superview === incoming)
+        #expect(outgoingSlot.isContested && !incomingSlot.isContested)
 
         // The removal transition ends one turn later.
         try await Task.sleep(for: .milliseconds(50))
@@ -252,48 +275,192 @@ struct HostedElementHostTests {
         #expect(probe.renderers.single?.events == ["attached:1"])
     }
 
-    @Test("An animated switch between two branches with the same occurrence shows the ready content on the incoming node")
-    func animatedBranchSwitchKeepsTheIncomingNode() async throws {
-        let fixture = try Fixture()
-        let probe = FactoryProbe()
-        let registry = AdaptyUIHostedElementRegistry()
-        let context = fixture.context()
-        let model = HarnessModel()
-        let root = AnimatedBranches(model: model) { tag in
-            AdaptyUIHostedElementSlot(
-                registry: registry,
-                occurrence: fixture.occurrence,
-                factory: probe.factory,
-                context: context,
-                hostWidth: 320,
-                fallback: AnyView(Color.red.frame(height: 20))
-            ).id(tag)
-        }
-        let window = render(root)
-        try await pollUntil { probe.renderers.count == 1 }
-        let attachment = try #require(registry.peek(fixture.occurrence))
-        let child = UIView()
-        let binding = try #require(attachment.bind(child: child))
-        try await pollUntil { probe.renderers[0].offers.first != nil }
-        binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
-        try await pollUntil { attachment.isReady }
+    @Test("An animated switch between two branches with the same occurrence shows the ready content on the incoming node", arguments: SlotContainer.allCases)
+    func animatedBranchSwitchKeepsTheIncomingNode(container: SlotContainer) async throws {
+        let nodes = try SlotNodes(["A"], container: container)
+        let child = try await nodes.makeReady()
+        let attachment = nodes.attachment
+        let outgoing = try #require(attachment.container.superview)
 
-        model.alternate = true
-        // The outgoing node waits with its fallback while it is removed; the incoming one shows the content.
-        try await pollUntil(timeout: .seconds(5)) {
-            window.rootViewController?.view.layoutIfNeeded()
-            return attachment.container.window != nil && attachment.container.isGateOpen
-                && attachment.sizing?.isContested == false && attachment.sizing?.attachment === attachment
-        }
+        try await nodes.change(to: ["B"], animated: true)
+        // From the first turn on, while the outgoing node is still alive.
+        #expect(outgoing.window != nil)
+        #expect(attachment.container.superview !== outgoing)
+        #expect(attachment.container.window != nil && attachment.container.isGateOpen)
+        #expect(!nodes.fallbacks.contains("B"))
+        #expect(nodes.renderer.ids == ["A", "B"])
+
+        // Back during the transition: the first one is the incoming node now.
+        try await Task.sleep(for: .milliseconds(100))
+        try await nodes.change(to: ["A"], animated: true)
+        #expect(attachment.container.window != nil && attachment.container.isGateOpen)
+        #expect(!nodes.fallbacks.contains("A"))
+
         // The removal transition is over: still one renderer, still shown, never ended.
         try await Task.sleep(for: .milliseconds(600))
-        window.rootViewController?.view.layoutIfNeeded()
-        #expect(probe.renderers.count == 1)
-        #expect(probe.renderers[0].events == ["attached:1"])
-        #expect(!attachment.isDisposed)
+        await nodes.settle()
+        #expect(nodes.fallbacks.isEmpty)
+        #expect(nodes.renderer.ids == ["A", "B", "A"])
+        #expect(nodes.probe.renderers.count == 1 && !attachment.isEnded)
+        #expect(child.superview === attachment.container && child.window != nil && attachment.container.isGateOpen)
+    }
+
+    @Test("An animated section of a flow that switches between branches with the same element keeps the content", arguments: [true, false])
+    func sectionSwitchKeepsTheContent(animated: Bool) async throws {
+        let flow = try SectionFlow(animated: animated)
+        try await flow.waitUntil { flow.probe.renderers.count == 1 && flow.probe.renderers[0].offers.first != nil }
+        let attachment = flow.probe.renderers[0].attachment
+        let child = UIView()
+        let binding = try #require(attachment.bind(child: child))
+        binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 1)
+        try await flow.waitUntil { attachment.container.isGateOpen }
+        let outgoing = try #require(attachment.container.superview)
+
+        for index in [1, 0] {
+            try flow.select(index)
+            try await flow.waitUntil { flow.probe.renderers[0].ids.last == (index == 0 ? "zero" : "one") }
+            if index == 1, animated {
+                #expect(outgoing.window != nil, "the outgoing branch is still in its transition")
+            }
+            await mainQueueTurn()
+            flow.layout()
+            #expect(attachment.container.window != nil && attachment.container.isGateOpen)
+            #expect(child.superview === attachment.container)
+            try await Task.sleep(for: .milliseconds(700))
+        }
+        #expect(flow.probe.renderers.count == 1)
+        // Every state change is an update of its own.
+        let ids = flow.probe.renderers[0].ids
+        #expect(zip([""] + ids, ids).filter { $0 != $1 }.map(\.1) == ["zero", "one", "zero"])
+        #expect(!attachment.isEnded)
+    }
+
+    // MARK: Two live nodes: the first one draws
+
+    @Test("A second node that appears leaves a ready first one alone and shows its fallback", arguments: [false, true])
+    func secondNodeLeavesTheReadyFirstAlone(animated: Bool) async throws {
+        let nodes = try SlotNodes(["A"])
+        let child = try await nodes.makeReady()
+        let attachment = nodes.attachment
+        let owner = attachment.container.superview
+
+        try await nodes.change(to: ["A", "B"], animated: animated)
+        for _ in 0 ..< 10 {
+            #expect(attachment.container.superview === owner && attachment.container.isGateOpen)
+            #expect(!nodes.fallbacks.contains("A"))
+            await nodes.settle(turns: 1)
+        }
+        #expect(nodes.fallbacks == ["B"])
+        #expect(child.superview === attachment.container)
+        #expect(attachment.frame == CGSize(width: 80, height: 40) && owner?.bounds.size == CGSize(width: 80, height: 40))
+        #expect(nodes.probe.renderers.count == 1 && nodes.attachment === attachment)
+        #expect(nodes.renderer.events == ["attached:1"] && nodes.renderer.ids == ["A"])
+        #expect(nodes.renderer.offers.count == 1)
+
+        // The second leaves: nothing changes for the first.
+        try await nodes.change(to: ["A"], animated: animated)
+        try await Task.sleep(for: .milliseconds(400))
+        await nodes.settle()
+        #expect(nodes.fallbacks.isEmpty)
+        #expect(attachment.container.superview === owner && attachment.container.isGateOpen && !attachment.isEnded)
+        #expect(nodes.renderer.events == ["attached:1"] && nodes.renderer.offers.count == 1)
+    }
+
+    @Test("A second node that appears before the first usable frame waits; the first one becomes ready")
+    func secondNodeWaitsBeforeTheFirstFrame() async throws {
+        let nodes = try SlotNodes(["A"])
+        try await pollUntil { nodes.probe.renderers.count == 1 }
+        let owner = nodes.attachment.container.superview
+
+        try await nodes.change(to: ["A", "B"])
+        await nodes.settle()
+        #expect(nodes.fallbacks == ["A", "B"])
+        #expect(nodes.attachment.container.superview === owner)
+        #expect(nodes.renderer.ids == ["A"])
+
+        _ = try await nodes.makeReady()
+        await nodes.settle()
+        #expect(nodes.fallbacks == ["B"])
+        #expect(nodes.attachment.container.superview === owner)
+        #expect(nodes.probe.renderers.count == 1 && nodes.renderer.ids == ["A"])
+    }
+
+    @Test("The first node leaves: the second gets the same slot in that pass and its context one turn later")
+    func secondNodeTakesOverWhenTheFirstLeaves() async throws {
+        let nodes = try SlotNodes(["A"])
+        let child = try await nodes.makeReady()
+        let attachment = nodes.attachment
+        try await nodes.change(to: ["A", "B"])
+        await nodes.settle()
+        try #require(nodes.fallbacks == ["B"])
+
+        nodes.model.nodes = ["B"]
+        nodes.layout()
         #expect(attachment.container.window != nil && attachment.container.isGateOpen)
-        #expect(attachment.sizing?.isContested == false)
-        withExtendedLifetime(window) {}
+        await nodes.settle(turns: 1)
+        #expect(nodes.renderer.ids == ["A", "B"])
+        #expect(nodes.fallbacks.isEmpty)
+        #expect(child.superview === attachment.container && child.window != nil)
+        #expect(nodes.probe.renderers.count == 1 && !attachment.isEnded)
+        await nodes.settle()
+        #expect(attachment.container.superview?.bounds.size == CGSize(width: 80, height: 40))
+    }
+
+    @Test("Three nodes: the order of appearance decides", arguments: [
+        (["B", "C"], "B", ["C"]),
+        (["A", "C"], "A", ["C"]),
+        (["C"], "C", []),
+    ])
+    func threeNodesFollowTheOrderOfAppearance(left: [String], owner: String, fallbacks: [String]) async throws {
+        let nodes = try SlotNodes(["A"])
+        _ = try await nodes.makeReady()
+        // C is above B in the layout, but it comes later.
+        try await nodes.change(to: ["A", "B"])
+        try await nodes.change(to: ["C", "A", "B"])
+        await nodes.settle()
+        #expect(nodes.fallbacks == ["B", "C"] && nodes.renderer.ids == ["A"])
+
+        try await nodes.change(to: left)
+        await nodes.settle()
+        #expect(nodes.renderer.ids.last == owner)
+        #expect(nodes.fallbacks == fallbacks)
+        #expect(nodes.probe.renderers.count == 1 && !nodes.attachment.isEnded)
+    }
+
+    @Test("A new view of the same element replaces the old one without a fallback frame")
+    func replacementShowsNoFallback() async throws {
+        let nodes = try SlotNodes(["A"])
+        let child = try await nodes.makeReady()
+        let attachment = nodes.attachment
+        let old = attachment.container.superview
+        let made = nodes.model.fallbacksMade
+
+        nodes.model.nodes = ["A#2"]
+        nodes.layout()
+        #expect(attachment.container.superview !== old && attachment.container.window != nil)
+        // The new view is laid out for the slot one turn later.
+        for _ in 0 ..< 10 {
+            await nodes.settle(turns: 1)
+            #expect(attachment.container.window != nil && attachment.container.isGateOpen)
+            #expect(attachment.container.superview?.bounds.size == CGSize(width: 80, height: 40))
+        }
+        #expect(nodes.model.fallbacksMade == made)
+        #expect(child.superview === attachment.container)
+        #expect(nodes.probe.renderers.count == 1 && nodes.renderer.events == ["attached:1"])
+    }
+
+    @Test("A surrender with two nodes shows both fallbacks")
+    func surrenderShowsBothFallbacks() async throws {
+        let nodes = try SlotNodes(["A"])
+        _ = try await nodes.makeReady()
+        try await nodes.change(to: ["A", "B"])
+        await nodes.settle()
+        try #require(nodes.fallbacks == ["B"])
+        nodes.attachment.surrender()
+        await nodes.settle()
+        #expect(nodes.fallbacks == ["A", "B"])
+        #expect(nodes.registry.isSurrendered(nodes.fixture.occurrence))
+        #expect(nodes.renderer.events == ["attached:1", "disposed"])
     }
 
     @Test("A real duplicate in a hosting controller keeps one owner across parent updates")
@@ -1222,9 +1389,10 @@ private struct Fixture {
         )
     }
 
-    func context(isEnabled: Bool = true) -> AdaptyUICustomElementContext {
+    /// `payloadId` stands for the payload of another node of the same occurrence.
+    func context(isEnabled: Bool = true, payloadId: String? = nil) -> AdaptyUICustomElementContext {
         AdaptyUICustomElementContext(
-            element: element,
+            element: payloadId.map(Self.element(id:)) ?? element,
             screen: screen,
             colorScheme: .light,
             showsDebugPlaceholders: false,
@@ -1619,19 +1787,230 @@ private final class NavigatorFlow {
     }
 }
 
-private struct AnimatedBranches<Slot: View>: View {
-    @ObservedObject var model: HarnessModel
+/// Containers a preference has to pass on its way to the flow root.
+enum SlotContainer: CaseIterable {
+    case plain, scroll, overlay, background
+}
+
+@MainActor
+private final class SlotNodesModel: ObservableObject {
+    @Published var nodes: [String]
+    var fallbacksMade = 0
+
+    init(_ nodes: [String]) { self.nodes = nodes }
+}
+
+/// Live nodes of one occurrence, named by tags. The payload `id` is the tag up to `#`, so `A#2` is a
+/// new view of the element `A`. The authored fallback of a node carries its name.
+@MainActor
+private final class SlotNodes {
+    let fixture: Fixture
+    let probe = FactoryProbe()
+    let registry = AdaptyUIHostedElementRegistry()
+    let model: SlotNodesModel
+    private let window: UIWindow
+
+    var renderer: RecordingRenderer { probe.renderers[0] }
+    var attachment: HostedSlotAttachment { renderer.attachment }
+
+    init(_ nodes: [String], container: SlotContainer = .plain) throws {
+        let fixture = try Fixture()
+        self.fixture = fixture
+        let model = SlotNodesModel(nodes)
+        self.model = model
+        let contexts = Dictionary(uniqueKeysWithValues: ["A", "B", "C"].map { ($0, fixture.context(payloadId: $0)) })
+        window = render(SlotNodesRoot(model: model, container: container) { [registry, probe] tag in
+            let id = String(tag.prefix { $0 != "#" })
+            return AdaptyUIHostedElementSlot(
+                registry: registry,
+                occurrence: fixture.occurrence,
+                factory: probe.factory,
+                context: contexts[id]!,
+                hostWidth: 320,
+                fallback: AnyView(NamedFallback(name: id) { model.fallbacksMade += 1 })
+            )
+        })
+    }
+
+    deinit {
+        MainActor.assumeIsolated { window.isHidden = true }
+    }
+
+    /// Binds a child 80 × 40 and waits until the slot shows it.
+    func makeReady() async throws -> UIView {
+        try await pollUntil { probe.renderers.first?.offers.first != nil }
+        let child = UIView()
+        let binding = try #require(attachment.bind(child: child))
+        binding.submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 1)
+        try await pollUntil {
+            layout()
+            return attachment.container.isGateOpen && attachment.container.superview?.bounds.width == 80
+        }
+        await settle()
+        return child
+    }
+
+    /// One update and the turn after it.
+    func change(to nodes: [String], animated: Bool = false) async throws {
+        withAnimation(animated ? .linear(duration: 0.3) : nil) { model.nodes = nodes }
+        layout()
+        await settle(turns: 1)
+    }
+
+    func layout() {
+        window.rootViewController?.view.setNeedsLayout()
+        window.rootViewController?.view.layoutIfNeeded()
+    }
+
+    func settle(turns: Int = 10) async {
+        for _ in 0 ..< turns {
+            await mainQueueTurn()
+            layout()
+        }
+    }
+
+    /// Names of the fallbacks in the window, sorted.
+    var fallbacks: [String] {
+        func views(_ root: UIView) -> [UIView] { [root] + root.subviews.flatMap(views) }
+        return views(window).compactMap { ($0 as? NamedFallbackView)?.accessibilityIdentifier }.sorted()
+    }
+}
+
+private struct SlotNodesRoot<Slot: View>: View {
+    @ObservedObject var model: SlotNodesModel
+    let container: SlotContainer
     let slot: (String) -> Slot
 
-    var body: some View {
+    private var nodes: some View {
         VStack {
-            if model.alternate {
-                slot("B").transition(.opacity)
-            } else {
-                slot("A").transition(.opacity)
+            ForEach(model.nodes, id: \.self) { slot($0) }
+        }
+    }
+
+    var body: some View {
+        Group {
+            switch container {
+            case .plain: nodes
+            case .scroll: ScrollView { nodes }
+            case .overlay: Color.clear.overlay { nodes }
+            case .background: Color.clear.background { nodes }
             }
         }
-        .animation(.linear(duration: 0.3), value: model.alternate)
+        .frame(width: 320, height: 400, alignment: .topLeading)
+        .withCustomElementsHostWidth(320)
+    }
+}
+
+private final class NamedFallbackView: UIView {}
+
+private struct NamedFallback: UIViewRepresentable {
+    let name: String
+    let onMake: @MainActor () -> Void
+
+    func makeUIView(context _: Context) -> NamedFallbackView {
+        onMake()
+        let view = NamedFallbackView()
+        view.accessibilityIdentifier = name
+        return view
+    }
+
+    func updateUIView(_: NamedFallbackView, context _: Context) {}
+
+    func sizeThatFits(_: ProposedViewSize, uiView _: NamedFallbackView, context _: Context) -> CGSize? {
+        CGSize(width: 50, height: 20)
+    }
+}
+
+/// The real flow renderer with a `section` whose two branches differ in structure and show the same
+/// element, with the payload ids `zero` and `one`.
+@MainActor
+private final class SectionFlow {
+    let probe = FactoryProbe()
+    private let configuration: AdaptyUIBuilder.FlowConfiguration
+    private let instance: VS.ScreenInstance
+    private let window: UIWindow
+
+    private static let index = VC.Variable(path: ["tab"], setter: nil, scope: .global, converter: nil)
+
+    init(animated: Bool) throws {
+        func hero(_ id: String) -> String {
+            #"{ "type": "custom", "custom_id": "hero", "custom_type": "rating", "payload": "{\"id\":\"\#(id)\"}" }"#
+        }
+        let schema = try AdaptyUISchema(
+            from: """
+            {
+              "format": "5.2.0",
+              "screens": {
+                "main": {
+                  "content": {
+                    "type": "section",
+                    "index": { "var": "tab", "scope": "global" },
+                    \(animated ? #""duration": 300,"# : "")
+                    "content": [\(hero("zero")), { "type": "v_stack", "content": [\(hero("one"))] }]
+                  }
+                }
+              }
+            }
+            """,
+            configuration: .init(device: .phone)
+        )
+        let viewConfiguration = try schema.extractUIConfiguration(
+            id: "hosted-section-test",
+            withLocaleId: "en",
+            envoriment: .hostedHostTest
+        )
+        let probe = probe
+        let configuration = AdaptyUIBuilder.FlowConfiguration(
+            logId: "hosted-section-test",
+            viewConfiguration: viewConfiguration,
+            products: [],
+            tagResolver: nil,
+            timerResolver: nil,
+            assetsResolver: nil,
+            customElementsResolver: AdaptyUIHostedElements { _, _ in probe.factory }
+        )
+        self.configuration = configuration
+        instance = try VS.ScreenInstance(
+            id: "main-1",
+            navigatorId: "default",
+            configuration: #require(viewConfiguration.screens["main"]),
+            contextPath: ["Screens", "main"]
+        )
+        window = render(
+            AdaptyUIFlowRendererView()
+                .withCustomElementsHostWidth(320)
+                .environmentObjects(
+                    stateViewModel: configuration.stateViewModel,
+                    flowViewModel: configuration.flowViewModel,
+                    productsViewModel: configuration.productsViewModel,
+                    tagResolverViewModel: configuration.tagResolverViewModel,
+                    timerViewModel: configuration.timerViewModel,
+                    screensViewModel: configuration.screensViewModel,
+                    assetsViewModel: configuration.assetsViewModel,
+                    customElementsViewModel: configuration.customElementsViewModel
+                )
+        )
+        try select(0)
+        configuration.screensViewModel.present(screen: instance, transitionId: "none", completion: nil)
+    }
+
+    deinit {
+        MainActor.assumeIsolated { window.isHidden = true }
+    }
+
+    func layout() {
+        window.rootViewController?.view.layoutIfNeeded()
+    }
+
+    func select(_ index: Int) throws {
+        try configuration.stateViewModel.stateHolder.current.setValue(variable: Self.index, value: Double(index), screenInstance: instance)
+    }
+
+    func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+        try await pollUntil(sourceLocation: sourceLocation) {
+            window.rootViewController?.view.layoutIfNeeded()
+            return condition()
+        }
     }
 }
 

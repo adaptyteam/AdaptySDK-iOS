@@ -15,6 +15,13 @@ import UIKit
 // ended attachment leaves the registry and its renderer gets `disposed` once; a slot still on screen
 // shows its fallback. A surrender latches the occurrence to its authored fallback for the flow's
 // lifetime. A slot shows its content only from the first usable frame until the attachment ends.
+//
+// Two live nodes of one occurrence: the first one owns the attachment, a later one waits. SwiftUI makes
+// the new view of a replaced element before the old one goes, so a wait is a duplicate only after:
+// - the same update dismantles the old view: the waiting one takes over inside it;
+// - a removal transition keeps the old view alive, but SwiftUI drops its preferences in the update that
+//   removes it (`HostedSlotNodesKey`): the owner is leaving and yields at once;
+// - neither happened by the next main-queue turn: a duplicate, it shows its fallback.
 
 /// One occurrence of a custom element in a flow: a screen instance and the element in it.
 /// Two elements with the same type and id in one screen instance share an occurrence.
@@ -44,6 +51,62 @@ extension EnvironmentValues {
 extension View {
     func withCustomElementsHostWidth(_ width: CGFloat?) -> some View {
         environment(\.adaptyCustomElementsHostWidth, width)
+            .modifier(HostedSlotNodesObserver())
+    }
+}
+
+// MARK: - Live slot nodes
+
+/// A slot view that is a part of the current view tree.
+struct HostedSlotNode: Hashable, Sendable {
+    let id: UUID
+    private(set) weak var sizing: AdaptyUIHostedSlotSizing?
+
+    @MainActor
+    init(_ sizing: AdaptyUIHostedSlotSizing) {
+        id = sizing.id
+        self.sizing = sizing
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// Slot views below the flow root. A view in a removal transition still lives but is no longer listed.
+struct HostedSlotNodesKey: PreferenceKey {
+    static let defaultValue: Set<HostedSlotNode> = []
+    static func reduce(value: inout Set<HostedSlotNode>, nextValue: () -> Set<HostedSlotNode>) {
+        value.formUnion(nextValue())
+    }
+}
+
+/// Tells the slots which of their views are leaving. A view that was never listed is never leaving:
+/// it keeps its slot until it is dismantled.
+@MainActor
+final class HostedSlotNodesTracker {
+    private var listed: Set<HostedSlotNode> = []
+
+    func update(_ nodes: Set<HostedSlotNode>) {
+        let changed = listed.symmetricDifference(nodes).compactMap(\.sizing)
+        listed = nodes
+        // All flags first: a hand-over looks at every node of the slot.
+        for sizing in changed { sizing.isLeaving = !nodes.contains(HostedSlotNode(sizing)) }
+        for sizing in changed { (sizing.attachment ?? sizing.awaited)?.yieldIfOwnerIsLeaving() }
+    }
+}
+
+private struct HostedSlotNodesObserver: ViewModifier {
+    @State private var tracker = HostedSlotNodesTracker()
+
+    func body(content: Content) -> some View {
+        // Runs on the main thread inside the update that changed the tree.
+        content.onPreferenceChange(HostedSlotNodesKey.self) { @Sendable [tracker] nodes in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { tracker.update(nodes) }
+            } else {
+                DispatchQueue.main.async { tracker.update(nodes) }
+            }
+        }
     }
 }
 
@@ -108,7 +171,8 @@ final class AdaptyUIHostedElementRegistry {
     }
 
     /// The live attachment of `occurrence`, adopted again, or a new one: the factory runs and the
-    /// renderer gets `attached`. An ended one still waiting for its clean-up is not adopted.
+    /// renderer gets `attached`. An ended one still waiting for its clean-up is not adopted. One that
+    /// another node owns keeps the inputs of its owner.
     func attach(
         _ occurrence: HostedElementOccurrence,
         factory: AdaptyHostedFactory,
@@ -116,8 +180,10 @@ final class AdaptyUIHostedElementRegistry {
         hostWidth: CGFloat?
     ) -> HostedSlotAttachment {
         if let existing = store.attachments[occurrence], !existing.isEnded {
-            existing.hostWidth = hostWidth
-            existing.deliver(context)
+            if !existing.isOwned {
+                existing.hostWidth = hostWidth
+                existing.deliver(context)
+            }
             return existing
         }
         let attachment = HostedSlotAttachment(
@@ -364,30 +430,22 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         renderer.offer(offer)
     }
 
-    /// Moves the container into `frameView`; a frame view showing it before keeps nothing.
-    func show(in frameView: AdaptyUIHostedElementFrameView, sizing newSizing: AdaptyUIHostedSlotSizing? = nil) {
-        let displaced = self.frameView.flatMap { $0 === frameView ? nil : $0 }
-        let displacedSizing = sizing
-        self.frameView = frameView
-        frameView.adopt(self)
-        newSizing?.isContested = false
-        if let displaced, displaced.attachment === self {
-            displaced.yield(self)
-            if let displacedSizing, displacedSizing !== newSizing {
-                // Another live node of the occurrence (a second one, or an outgoing view in a removal
-                // transition): exactly one frame owns the attachment, this one waits with its fallback.
-                displacedSizing.attachment = nil
-                displacedSizing.isContested = true
-                // Warn only for a node that is still a contender after this turn.
-                DispatchQueue.main.async { [weak self, weak displaced] in
-                    guard let self, let displaced, displaced.waitingOn === self, !isDisposed else { return }
-                    Log.ui.warn("custom element \(label) is shown by two nodes, the earlier one shows its fallback until it can take over")
-                }
-                displaced.waitingOn = self
-                waiters.removeAll { $0.frame == nil || $0.frame === displaced }
-                waiters.append(Waiter(frame: displaced, sizing: displacedSizing))
+    /// A frame that is not leaving shows the container: another one has to wait.
+    var isOwned: Bool { frameView != nil && sizing?.isLeaving != true }
+
+    /// Moves the container into `newFrame`, or makes it wait while another live frame owns the
+    /// container. True when `newFrame` shows the container.
+    @discardableResult
+    func show(in newFrame: AdaptyUIHostedElementFrameView, sizing newSizing: AdaptyUIHostedSlotSizing? = nil) -> Bool {
+        if let owner = frameView, owner !== newFrame {
+            if isOwned {
+                wait(newFrame, sizing: newSizing)
+                return false
             }
+            displaceOwner()
         }
+        take(newFrame, sizing: newSizing)
+        return true
     }
 
     private struct Waiter {
@@ -395,26 +453,69 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
         weak var sizing: AdaptyUIHostedSlotSizing?
     }
 
-    /// Frames of other live nodes of the occurrence, waiting for the owner to leave.
+    /// Frames of other live nodes of the occurrence, in order of appearance.
     private var waiters: [Waiter] = []
 
     func removeWaiter(_ frame: AdaptyUIHostedElementFrameView) {
         waiters.removeAll { $0.frame == nil || $0.frame === frame }
     }
 
-    /// The owner left: the latest waiting node takes the attachment over. Its update re-applies its inputs.
-    private func promoteWaiter() -> Bool {
-        while let waiter = waiters.popLast() {
-            guard let frame = waiter.frame, let slot = waiter.sizing else { continue }
-            frame.waitingOn = nil
-            self.frameView = frame
-            frame.adopt(self)
-            sizing = slot
-            slot.isContested = false
-            slot.attachment = self
-            return true
+    private func take(_ frame: AdaptyUIHostedElementFrameView, sizing newSizing: AdaptyUIHostedSlotSizing?) {
+        removeWaiter(frame)
+        frame.waitingOn = nil
+        frameView = frame
+        frame.adopt(self)
+        sizing = newSizing
+        newSizing?.awaited = nil
+        newSizing?.isContested = false
+        newSizing?.attachment = self
+    }
+
+    private func wait(_ frame: AdaptyUIHostedElementFrameView, sizing: AdaptyUIHostedSlotSizing?) {
+        removeWaiter(frame)
+        waiters.append(Waiter(frame: frame, sizing: sizing))
+        frame.waitingOn = self
+        sizing?.awaited = self
+        // Not a duplicate yet: the owner may be the view that this very update replaces.
+        DispatchQueue.main.async { [weak self, weak frame, weak sizing] in
+            guard let self, let frame, frame.waitingOn === self else { return }
+            sizing?.isContested = true
+            guard !isEnded, sizing?.isLeaving != true else { return }
+            Log.ui.warn("custom element \(label) is shown by two nodes, the later one shows its fallback until the first one leaves")
         }
-        return false
+    }
+
+    /// The leaving owner gives the container up and waits, since its removal may be reverted.
+    private func displaceOwner() {
+        guard let frame = frameView else { return }
+        let oldSizing = sizing
+        frame.yield(self)
+        oldSizing?.attachment = nil
+        oldSizing?.awaited = self
+        oldSizing?.isContested = true
+        frame.waitingOn = self
+        waiters.append(Waiter(frame: frame, sizing: oldSizing))
+    }
+
+    /// A removal transition runs for the owner: the first node that stays takes over now.
+    func yieldIfOwnerIsLeaving() {
+        guard !isEnded, frameView != nil, !isOwned,
+              let next = waiters.first(where: { $0.frame != nil && $0.sizing?.isLeaving == false }),
+              let frame = next.frame
+        else { return }
+        displaceOwner()
+        take(frame, sizing: next.sizing)
+    }
+
+    /// The owner left: the first waiting node takes over, one that stays before a leaving one. The
+    /// invalidation of its slot re-applies its inputs and delivers its context.
+    private func promoteWaiter() -> Bool {
+        waiters.removeAll { $0.frame == nil || $0.sizing == nil }
+        guard let next = waiters.first(where: { $0.sizing?.isLeaving == false }) ?? waiters.first,
+              let frame = next.frame
+        else { return false }
+        take(frame, sizing: next.sizing)
+        return true
     }
 
     func frameDidDismantle(_ frameView: AdaptyUIHostedElementFrameView) {
@@ -882,6 +983,13 @@ final class HostedSlotSizingModel {
 /// view that shows another attachment carries nothing over.
 @MainActor
 final class AdaptyUIHostedSlotSizing: ObservableObject {
+    /// Names the slot view in `HostedSlotNodesKey`.
+    let id = UUID()
+    /// The slot view is in a removal transition: it is alive but no longer a part of the view tree.
+    var isLeaving = false
+    /// The attachment this slot view waits for.
+    weak var awaited: HostedSlotAttachment?
+
     @Published private(set) var generation = 0
     /// Another slot view of the same occurrence owns the attachment: this one shows its fallback.
     /// Not published: it is written inside view updates; the re-run is queued by `invalidate()`.
@@ -993,6 +1101,7 @@ struct AdaptyUIHostedElementSlot: View {
             )
             if showsFallback, let fallback { fallback }
         }
+        .preference(key: HostedSlotNodesKey.self, value: [HostedSlotNode(sizing)])
     }
 
     /// The attachment showed its first usable frame and has not ended. Before this view adopts it
@@ -1089,11 +1198,9 @@ private struct AdaptyUIHostedElementRepresentable: UIViewRepresentable {
 
     private func attach(into frameView: AdaptyUIHostedElementFrameView) {
         let attachment = registry.attach(occurrence, factory: factory, context: elementContext, hostWidth: hostWidth)
+        guard attachment.show(in: frameView, sizing: sizing) else { return }
         attachment.container.isContentShown = contentShown
         apply(layoutInputs, to: attachment)
-        attachment.show(in: frameView, sizing: sizing)
-        attachment.sizing = sizing
-        sizing.attachment = attachment
     }
 
     /// The frame view takes the allocation of the slot layout.

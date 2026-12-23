@@ -738,12 +738,20 @@ struct ElementSessionTests {
         #expect(try #require(nextRenderer.handle) != oldHandle)
     }
 
-    @Test("a takeover by a node with another payload, and back, reaches the slot")
+    @Test("a node with another payload takes over only when the owner leaves, and its payload reaches the slot")
     func takeoverDeliversTheOwnersDeclaration() async throws {
         let harness = try Harness()
         let log = harness.log
         let session = try harness.open("v", types: ["rating"])
         let flow = try TwoNodeFlow(resolver: session.resolver)
+
+        func settle() async throws {
+            for _ in 0 ..< 10 {
+                flow.layout()
+                harness.frames.tick()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
 
         func slot(payload: String) async throws -> SlotRecordV1? {
             for _ in 0 ..< 150 {
@@ -759,21 +767,23 @@ struct ElementSessionTests {
         let first = try #require(try await slot(payload: "A"))
         #expect(first.context.payload == "A" && first.contentVersion == 1)
 
-        // Without the promoted node's own update the payload stays "B", but only once SwiftUI has begun
-        // to skip unchanged representables: observed 0.1-0.4 s after the first render, sometimes later,
-        // and from then on in every round. Hence several rounds with a pause.
+        // Without the promoted node's own update the payload stays that of the node that left, but only
+        // once SwiftUI has begun to skip unchanged representables: observed 0.1-0.4 s after the first
+        // render, sometimes later, and from then on in every round. Hence several rounds with a pause.
         for round in 1 ... 10 {
-            let version = Int64(2 * round)
-            flow.model.showsSecond = true
-            let second = try #require(try await slot(payload: "B"))
-            try #require(second.context.payload == "B" && second.contentVersion == version, "round \(round)")
-            #expect(second.handle == first.handle)
+            // "A" and "B" take turns: the one that is not shown comes second and waits.
+            let version = Int64(2 * round - 1)
+            for (owner, next, step) in [("A", "B", Int64(0)), ("B", "A", 1)] {
+                if next == "B" { flow.model.showsSecond = true } else { flow.model.showsFirst = true }
+                try await settle()
+                let waiting = try #require(log.sets.last?.slots.first)
+                try #require(waiting.context.payload == owner && waiting.contentVersion == version + step, "round \(round)")
 
-            try await Task.sleep(for: .milliseconds(200))
-            flow.model.showsSecond = false
-            let back = try #require(try await slot(payload: "A"))
-            try #require(back.context.payload == "A" && back.contentVersion == version + 1, "round \(round)")
-            #expect(back.handle == first.handle)
+                if owner == "A" { flow.model.showsFirst = false } else { flow.model.showsSecond = false }
+                let promoted = try #require(try await slot(payload: next))
+                try #require(promoted.context.payload == next && promoted.contentVersion == version + step + 1, "round \(round)")
+                #expect(promoted.handle == first.handle)
+            }
         }
     }
 
@@ -1141,6 +1151,7 @@ private struct MarkerView: UIViewRepresentable {
 
 @MainActor
 private final class TwoNodeModel: ObservableObject {
+    @Published var showsFirst = true
     @Published var showsSecond = false
 }
 
@@ -1196,7 +1207,7 @@ private struct TwoNodeRoot: View {
 
     var body: some View {
         VStack {
-            element("A")
+            if model.showsFirst { element("A") }
             if model.showsSecond { element("B", id: secondId) }
         }
         .frame(width: 320, height: 200, alignment: .topLeading)
