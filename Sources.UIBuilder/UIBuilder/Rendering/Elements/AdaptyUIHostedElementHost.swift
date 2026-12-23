@@ -689,7 +689,7 @@ final class HostedSlotSizingModel {
 
     /// From the placement of the slot layout: width in points, `nil` = unbounded.
     func select(width: CGFloat?) {
-        guard !isEnded else { return }
+        guard !isEnded, !isOwnWidth(width) else { return }
         let selection = Selection(width: width)
         // A fresh attach stays unknown until the host width is positive; its latest selection waits.
         if state == .unknown, hostPixels == nil {
@@ -699,6 +699,15 @@ final class HostedSlotSizingModel {
         }
         pendingSelection = nil
         if apply(selection) { markDirty() }
+    }
+
+    /// The measured width handed back under a wider offer (a box or a page that hugs, up to a pixel of
+    /// rounding): not a new limit, or a component that takes a share of its offer would shrink forever.
+    private func isOwnWidth(_ width: CGFloat?) -> Bool {
+        guard state != .unknown, let width, let frame, hasUsableFrame,
+              abs(pixels(width) - pixels(frame.width)) <= 1
+        else { return false }
+        return rawOffer.map { pixels(width) < pixels($0) } ?? true
     }
 
     /// A change re-runs the layout once (host ceiling of rule 4) and marks a published state dirty.

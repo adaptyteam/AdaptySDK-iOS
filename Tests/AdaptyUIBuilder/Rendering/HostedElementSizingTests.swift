@@ -482,6 +482,53 @@ struct HostedElementSizingTests {
         }
     }
 
+    @Test("The measured width handed back is not a new offer; any other narrower width is")
+    func ownWidthIsNotANewOffer() {
+        for (raw, own) in [(120, 96), (nil, 240)] as [(CGFloat?, CGFloat)] {
+            let harness = ModelHarness(scale: 3)
+            harness.select(raw)
+            harness.sample(CGSize(width: own, height: 60), token: 1)
+            harness.select(own)
+            harness.select(own + 0.3)
+            #expect(harness.offers.map(\.maxWidthPoints) == [raw])
+
+            harness.select(own - 10)
+            harness.select(300)
+            #expect(harness.offers.map(\.maxWidthPoints) == [raw, own - 10, 300])
+        }
+    }
+
+    /// The minimum lifts the box above the 40 pt component, so it places the slot with the slot's own width.
+    @Test("A component that takes a share of its offer settles in a min height box")
+    func shareOfTheOfferSettlesInAMinHeightBox() async throws {
+        try await withGlobalResolver(nil) {
+            let flow = try SizingFlow(
+                content: #"{"type": "box", "height": {"min": 150}, "content": \#(custom)}"#,
+                width: { cap in (cap ?? 300) * 0.8 }
+            )
+            try await flow.waitUntil { flow.slotSize?.width == 240 }
+            await flow.settle(frames: 30)
+            #expect(flow.renderer.offers.count == 1)
+            #expect(flow.slotSize?.width == 240)
+        }
+    }
+
+    @Test("A parent as narrow as the component is offered once the component outgrows it")
+    func parentAsNarrowAsTheComponentIsOfferedOnceOutgrown() async throws {
+        try await withGlobalResolver(nil) {
+            let flow = try SizingFlow(width: { cap in (cap ?? 320) * 0.75 })
+            try await flow.waitUntil { flow.slotSize?.width == 240 }
+            flow.model.frameWidth = 240
+            await flow.settle(frames: 10)
+            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [320])
+
+            flow.renderer.binding?.submitMeasuredSize(CGSize(width: 300, height: 40), forOffer: 1)
+            try await flow.waitUntil { flow.slotSize?.width == 180 }
+            await flow.settle(frames: 10)
+            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [320, 240])
+        }
+    }
+
     // MARK: Tokens
 
     @Test("A binding-only update keeps the token")
@@ -749,6 +796,7 @@ private final class RendererProbe {
 private final class SizingModel: ObservableObject {
     @Published var shown = true
     @Published var hostWidth: CGFloat? = 320
+    @Published var frameWidth: CGFloat = 320
     @Published var direction = LayoutDirection.leftToRight
     @Published var scale: CGFloat = 3
 }
@@ -814,13 +862,13 @@ private final class SizingFlow {
         screen = try #require(viewConfiguration.screens["main"])
         instance = VS.ScreenInstance(id: "screen-instance", navigatorId: "root", configuration: screen, contextPath: ["Screens", "main"])
         try setBound(1)
+        model.frameWidth = frameWidth
 
         let root = SizingRoot(
             model: model,
             configuration: configuration,
             screen: screen,
             instance: instance,
-            frameWidth: frameWidth,
             queries: queries
         )
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
@@ -863,11 +911,10 @@ private struct SizingRoot: View {
     let configuration: AdaptyUIBuilder.FlowConfiguration
     let screen: VC.Screen
     let instance: VS.ScreenInstance
-    let frameWidth: CGFloat
     let queries: [ProposedViewSize]
 
     var body: some View {
-        ProposingRoot(proposal: ProposedViewSize(width: frameWidth, height: 200), queries: queries) {
+        ProposingRoot(proposal: ProposedViewSize(width: model.frameWidth, height: 200), queries: queries) {
             if model.shown {
                 AdaptyUIElementView(screen.content, screenHolderBuilder: { EmptyView() })
             }
