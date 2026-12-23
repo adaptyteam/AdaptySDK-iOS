@@ -411,7 +411,7 @@ struct SlotWireTests {
             }),
         ]))
 
-        // The same graphs as JavaScriptCore hands them out (`variableJSONValue` is `toObject()`).
+        // The same graphs as JavaScriptCore hands them out (`toObject()`, before the acyclic copy).
         let js: JSContext = JSContext()
         let jsTwoWay = js.evaluateScript("var x = { v: 1 }; x.a = x; x.b = x; x").toObject()
         #expect(SlotProjection.json(jsTwoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
@@ -433,6 +433,68 @@ struct SlotWireTests {
         for _ in 0 ..< 60 { diamond = ["l": diamond, "r": diamond] }
         let bounded = SlotProjection.json(diamond)
         #expect((SlotProjection.maxNodes ... 3 * SlotProjection.maxNodes).contains(nodeCount(bounded)))
+    }
+
+    @Test("a cyclic binding value is released after every read")
+    func cyclicBindingValueIsReleased() throws {
+        final class Weak {
+            weak var object: AnyObject?
+            init(_ object: AnyObject) { self.object = object }
+        }
+        // A cycle through the root and one below it, over an object and an array.
+        let fixture = try LiveContextFixture(
+            variable: "cyclic",
+            script: "globalThis.cyclic = { v: 1, child: { list: [] } }; cyclic.self = cyclic; cyclic.child.up = cyclic; cyclic.child.list.push(cyclic.child);"
+        )
+        let context = fixture.context(isEnabled: true)
+        var roots = [Weak]()
+        var children = [Weak]()
+        for _ in 0 ..< 10 {
+            try autoreleasepool {
+                let root = try #require(context.variableJSONValue(byKey: "cyclic") as? NSDictionary)
+                roots.append(Weak(root))
+                children.append(Weak(try #require(root["child"] as? NSDictionary)))
+                let read = roots.last?.object != nil && children.last?.object != nil
+                #expect(read)
+                #expect(SlotProjection.context(context).bindings["cyclic"] == .object([
+                    "v": .number(1),
+                    "self": .null,
+                    "child": .object(["up": .null, "list": .array([.null])]),
+                ]))
+            }
+        }
+        // Counted first: a failing expectation would describe a cyclic value without end.
+        let alive = [roots, children].map { $0.count { $0.object != nil } }
+        #expect(alive == [0, 0])
+    }
+
+    @Test("a cyclic value read from the script projects as the raw value does; a value without a cycle is not copied")
+    func acyclicCopyProjectsTheSame() throws {
+        #expect(CyclicObjectCopy.maxDepth == SlotProjection.maxDepth && CyclicObjectCopy.maxNodes == SlotProjection.maxNodes)
+        let js: JSContext = JSContext()
+        js.evaluateScript("""
+        var twoWay = { v: 1, on: true, none: null, missing: undefined, nan: NaN, date: new Date(0), list: [1, 's', null] };
+        twoWay.a = twoWay; twoWay.b = twoWay;
+        var tree = { kids: [] };
+        for (var i = 0; i < 3; i++) { var k = { up: tree, kids: [] }; for (var j = 0; j < 3; j++) k.kids.push({ up: k, top: tree }); tree.kids.push(k); }
+        // A shared collection inside a cycle, reached by two paths that see different back-references.
+        var left = { name: 'l' }, right = { name: 'r', left: left }; left.right = right;
+        var shared = [left, right, left];
+        var array = [1]; array.push(array);
+        var deep = {}; var last = deep; for (var i = 0; i < 200; i++) { last.next = { back: last }; last = last.next; }
+        var plain = { l: left.name, sub: { k: 1 } }; plain.again = plain.sub;
+        """)
+        for name in ["twoWay", "tree", "shared", "array", "deep", "plain"] {
+            let value = try #require(js.objectForKeyedSubscript(name))
+            #expect(value.toAcyclicObject().map(SlotProjection.json) == SlotProjection.json(value.toObject()), "\(name)")
+        }
+        let plain = try #require(js.objectForKeyedSubscript("plain").toAcyclicObject() as? NSDictionary)
+        #expect(plain["sub"] as AnyObject === plain["again"] as AnyObject)
+
+        // A long two-way list: neither the search for a cycle nor the release recurses per node.
+        js.evaluateScript("var list = { n: 0 }; var end = list; for (var i = 1; i < 50000; i++) { end.next = { n: i, back: end }; end = end.next; }")
+        let list = js.objectForKeyedSubscript("list").toAcyclicObject()
+        #expect(SlotProjection.json(list) != .null)
     }
 
     // MARK: - Content version
@@ -708,7 +770,8 @@ private struct LiveContextFixture {
     private static let rating = VC.Variable(path: ["rating"], setter: nil, scope: .global, converter: nil)
     private static let unset = VC.Variable(path: ["never_set"], setter: nil, scope: .global, converter: nil)
 
-    init() throws {
+    /// `variable`: one more binding, a global that `script` sets.
+    init(variable: String? = nil, script: String = "") throws {
         let schema = try AdaptyUISchema(
             from: """
             {
@@ -718,7 +781,8 @@ private struct LiveContextFixture {
                   "content": { "type": "custom", "custom_id": "hero", "custom_type": "rating" }
                 }
               },
-              "localizations": [{ "id": "en", "strings": [{ "id": "title", "value": ["Reviews"] }] }]
+              "localizations": [{ "id": "en", "strings": [{ "id": "title", "value": ["Reviews"] }] }],
+              "scripts": [{ "type": "js", "content": "\(script)" }]
             }
             """,
             configuration: .init(device: .phone)
@@ -736,6 +800,8 @@ private struct LiveContextFixture {
             timerResolver: nil,
             assetsResolver: nil
         )
+        var bindings = ["rating": Self.rating, "unset": Self.unset]
+        if let variable { bindings[variable] = VC.Variable(path: [variable], setter: nil, scope: .global, converter: nil) }
         element = VC.CustomElement(
             id: "hero",
             type: "rating",
@@ -747,7 +813,7 @@ private struct LiveContextFixture {
                 "title": .stringId("title", nil),
                 "unknown": .stringId("no_such_string", nil),
             ],
-            bindings: ["rating": Self.rating, "unset": Self.unset],
+            bindings: bindings,
             payload: #"{"variant":"compact"}"#,
             fallback: nil
         )
