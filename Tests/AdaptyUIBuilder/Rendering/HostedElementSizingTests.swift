@@ -498,6 +498,43 @@ struct HostedElementSizingTests {
         }
     }
 
+    @Test("A limit of exactly the own width waits for a new size; one pixel less is offered at once")
+    func onlyTheExactOwnWidthWaits() {
+        for scale in [1, 2, 3] as [CGFloat] {
+            let exact = ModelHarness(scale: scale)
+            exact.select(320)
+            exact.sample(CGSize(width: 240, height: 40), token: 1)
+            exact.select(240)
+            exact.select(240)
+            #expect(exact.offers.map(\.maxWidthPoints) == [320], "scale \(scale)")
+            exact.sample(CGSize(width: 300, height: 40), token: 1)
+            exact.select(240)
+            #expect(exact.offers.map(\.maxWidthPoints) == [320, 240], "scale \(scale)")
+
+            let narrower = ModelHarness(scale: scale)
+            narrower.select(320)
+            narrower.sample(CGSize(width: 240, height: 40), token: 1)
+            narrower.select(240 - 1 / scale)
+            #expect(narrower.offers.map(\.maxWidthPoints) == [320, 240 - 1 / scale], "scale \(scale)")
+        }
+    }
+
+    /// The scroll view rounds the width of a hugging page: 204.87 pt would come back as 204.67.
+    @Test("A component with a width between pixels settles in a scroll view")
+    func widthBetweenPixelsSettlesInAScrollView() async throws {
+        try await withGlobalResolver(nil) {
+            let flow = try SizingFlow(
+                content: #"{"type": "box", "padding": 16, "content": \#(custom)}"#,
+                frameWidth: 402,
+                scrolls: true,
+                width: { cap in (cap ?? 300) * 0.5537 }
+            )
+            try await flow.waitUntil { flow.renderer.offers.count >= 1 && flow.attachment.frame != nil }
+            await flow.settle(frames: 30)
+            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [nil, 370])
+        }
+    }
+
     /// The minimum lifts the box above the 40 pt component, so it places the slot with the slot's own width.
     @Test("A component that takes a share of its offer settles in a min height box")
     func shareOfTheOfferSettlesInAMinHeightBox() async throws {
@@ -828,6 +865,7 @@ private final class SizingFlow {
     init(
         content: String = custom,
         frameWidth: CGFloat = 320,
+        scrolls: Bool = false,
         queries: [ProposedViewSize] = [],
         autoSubmit: Bool = true,
         width: @escaping (CGFloat?) -> CGFloat = { cap in min(181, cap ?? 181) }
@@ -863,12 +901,14 @@ private final class SizingFlow {
         instance = VS.ScreenInstance(id: "screen-instance", navigatorId: "root", configuration: screen, contextPath: ["Screens", "main"])
         try setBound(1)
         model.frameWidth = frameWidth
+        model.hostWidth = max(320, frameWidth)
 
         let root = SizingRoot(
             model: model,
             configuration: configuration,
             screen: screen,
             instance: instance,
+            scrolls: scrolls,
             queries: queries
         )
         window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
@@ -911,12 +951,21 @@ private struct SizingRoot: View {
     let configuration: AdaptyUIBuilder.FlowConfiguration
     let screen: VC.Screen
     let instance: VS.ScreenInstance
+    /// The content hugs in a scroll view instead of taking the proposal directly.
+    let scrolls: Bool
     let queries: [ProposedViewSize]
 
     var body: some View {
-        ProposingRoot(proposal: ProposedViewSize(width: model.frameWidth, height: 200), queries: queries) {
-            if model.shown {
-                AdaptyUIElementView(screen.content, screenHolderBuilder: { EmptyView() })
+        Group {
+            if scrolls {
+                ScrollView { AdaptyUIElementView(screen.content, screenHolderBuilder: { EmptyView() }) }
+                    .frame(width: model.frameWidth, height: 200)
+            } else {
+                ProposingRoot(proposal: ProposedViewSize(width: model.frameWidth, height: 200), queries: queries) {
+                    if model.shown {
+                        AdaptyUIElementView(screen.content, screenHolderBuilder: { EmptyView() })
+                    }
+                }
             }
         }
         .withElementPool(screen.poolElements)
