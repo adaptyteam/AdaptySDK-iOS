@@ -500,22 +500,25 @@ struct HostedElementSizingTests {
 
     @Test("A limit of exactly the own width waits for a new size; one pixel less is offered at once")
     func onlyTheExactOwnWidthWaits() {
-        for scale in [1, 2, 3] as [CGFloat] {
+        // Thirds of a point at 3x, the last one as Yoga reports it: a 32-bit float just below 800 px.
+        let widths: [(scale: CGFloat, own: CGFloat)] = [(1, 240), (2, 240), (3, 240), (3, 200.0 / 3), (3, CGFloat(Float(800.0 / 3)))]
+        for (scale, own) in widths {
             let exact = ModelHarness(scale: scale)
             exact.select(320)
-            exact.sample(CGSize(width: 240, height: 40), token: 1)
-            exact.select(240)
-            exact.select(240)
-            #expect(exact.offers.map(\.maxWidthPoints) == [320], "scale \(scale)")
+            exact.sample(CGSize(width: own, height: 40), token: 1)
+            exact.select(own)
+            exact.select(own)
+            #expect(exact.offers.map(\.maxWidthPoints) == [320], "\(own) at \(scale)x")
             exact.sample(CGSize(width: 300, height: 40), token: 1)
-            exact.select(240)
-            #expect(exact.offers.map(\.maxWidthPoints) == [320, 240], "scale \(scale)")
+            exact.select(own)
+            #expect(exact.offers.count == 2, "\(own) at \(scale)x")
 
             let narrower = ModelHarness(scale: scale)
             narrower.select(320)
-            narrower.sample(CGSize(width: 240, height: 40), token: 1)
-            narrower.select(240 - 1 / scale)
-            #expect(narrower.offers.map(\.maxWidthPoints) == [320, 240 - 1 / scale], "scale \(scale)")
+            narrower.sample(CGSize(width: own, height: 40), token: 1)
+            narrower.select(own - 1 / scale)
+            #expect(narrower.offers.count == 2, "\(own) at \(scale)x")
+            #expect(narrower.offers.last?.maxWidthPoints == ((own * scale).rounded() - 1) / scale)
         }
     }
 
@@ -532,6 +535,23 @@ struct HostedElementSizingTests {
             try await flow.waitUntil { flow.renderer.offers.count >= 1 && flow.attachment.frame != nil }
             await flow.settle(frames: 30)
             #expect(flow.renderer.offers.map(\.maxWidthPoints) == [nil, 370])
+        }
+    }
+
+    /// Taken for 120, the measured 119.9 would fill the box, which would then place the slot with the full
+    /// width and get the short layout back, without end.
+    @Test("A width just below the floor of a box is not rounded up to it")
+    func widthJustBelowTheFloorOfABoxSettles() async throws {
+        try await withGlobalResolver(nil) {
+            let flow = try SizingFlow(
+                content: #"{"type": "box", "width": {"min": 120}, "height": {"min": 150}, "content": \#(custom)}"#,
+                height: { cap in (cap ?? 320) <= 120 ? 180 : 40 },
+                width: { cap in (cap ?? 320) <= 120 ? 119.9 : 100 }
+            )
+            try await flow.waitUntil { flow.attachment.frame != nil }
+            await flow.settle(frames: 30)
+            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [120])
+            #expect(flow.attachment.frame == CGSize(width: 119.9, height: 180))
         }
     }
 
@@ -781,7 +801,7 @@ private func box(_ width: String, content: String = custom) -> String {
 }
 
 /// Binds a child on `attached` and answers every offer with a measured size, one main-queue
-/// turn later (as a Fabric commit would): `width(cap)` wide and 40 pt high.
+/// turn later (as a Fabric commit would): `width(cap)` wide and `height(cap)` high.
 @MainActor
 private final class SizingRenderer: AdaptyHostedElementRenderer {
     private(set) var log: [String] = []
@@ -790,10 +810,12 @@ private final class SizingRenderer: AdaptyHostedElementRenderer {
     private(set) var binding: (any AdaptySlotBinding)?
     let id: String
     let width: (CGFloat?) -> CGFloat
+    let height: (CGFloat?) -> CGFloat
     let autoSubmit: Bool
 
-    init(id: String, width: @escaping (CGFloat?) -> CGFloat, autoSubmit: Bool) {
+    init(id: String, width: @escaping (CGFloat?) -> CGFloat, height: @escaping (CGFloat?) -> CGFloat, autoSubmit: Bool) {
         self.id = id
+        self.height = height
         self.width = width
         self.autoSubmit = autoSubmit
     }
@@ -813,7 +835,7 @@ private final class SizingRenderer: AdaptyHostedElementRenderer {
         log.append("offer:\(offer.token)")
         offers.append(offer)
         guard autoSubmit else { return }
-        let size = CGSize(width: width(offer.maxWidthPoints), height: 40)
+        let size = CGSize(width: width(offer.maxWidthPoints), height: height(offer.maxWidthPoints))
         DispatchQueue.main.async { [weak self] in
             self?.binding?.submitMeasuredSize(size, forOffer: offer.token)
         }
@@ -868,13 +890,14 @@ private final class SizingFlow {
         scrolls: Bool = false,
         queries: [ProposedViewSize] = [],
         autoSubmit: Bool = true,
+        height: @escaping (CGFloat?) -> CGFloat = { _ in 40 },
         width: @escaping (CGFloat?) -> CGFloat = { cap in min(181, cap ?? 181) }
     ) throws {
         let probe = probe
         let composite = AdaptyUIHostedElements { type, id in
             guard type == "rating" else { return nil }
             return {
-                let renderer = SizingRenderer(id: id, width: width, autoSubmit: autoSubmit)
+                let renderer = SizingRenderer(id: id, width: width, height: height, autoSubmit: autoSubmit)
                 probe.renderers.append(renderer)
                 return renderer
             }

@@ -701,12 +701,13 @@ final class HostedSlotSizingModel {
         if apply(selection) { markDirty() }
     }
 
-    /// The measured width handed back under a wider offer (a box or a page that hugs, up to a pixel wider
-    /// by rounding): not a new limit, or a component that takes a share of its offer would shrink forever.
+    /// The measured width handed back under a wider offer (a box or a page that hugs, rounded down or up
+    /// to a pixel): not a new limit, or a component that takes a share of its offer would shrink forever.
     /// A real limit of exactly this width looks the same: it waits until the component changes its size.
     private func isOwnWidth(_ width: CGFloat?) -> Bool {
         guard state != .unknown, let width, let frame, hasUsableFrame,
-              (0 ... 1).contains(pixels(width) - pixels(frame.width))
+              // The margin covers a pixel aligned width that went through a 32-bit float (Yoga).
+              (0 ... 1).contains(pixels(width) - (frame.width * scale + 0.001).rounded(.down))
         else { return false }
         return rawOffer.map { pixels(width) < pixels($0) } ?? true
     }
@@ -854,8 +855,6 @@ final class HostedSlotSizingModel {
         }
         appliedToken = token
         lastSerial = serial
-        // In whole pixels, so that a container's rounding never hands the width back a pixel narrower.
-        let size = CGSize(width: pixels(size.width) / scale, height: size.height)
         let record = offerWindow.last { $0.token == token }
         lastSampleOffer = record
         let confirmsIdeal = record.map { $0.kind != .bounded } ?? false
