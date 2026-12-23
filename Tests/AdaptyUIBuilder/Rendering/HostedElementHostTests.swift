@@ -937,29 +937,6 @@ private final class BareSlot {
     }
 }
 
-/// Lets SwiftUI and the main queue run until `condition` holds.
-@MainActor
-private func pollUntil(
-    timeout: Duration = .seconds(3),
-    sourceLocation: SourceLocation = #_sourceLocation,
-    _ condition: () -> Bool
-) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while !condition() {
-        guard ContinuousClock.now < deadline else {
-            // Thrown so that a test does not go on to index into state that never arrived.
-            throw PollTimeout(timeout: timeout, sourceLocation: sourceLocation)
-        }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-}
-
-private struct PollTimeout: Error, CustomStringConvertible {
-    let timeout: Duration
-    let sourceLocation: SourceLocation
-    var description: String { "condition not met within \(timeout) at \(sourceLocation)" }
-}
-
 @MainActor
 private func render(_ view: some View) -> UIWindow {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))

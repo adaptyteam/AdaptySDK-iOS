@@ -690,27 +690,6 @@ private final class ModelHarness {
 
 // MARK: - Flow harness
 
-@MainActor
-private func pollUntil(
-    timeout: Duration = .seconds(3),
-    sourceLocation: SourceLocation = #_sourceLocation,
-    _ condition: () -> Bool
-) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while !condition() {
-        guard ContinuousClock.now < deadline else {
-            throw PollTimeout(timeout: timeout, sourceLocation: sourceLocation)
-        }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-}
-
-private struct PollTimeout: Error, CustomStringConvertible {
-    let timeout: Duration
-    let sourceLocation: SourceLocation
-    var description: String { "condition not met within \(timeout) at \(sourceLocation)" }
-}
-
 private let custom = #"{"type": "custom", "custom_id": "hero", "custom_type": "rating"}"#
 
 private func box(_ width: String, content: String = custom) -> String {

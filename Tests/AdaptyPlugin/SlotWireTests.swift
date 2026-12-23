@@ -384,57 +384,6 @@ struct SlotWireTests {
         #expect(occurrence.contentVersion == 3)
     }
 
-    @Test("a cyclic engine value ends at each back-reference; a shared value is copied", .timeLimit(.minutes(1)))
-    func cyclicEngineValuesEndAtTheBackReference() throws {
-        // x.a = x; x.b = x
-        let twoWay = NSMutableDictionary(dictionary: ["v": 1])
-        twoWay["a"] = twoWay
-        twoWay["b"] = twoWay
-        defer { twoWay.removeAllObjects() }
-        #expect(SlotProjection.json(twoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
-
-        // A parent-linked tree with three children, two levels deep.
-        let root = NSMutableDictionary(dictionary: ["name": "root"])
-        let children = NSMutableArray()
-        for index in 0 ..< 3 {
-            let child = NSMutableDictionary(dictionary: ["name": "c\(index)", "parent": root])
-            child["children"] = NSMutableArray(array: (0 ..< 3).map { _ in NSMutableDictionary(dictionary: ["parent": child, "root": root]) })
-            children.add(child)
-        }
-        root["children"] = children
-        defer { children.removeAllObjects() }
-        let leaf = SlotJSON.object(["parent": .null, "root": .null])
-        #expect(SlotProjection.json(root) == .object([
-            "name": .string("root"),
-            "children": .array((0 ..< 3).map { index in
-                .object(["name": .string("c\(index)"), "parent": .null, "children": .array([leaf, leaf, leaf])])
-            }),
-        ]))
-
-        // The same graphs as JavaScriptCore hands them out (`toObject()`, before the acyclic copy).
-        let js: JSContext = JSContext()
-        let jsTwoWay = js.evaluateScript("var x = { v: 1 }; x.a = x; x.b = x; x").toObject()
-        #expect(SlotProjection.json(jsTwoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
-        let jsTree = js.evaluateScript("""
-        var r = { kids: [] };
-        for (var i = 0; i < 3; i++) { var k = { up: r, kids: [] }; for (var j = 0; j < 3; j++) k.kids.push({ up: k, top: r }); r.kids.push(k); }
-        r
-        """).toObject()
-        let jsLeaf = SlotJSON.object(["up": .null, "top": .null])
-        #expect(SlotProjection.json(jsTree) == .object(["kids": .array(Array(repeating: .object(["up": .null, "kids": .array([jsLeaf, jsLeaf, jsLeaf])]), count: 3))]))
-
-        // A shared, non-cyclic sub-object is copied at both places.
-        let shared = NSMutableDictionary(dictionary: ["k": 1])
-        #expect(SlotProjection.json(NSDictionary(dictionary: ["l": shared, "r": shared])) == .object(["l": .object(["k": .number(1)]), "r": .object(["k": .number(1)])]))
-
-        // A diamond chain (2^60 paths, no cycle) stops at the node budget: past it every value is a
-        // null leaf, at most one per child of an already copied two-child container.
-        var diamond: NSDictionary = ["end": true]
-        for _ in 0 ..< 60 { diamond = ["l": diamond, "r": diamond] }
-        let bounded = SlotProjection.json(diamond)
-        #expect((SlotProjection.maxNodes ... 3 * SlotProjection.maxNodes).contains(nodeCount(bounded)))
-    }
-
     @Test("a cyclic binding value is released after every read")
     func cyclicBindingValueIsReleased() throws {
         final class Weak {
@@ -550,6 +499,73 @@ struct SlotWireTests {
     }
 }
 
+/// Pure work, off the main actor: a time limit also counts the wait for the main actor, and in the
+/// full run a layout suite can hold it for longer than the limit.
+extension SlotWireTests {
+    @Suite("Slot wire v1: engine graphs")
+    struct EngineGraphs {
+        @Test("a cyclic engine value ends at each back-reference; a shared value is copied", .timeLimit(.minutes(1)))
+        func cyclicEngineValuesEndAtTheBackReference() throws {
+            #expect(!Thread.isMainThread)
+            // x.a = x; x.b = x
+            let twoWay = NSMutableDictionary(dictionary: ["v": 1])
+            twoWay["a"] = twoWay
+            twoWay["b"] = twoWay
+            defer { twoWay.removeAllObjects() }
+            #expect(SlotProjection.json(twoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
+
+            // A parent-linked tree with three children, two levels deep.
+            let root = NSMutableDictionary(dictionary: ["name": "root"])
+            let children = NSMutableArray()
+            for index in 0 ..< 3 {
+                let child = NSMutableDictionary(dictionary: ["name": "c\(index)", "parent": root])
+                child["children"] = NSMutableArray(array: (0 ..< 3).map { _ in NSMutableDictionary(dictionary: ["parent": child, "root": root]) })
+                children.add(child)
+            }
+            root["children"] = children
+            defer { children.removeAllObjects() }
+            let leaf = SlotJSON.object(["parent": .null, "root": .null])
+            #expect(SlotProjection.json(root) == .object([
+                "name": .string("root"),
+                "children": .array((0 ..< 3).map { index in
+                    .object(["name": .string("c\(index)"), "parent": .null, "children": .array([leaf, leaf, leaf])])
+                }),
+            ]))
+
+            // The same graphs as JavaScriptCore hands them out (`toObject()`, before the acyclic copy).
+            let js: JSContext = JSContext()
+            let jsTwoWay = js.evaluateScript("var x = { v: 1 }; x.a = x; x.b = x; x").toObject()
+            #expect(SlotProjection.json(jsTwoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
+            let jsTree = js.evaluateScript("""
+            var r = { kids: [] };
+            for (var i = 0; i < 3; i++) { var k = { up: r, kids: [] }; for (var j = 0; j < 3; j++) k.kids.push({ up: k, top: r }); r.kids.push(k); }
+            r
+            """).toObject()
+            let jsLeaf = SlotJSON.object(["up": .null, "top": .null])
+            #expect(SlotProjection.json(jsTree) == .object(["kids": .array(Array(repeating: .object(["up": .null, "kids": .array([jsLeaf, jsLeaf, jsLeaf])]), count: 3))]))
+
+            // A shared, non-cyclic sub-object is copied at both places.
+            let shared = NSMutableDictionary(dictionary: ["k": 1])
+            #expect(SlotProjection.json(NSDictionary(dictionary: ["l": shared, "r": shared])) == .object(["l": .object(["k": .number(1)]), "r": .object(["k": .number(1)])]))
+
+            // A diamond chain (2^60 paths, no cycle) stops at the node budget: past it every value is a
+            // null leaf, at most one per child of an already copied two-child container.
+            var diamond: NSDictionary = ["end": true]
+            for _ in 0 ..< 60 { diamond = ["l": diamond, "r": diamond] }
+            let bounded = SlotProjection.json(diamond)
+            #expect((SlotProjection.maxNodes ... 3 * SlotProjection.maxNodes).contains(nodeCount(bounded)))
+        }
+
+        private func nodeCount(_ value: SlotJSON) -> Int {
+            switch value {
+            case let .array(items): 1 + items.map(nodeCount).reduce(0, +)
+            case let .object(fields): 1 + fields.values.map(nodeCount).reduce(0, +)
+            default: 1
+            }
+        }
+    }
+}
+
 // MARK: - Helpers
 
 private extension SlotWireTests {
@@ -615,14 +631,6 @@ private extension SlotWireTests {
 
     func expectJSONEqual(_ expected: Any, _ actual: Any, _ label: String, sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(jsonEqual(expected, actual), "\(label)\nexpected: \(expected)\nactual: \(actual)", sourceLocation: sourceLocation)
-    }
-
-    func nodeCount(_ value: SlotJSON) -> Int {
-        switch value {
-        case let .array(items): 1 + items.map(nodeCount).reduce(0, +)
-        case let .object(fields): 1 + fields.values.map(nodeCount).reduce(0, +)
-        default: 1
-        }
     }
 
     func arrayDepth(_ value: SlotJSON?) -> Int {

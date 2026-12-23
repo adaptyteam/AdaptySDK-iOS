@@ -634,7 +634,7 @@ private final class FlowHost {
     }
 
     func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
-        try await pollUntil(sourceLocation: sourceLocation) {
+        try await pollUntil(timeout: .seconds(5), sourceLocation: sourceLocation) {
             window.rootViewController?.view.setNeedsLayout()
             window.rootViewController?.view.layoutIfNeeded()
             return condition()
@@ -788,28 +788,7 @@ private func nextFrame() async throws {
     let fired = Box(false)
     let cancel = DisplayLinkFrameScheduler().postFrame { fired.value = true }
     defer { cancel() }
-    try await pollUntil { fired.value }
-}
-
-@MainActor
-private func pollUntil(
-    timeout: Duration = .seconds(5),
-    sourceLocation: SourceLocation = #_sourceLocation,
-    _ condition: () -> Bool
-) async throws {
-    let deadline = ContinuousClock.now + timeout
-    while !condition() {
-        guard ContinuousClock.now < deadline else {
-            throw PollTimeout(timeout: timeout, sourceLocation: sourceLocation)
-        }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-}
-
-private struct PollTimeout: Error, CustomStringConvertible {
-    let timeout: Duration
-    let sourceLocation: SourceLocation
-    var description: String { "condition not met within \(timeout) at \(sourceLocation)" }
+    try await pollUntil(timeout: .seconds(5)) { fired.value }
 }
 
 private extension VC.EnvironmentConstants {
