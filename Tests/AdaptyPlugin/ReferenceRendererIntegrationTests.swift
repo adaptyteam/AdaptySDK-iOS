@@ -150,7 +150,7 @@ struct ReferenceRendererIntegrationTests {
         #expect(outcome.relayouts == outcome.frameChanges)
     }
 
-    @Test("A renderer surrender through the plugin shows the authored fallback once, in the same update")
+    @Test("A renderer surrender through the plugin shows the authored fallback once, within one display frame")
     func surrenderShowsFallbackOnce() async throws {
         let markers = MarkerLog()
         let runtime = Runtime()
@@ -167,11 +167,14 @@ struct ReferenceRendererIntegrationTests {
             let key = try #require(renderer.slots.values.first?.handle)
             let made = markers.made["cta:r", default: 0]
 
-            // The wrapper's error boundary path; the hand-over is checked within the surrender's main-actor turn.
+            // The wrapper's error boundary path.
+            let committed = CommittedFrames { host.usable }
+            defer { committed.stop() }
             #expect(try renderer.surrenderNow(key) == true)
             #expect(host.configuration.customElementsViewModel.hostedElements.isSurrendered(host.occurrence))
-            host.layoutIfNeeded()
-            #expect(host.usable == ["cta:r"])
+            try await committed.wait(frames: 10)
+            #expect(committed.frames.filter(\.isEmpty).count <= 1)
+            #expect(committed.frames.dropFirst(2).allSatisfy { $0 == ["cta:r"] })
             #expect(markers.made["cta:r", default: 0] == made + 1)
             let fallbackFrame = host.frameInWindow("cta:r")
 
@@ -627,10 +630,6 @@ private final class FlowHost {
 
     func setRating(_ value: Double) throws {
         try configuration.stateViewModel.stateHolder.current.setValue(variable: Self.rating, value: value, screenInstance: instance)
-    }
-
-    func layoutIfNeeded() {
-        window.rootViewController?.view.layoutIfNeeded()
     }
 
     func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {

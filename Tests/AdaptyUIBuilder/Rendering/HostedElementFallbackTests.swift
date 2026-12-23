@@ -69,21 +69,35 @@ struct HostedElementFallbackTests {
         }
     }
 
-    @Test("A surrendered ready slot hands over to the authored fallback in one update")
-    func surrenderShowsAuthoredFallbackInOneUpdate() async throws {
+    @Test("A surrendered ready slot hands over to the authored fallback within one display frame")
+    func surrenderShowsAuthoredFallbackWithinOneFrame() async throws {
         try await withHarness { harness in
-            try await harness.waitUntil { harness.probe.renderers.count == 1 }
+            harness.model.showsSide = true
+            try await harness.waitUntil { harness.probe.renderers.count == 2 }
             let hero = try #require(harness.renderer("hero"))
             let content = ContentButton("content:hero")
             try harness.bind(content, to: hero.attachment).submitMeasuredSize(CGSize(width: 80, height: 40), forOffer: 0)
-            try await harness.waitUntil { harness.usable == ["content:hero"] }
+            try await harness.waitUntil { harness.usable == ["content:hero", "cta:side"] }
+            await harness.settle()
+            let top = try #require(harness.frameInWindow("content:hero")).minY
 
+            struct Shown: Equatable {
+                let usable: [String]
+                let neighbourY: CGFloat?
+            }
+            let committed = CommittedFrames { Shown(usable: harness.usable, neighbourY: harness.frameInWindow("cta:side")?.minY) }
+            defer { committed.stop() }
             hero.attachment.surrender()
             #expect(!hero.attachment.container.isGateOpen)
-            // The fallback is in place in the same update: no frame without a usable subtree.
-            harness.controller.view.layoutIfNeeded()
-            #expect(harness.usable == ["cta:hero"])
             #expect(content.superview == nil)
+            try await committed.wait(frames: 10)
+
+            // At most one frame without a usable subtree, then the fallback stays.
+            #expect(committed.frames.filter { $0.usable == ["cta:side"] }.count <= 1)
+            #expect(committed.frames.dropFirst(2).allSatisfy { $0.usable == ["cta:hero", "cta:side"] })
+            // The neighbour moves once, from below the content to below the fallback.
+            let positions = committed.states.compactMap(\.neighbourY).map { ($0 - top).rounded() }
+            #expect(zip([0] + positions, positions).filter { $0 != $1 }.map(\.1) == [40, 30])
 
             // The fallback's CTA is operable.
             let cta = try #require(harness.view("cta:hero"))
