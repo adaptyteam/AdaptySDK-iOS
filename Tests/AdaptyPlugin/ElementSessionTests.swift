@@ -534,23 +534,27 @@ struct ElementSessionTests {
     }
 
     /// Real layout and main queue, fake frames: says nothing about a display link.
-    @Test("a real flow: nothing is sent inside the layout, then one list has both widths, without a frame")
+    @Test("a real flow: nothing is sent inside the layout, then one list has both widths, without a frame", .timeLimit(.minutes(1)))
     func firstLayoutOfARealFlow() async throws {
         let (harness, session) = try Harness.opened()
         harness.frames.realTurns = true
         // What a frame would send when the attach asks for it.
         let atRequest = Box<SlotSetV1?>(nil)
+        let (turnsDone, signal) = AsyncStream<Void>.makeStream()
         harness.frames.onPost = {
-            if atRequest.value == nil { atRequest.value = harness.sessions.currentSlots(viewId: "v") }
+            guard atRequest.value == nil else { return }
+            atRequest.value = harness.sessions.currentSlots(viewId: "v")
+            // The list turns of both offers are queued already: this one runs behind them.
+            DispatchQueue.main.async { signal.yield() }
         }
         defer { harness.frames.onPost = nil }
         let flow = try TwoNodeFlow(resolver: session.resolver, secondId: "second")
         #expect(session.attachmentCount == 2, "attached and laid out in this turn")
         #expect(harness.log.sets.isEmpty)
 
-        for _ in 0 ..< 100 where harness.log.sets.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        // Without a request the time limit cancels the wait, and the checks below fail.
+        for await _ in turnsDone { break }
         #expect(atRequest.value?.slots.map { $0.offer?.maxWidth } == [320, 320])
-        try await Task.sleep(for: .milliseconds(100))
         #expect(harness.log.sets.map(\.version) == [2])
         #expect(harness.log.sets.first?.slots.map { $0.offer?.maxWidth } == [320, 320])
         #expect(harness.frames.pending.count == 1, "the frame of the attach has not run")
