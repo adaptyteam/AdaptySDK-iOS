@@ -753,13 +753,50 @@ struct HostedElementHostTests {
         #expect(!bar.attachment.isEnded && bar.attachment.isShown)
         #expect(!second.attachment.isEnded && second.attachment.isShown)
 
-        // Inside a screen the identity is the screen instance, as before.
+        // The navigator's own content has no screen; inside a screen the identity is its instance.
+        #expect(bar.attachment.occurrence == HostedElementOccurrence(screenInstanceId: nil, navigatorId: "default", customType: "rating", customId: "bar"))
         #expect(first.attachment.occurrence == HostedElementOccurrence(screenInstanceId: "main-1", navigatorId: "default", customType: "rating", customId: "inner"))
         #expect(second.attachment.occurrence == HostedElementOccurrence(screenInstanceId: "main-2", navigatorId: "default", customType: "rating", customId: "inner"))
         // The screen handed to the context does not change: none outside a screen, as in 4.8.0.
         #expect(Set(bar.screens) == [AdaptyUIScreenInstanceKey.defaultValue.id])
         #expect(Set(first.screens) == ["main-1"])
         #expect(Set(second.screens) == ["main-2"])
+    }
+
+    @Test("a screen whose instance id is `fake` and the navigator's own content have separate slots", arguments: ["root", "screen"])
+    func screenNamedFakeKeepsItsOwnSlot(surrendered: String) async throws {
+        let flow = try NavigatorFlow()
+        flow.present("fake", in: "default", screen: "twin")
+        try await flow.waitUntil { flow.renderers("bar").count >= 1 }
+        await flow.settle()
+        try #require(flow.renderers("bar").count == 2)
+        let ended = try #require(flow.renderer("bar", of: surrendered))
+        let other = try #require(flow.renderer("bar", of: surrendered == "root" ? "screen" : "root"))
+
+        ended.attachment.surrender()
+        try await flow.waitUntil { ended.events == ["attached:nil", "disposed"] }
+        await flow.settle()
+        let registry = flow.configuration.customElementsViewModel.hostedElements
+        #expect(registry.isSurrendered(ended.attachment.occurrence))
+        #expect(!registry.isSurrendered(other.attachment.occurrence))
+        #expect(!other.attachment.isEnded && other.attachment.isShown)
+        #expect(flow.renderers("bar").count == 2)
+    }
+
+    @Test("a screen `fake` entered after the navigator's own element surrendered is hosted")
+    func screenNamedFakeEnteredAfterASurrender() async throws {
+        let flow = try NavigatorFlow()
+        flow.present("main-1", in: "default")
+        try await flow.waitUntil { flow.renderers("bar").count == 1 }
+        let root = flow.renderers("bar")[0]
+        root.attachment.surrender()
+        try await flow.waitUntil { root.events == ["attached:nil", "disposed"] }
+
+        flow.present("fake", in: "default", screen: "twin")
+        await flow.settle()
+        let inner = try #require(flow.renderer("bar", of: "screen"))
+        #expect(!inner.attachment.isEnded && inner.attachment.isShown)
+        #expect(flow.renderers("bar").count == 2)
     }
 
     // MARK: Retire
@@ -1474,15 +1511,19 @@ private struct TwoNavigators: View {
 }
 
 /// The real flow renderer over two navigators, `default` and `sheet`. Each has a custom element
-/// `rating:bar` in its own content, next to the screen holder; the screen has `rating:inner`.
+/// `rating:bar` in its own content, next to the screen holder; the screen `main` has `rating:inner`,
+/// the screen `twin` has a `rating:bar` as well.
 @MainActor
 private final class NavigatorFlow {
     let configuration: AdaptyUIBuilder.FlowConfiguration
     private let probe = FactoryProbe()
-    private let screen: VC.Screen
+    private let screens: [String: VC.Screen]
     private let window: UIWindow
 
     init() throws {
+        func bar(_ owner: String) -> String {
+            #"{ "type": "custom", "custom_id": "bar", "custom_type": "rating", "payload": "{\"id\":\"\#(owner)\"}" }"#
+        }
         func navigator(_ owner: String, order: Int) -> String {
             """
             {
@@ -1490,7 +1531,7 @@ private final class NavigatorFlow {
               "content": {
                 "type": "v_stack",
                 "content": [
-                  { "type": "custom", "custom_id": "bar", "custom_type": "rating", "payload": "{\\"id\\":\\"\(owner)\\"}" },
+                  \(bar(owner)),
                   { "type": "screen_holder" }
                 ]
               }
@@ -1503,7 +1544,8 @@ private final class NavigatorFlow {
               "format": "5.2.0",
               "navigators": { "default": \(navigator("root", order: 0)), "sheet": \(navigator("sheet", order: 1)) },
               "screens": {
-                "main": { "content": { "type": "custom", "custom_id": "inner", "custom_type": "rating" } }
+                "main": { "content": { "type": "custom", "custom_id": "inner", "custom_type": "rating" } },
+                "twin": { "content": \(bar("screen")) }
               }
             }
             """,
@@ -1525,7 +1567,7 @@ private final class NavigatorFlow {
             customElementsResolver: AdaptyUIHostedElements { _, _ in probe.factory }
         )
         self.configuration = configuration
-        screen = try #require(viewConfiguration.screens["main"])
+        screens = viewConfiguration.screens
         window = render(
             AdaptyUIFlowRendererView()
                 .withCustomElementsHostWidth(320)
@@ -1546,8 +1588,8 @@ private final class NavigatorFlow {
         MainActor.assumeIsolated { window.isHidden = true }
     }
 
-    func present(_ instanceId: String, in navigatorId: String) {
-        let instance = VS.ScreenInstance(id: instanceId, navigatorId: navigatorId, configuration: screen, contextPath: ["Screens", "main"])
+    func present(_ instanceId: String, in navigatorId: String, screen: String = "main") {
+        let instance = VS.ScreenInstance(id: instanceId, navigatorId: navigatorId, configuration: screens[screen]!, contextPath: ["Screens", screen])
         configuration.screensViewModel.present(screen: instance, transitionId: "none", completion: nil)
     }
 

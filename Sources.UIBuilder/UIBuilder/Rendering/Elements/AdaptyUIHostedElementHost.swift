@@ -18,9 +18,9 @@ import UIKit
 
 /// One occurrence of a custom element in a flow: a screen instance and the element in it.
 /// Two elements with the same type and id in one screen instance share an occurrence.
-/// Elements in the navigator's own content have no screen: the navigator alone tells them apart.
 struct HostedElementOccurrence: Hashable {
-    let screenInstanceId: String
+    /// `nil` in the navigator's own content, outside its screen holder.
+    let screenInstanceId: String?
     /// Instance ids are unique only within a navigator.
     let navigatorId: String
     let customType: String

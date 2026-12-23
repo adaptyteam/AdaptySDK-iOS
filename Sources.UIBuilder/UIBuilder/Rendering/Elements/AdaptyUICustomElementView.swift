@@ -33,6 +33,9 @@ struct AdaptyUICustomElementView: View {
     private var hostWidth: CGFloat?
     @Environment(\.adaptyCustomElementsNavigatorId)
     private var ownerNavigatorId: String?
+    /// Set inside the screen holder only; `screen` is a placeholder outside it.
+    @Environment(\.adaptyScreenInstanceId)
+    private var ownerScreenInstanceId: String?
     @EnvironmentObject private var assetsViewModel: AdaptyUIAssetsViewModel
     @EnvironmentObject private var stateViewModel: AdaptyUIStateViewModel
     @EnvironmentObject private var productsViewModel: AdaptyUIProductsViewModel
@@ -41,7 +44,7 @@ struct AdaptyUICustomElementView: View {
 
     var body: some View {
         let registry = customElementsViewModel.hostedElements
-        let occurrence = HostedElementOccurrence(screenInstanceId: screen.id, navigatorId: ownerNavigatorId ?? screen.navigatorId, customType: element.type, customId: element.id)
+        let occurrence = occurrence
         // A surrendered occurrence goes straight to the authored fallback: no resolver is asked. It
         // was served, so its fallback is expected, not a configuration gap.
         if registry.isSurrendered(occurrence) {
@@ -69,6 +72,16 @@ struct AdaptyUICustomElementView: View {
                 unservedBody(logsUnserved: true)
             }
         }
+    }
+
+    /// Without an owning navigator the screen of the environment names both.
+    private var occurrence: HostedElementOccurrence {
+        .init(
+            screenInstanceId: ownerNavigatorId == nil ? screen.id : ownerScreenInstanceId,
+            navigatorId: ownerNavigatorId ?? screen.navigatorId,
+            customType: element.type,
+            customId: element.id
+        )
     }
 
     /// The same view in the hosted slot (no usable frame yet, or ended) and after a surrender, so
