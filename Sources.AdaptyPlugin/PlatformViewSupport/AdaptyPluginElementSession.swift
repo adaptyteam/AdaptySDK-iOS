@@ -61,10 +61,13 @@ public protocol PluginElementSessions: AnyObject {
 
 // MARK: - Scheduling
 
-/// Runs a block on a later display frame; the returned closure cancels it.
 @MainActor
 protocol PluginFrameScheduler {
+    /// Runs a block on a later display frame; the returned closure cancels it.
     func postFrame(_ block: @escaping @MainActor () -> Void) -> @MainActor () -> Void
+
+    /// Runs a block on a later main-queue turn, in the order of the posts.
+    func postTurn(_ block: @escaping @MainActor () -> Void)
 }
 
 @MainActor
@@ -77,6 +80,10 @@ final class DisplayLinkFrameScheduler: PluginFrameScheduler {
             target.cancel()
             link.invalidate()
         }
+    }
+
+    func postTurn(_ block: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.async { block() }
     }
 
     @MainActor
@@ -221,6 +228,26 @@ final class HostedElementSessions: PluginElementSessions {
         scheduleFlush()
     }
 
+    /// Two turns later: the sizing turn of the same layout pass is posted after `attached` and
+    /// runs in between, so the frame does not announce the slot just before its first offer.
+    func sessionAttached(_ session: HostedElementSession) {
+        scheduler.postTurn { [weak self, weak session] in
+            self?.scheduler.postTurn { [weak self, weak session] in
+                guard let self, let session else { return }
+                sessionChanged(session)
+            }
+        }
+    }
+
+    /// A first offer does not wait for a frame. The turn has nothing to do once a flush took the
+    /// offer or the slot or its session went away.
+    func sessionGotFirstOffer(_ session: HostedElementSession, handle: String) {
+        scheduler.postTurn { [weak self, weak session] in
+            guard let self, let session, session.unsentFirstOffers.contains(handle) else { return }
+            flush(only: session.viewId)
+        }
+    }
+
     func sessionClosed(_ session: HostedElementSession) {
         guard let route = routes[session.viewId], route.session === session else { return }
         route.session = nil
@@ -255,9 +282,11 @@ final class HostedElementSessions: PluginElementSessions {
         route.last = SlotSetV1(viewId: route.viewId, version: counters.nextVersion(), slots: slots)
     }
 
-    /// Sends the newest list of every view that has a due one and forgets the closed views.
-    private func flush() {
-        for route in routes.values {
+    /// Sends the newest list of every view that has a due one and forgets the closed views; with
+    /// `viewId` only of that view, and a pending frame stays.
+    private func flush(only viewId: String? = nil) {
+        for route in routes.values where viewId == nil || route.viewId == viewId {
+            route.session?.clearUnsentFirstOffers()
             write(route)
             if route.last.version > route.sentVersion {
                 route.sentVersion = route.last.version
@@ -295,6 +324,8 @@ final class HostedElementSession: PluginElementSession {
     // Attach order is the order of the listed slots.
     private var handles: [String] = []
     private var entries: [String: Entry] = [:]
+    /// Live slots whose first offer no flush has taken yet.
+    private(set) var unsentFirstOffers: Set<String> = []
     private(set) var ending: Ending?
 
     var isOpen: Bool { ending == nil }
@@ -348,12 +379,17 @@ final class HostedElementSession: PluginElementSession {
         let attachments = handles.compactMap { entries[$0]?.attachment }
         handles.removeAll()
         entries.removeAll()
+        unsentFirstOffers.removeAll()
         if reason == .closed { owner?.sessionClosed(self) }
         attachments.forEach { Self.end($0, for: reason) }
     }
 
     func records() -> [SlotRecordV1] {
         handles.compactMap { entries[$0]?.occurrence.record }
+    }
+
+    func clearUnsentFirstOffers() {
+        unsentFirstOffers.removeAll()
     }
 
     // MARK: Renderer callbacks
@@ -378,7 +414,7 @@ final class HostedElementSession: PluginElementSession {
         )
         handles.append(handle)
         entries[handle] = Entry(attachment: attachment, occurrence: occurrence)
-        owner?.sessionChanged(self)
+        owner?.sessionAttached(self)
         return handle
     }
 
@@ -389,7 +425,14 @@ final class HostedElementSession: PluginElementSession {
 
     func updateOffer(_ handle: String, _ offer: AdaptySlotOffer) {
         guard let occurrence = entries[handle]?.occurrence else { return }
-        if occurrence.updateOffer(SlotProjection.offer(offer)) { owner?.sessionChanged(self) }
+        let isFirst = occurrence.offer == nil
+        guard occurrence.updateOffer(SlotProjection.offer(offer)) else { return }
+        if isFirst {
+            unsentFirstOffers.insert(handle)
+            owner?.sessionGotFirstOffer(self, handle: handle)
+        } else {
+            owner?.sessionChanged(self)
+        }
     }
 
     func dispose(_ handle: String) {
@@ -403,6 +446,7 @@ final class HostedElementSession: PluginElementSession {
     private func remove(_ handle: String) -> Bool {
         guard entries.removeValue(forKey: handle) != nil else { return false }
         handles.removeAll { $0 == handle }
+        unsentFirstOffers.remove(handle)
         return true
     }
 

@@ -399,6 +399,7 @@ private final class Box<Value> {
 private final class FakeFrames: PluginFrameScheduler {
     private(set) var posted = 0
     private var pending: [(id: Int, block: @MainActor () -> Void)] = []
+    private var turns: [@MainActor () -> Void] = []
 
     func postFrame(_ block: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
         posted += 1
@@ -407,10 +408,32 @@ private final class FakeFrames: PluginFrameScheduler {
         return { [weak self] in self?.pending.removeAll { $0.id == id } }
     }
 
-    func tick() {
+    func postTurn(_ block: @escaping @MainActor () -> Void) {
+        turns.append(block)
+    }
+
+    /// Exactly one turn, if there is one.
+    func runTurn() {
+        guard !turns.isEmpty else { return }
+        turns.removeFirst()()
+    }
+
+    /// Turns until none is left, those posted meanwhile included.
+    func runTurns() {
+        while !turns.isEmpty { runTurn() }
+    }
+
+    /// One batch of frames; the turns stay.
+    func runFrameOnly() {
         let batch = pending
         pending = []
         batch.forEach { $0.block() }
+    }
+
+    /// The main queue drains before the display frame.
+    func tick() {
+        runTurns()
+        runFrameOnly()
     }
 }
 

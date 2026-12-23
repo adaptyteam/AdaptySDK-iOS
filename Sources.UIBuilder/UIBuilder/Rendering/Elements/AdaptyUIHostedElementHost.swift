@@ -275,6 +275,7 @@ final class HostedSlotAttachment: AdaptySlotAttachment {
     /// Offer state, tokens and geometry of this attach (Rev 11 §4–5); they end with it.
     private(set) lazy var sizingModel = HostedSlotSizingModel(
         schedule: { HostedSizingFrameClock.shared.onNextFrame($0) },
+        postTurn: { block in DispatchQueue.main.async { block() } },
         publish: { [weak self] in self?.publish($0) },
         invalidate: { [weak self] in self?.sizing?.invalidate() }
     )
@@ -572,12 +573,13 @@ final class HostedSizingFrameClock: NSObject {
 }
 
 /// Sizing authority of one hosted attach, in points compared as physical pixels. `schedule` runs a
-/// block on the next display frame, `publish` hands an offer to the renderer, `invalidate`
-/// re-runs the slot layout outside the current pass.
+/// block on the next display frame, `postTurn` on a main-queue turn after the current layout pass,
+/// `publish` hands an offer to the renderer, `invalidate` re-runs the slot layout outside the
+/// current pass.
 ///
 /// Selections come from the placement of the slot layout only; they change the model and never
-/// call out. Offers are published from the scheduled flush, at most one per frame, and only when
-/// the published inputs changed after quantization.
+/// call out. Offers are published from the scheduled flush, and only when the published inputs
+/// changed after quantization: the first one on a turn, later ones at most once per frame.
 @MainActor
 final class HostedSlotSizingModel {
     /// Offer state of one attach (Rev 11 §4.2).
@@ -618,6 +620,7 @@ final class HostedSlotSizingModel {
     }
 
     private let schedule: @MainActor (@escaping @MainActor () -> Void) -> Void
+    private let postTurn: @MainActor (@escaping @MainActor () -> Void) -> Void
     private let publish: @MainActor (AdaptySlotOffer) -> Void
     private let invalidate: @MainActor () -> Void
 
@@ -657,10 +660,12 @@ final class HostedSlotSizingModel {
 
     init(
         schedule: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void,
+        postTurn: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void,
         publish: @escaping @MainActor (AdaptySlotOffer) -> Void,
         invalidate: @escaping @MainActor () -> Void
     ) {
         self.schedule = schedule
+        self.postTurn = postTurn
         self.publish = publish
         self.invalidate = invalidate
     }
@@ -779,7 +784,8 @@ final class HostedSlotSizingModel {
     private func scheduleFlush() {
         guard !isFlushScheduled, isReady, !isEnded else { return }
         isFlushScheduled = true
-        schedule { [weak self] in
+        let post = currentOffer == nil ? postTurn : schedule
+        post { [weak self] in
             guard let self else { return }
             isFlushScheduled = false
             flush()

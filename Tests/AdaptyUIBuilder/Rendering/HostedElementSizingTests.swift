@@ -235,11 +235,91 @@ struct HostedElementSizingTests {
         harness.model.select(width: 250)
         // A selection never publishes synchronously; one callback is pending.
         #expect(harness.offers.isEmpty)
-        #expect(harness.queue.count == 1)
+        #expect(harness.turns.count + harness.queue.count == 1)
         harness.runFrame()
         #expect(harness.offers.count == 1)
         #expect(harness.offers.single?.maxWidthPoints == 250)
         #expect(harness.offers.single?.direction == .rightToLeft)
+    }
+
+    @Test("The first offer, bounded or not, takes a turn; a later one waits for the frame")
+    func firstOfferSkipsTheFrame() {
+        for (width, published) in [(100, 100), (nil, nil), (0, nil)] as [(CGFloat?, CGFloat?)] {
+            let harness = ModelHarness()
+            harness.model.select(width: width)
+            #expect(harness.offers.isEmpty, "never from inside the layout pass")
+            #expect(harness.turns.count == 1 && harness.queue.isEmpty)
+            harness.runTurn()
+            #expect(harness.offers.map(\.token) == [1])
+            #expect(harness.offers.map(\.maxWidthPoints) == [published])
+
+            harness.model.select(width: 250)
+            #expect(harness.turns.isEmpty && harness.queue.count == 1)
+            harness.runFrameOnly()
+            #expect(harness.offers.map(\.token) == [1, 2])
+            #expect(harness.offers.map(\.maxWidthPoints) == [published, 250])
+        }
+    }
+
+    @Test("A selection held for the host width goes out on a turn after the width arrives")
+    func aLateHostWidthTakesATurn() {
+        for host in [nil, 0] as [CGFloat?] {
+            let harness = ModelHarness(host: host)
+            harness.model.select(width: 100)
+            harness.runTurns()
+            #expect(harness.offers.isEmpty)
+            #expect(harness.turns.isEmpty && harness.queue.isEmpty)
+
+            harness.model.setHostWidth(320)
+            harness.runTurn()
+            #expect(harness.offers.map(\.maxWidthPoints) == [100])
+        }
+    }
+
+    @Test("An attach that ends before the posted turn publishes nothing")
+    func endBeforeTheTurnPublishesNothing() {
+        let harness = ModelHarness()
+        harness.model.select(width: 100)
+        harness.model.end()
+        harness.runTurns()
+        harness.runFrameOnly()
+        #expect(harness.offers.isEmpty)
+    }
+
+    /// The second slot of an `h_stack` gets two: it is placed next to an empty slot, then next to a
+    /// measured one.
+    @Test("Two slots in a row, a column and a pager get one offer each")
+    func containersGiveOneOfferEach() async throws {
+        func element(_ id: String) -> String {
+            #"{"type": "custom", "custom_id": "\#(id)", "custom_type": "rating"}"#
+        }
+        func item(_ id: String) -> String {
+            #"{"type": "grid_item", "weight": 1, "content": \#(element(id))}"#
+        }
+        let elements = "[\(element("a")), \(element("b"))]"
+        let items = "[\(item("a")), \(item("b"))]"
+        let containers: [(String, String, [String: [CGFloat]])] = [
+            ("row", #"{"type": "row", "items": \#(items)}"#, ["a": [160], "b": [160]]),
+            ("column", #"{"type": "column", "items": \#(items)}"#, ["a": [320], "b": [320]]),
+            ("h_stack", #"{"type": "h_stack", "content": \#(elements)}"#, ["a": [160], "b": [320, 160]]),
+            ("pager", #"{"type": "pager", "content": \#(elements)}"#, ["a": [320], "b": [320]]),
+        ]
+        try await withGlobalResolver(nil) {
+            for (name, content, expected) in containers {
+                let flow = try SizingFlow(content: content)
+                for pass in 1 ... 2 {
+                    await flow.settle()
+                    #expect(flow.renderers.map(\.id).sorted() == ["a", "b"], "\(name), pass \(pass)")
+                    for renderer in flow.renderers {
+                        let widths = expected[renderer.id] ?? []
+                        #expect(renderer.offers.map(\.maxWidthPoints) == widths, "\(name) \(renderer.id), pass \(pass)")
+                        #expect(renderer.offers.map(\.token) == widths.indices.map { Int64($0 + 1) })
+                    }
+                }
+                let widths = flow.renderers.map { "\($0.id)=\($0.offers.map(\.maxWidthPoints))" }.sorted()
+                print("container widths: \(name) \(widths.joined(separator: " "))")
+            }
+        }
     }
 
     @Test("Offers wait for attached and stop when the attach ends")
@@ -548,10 +628,12 @@ struct HostedElementSizingTests {
 
 // MARK: - Model harness
 
-/// Drives the sizing model with a manual frame queue at host width `host`.
+/// Drives the sizing model with manual frame and main-queue turn queues at host width `host`.
 @MainActor
 private final class ModelHarness {
-    var queue: [@MainActor () -> Void] = []
+    /// Frames.
+    private(set) var queue: [@MainActor () -> Void] = []
+    private(set) var turns: [@MainActor () -> Void] = []
     private(set) var offers: [AdaptySlotOffer] = []
     private(set) var invalidations = 0
     private var serial: Int64 = 0
@@ -560,6 +642,7 @@ private final class ModelHarness {
     init(host: CGFloat? = 320, scale: CGFloat = 1, ready: Bool = true) {
         model = HostedSlotSizingModel(
             schedule: { [unowned self] in queue.append($0) },
+            postTurn: { [unowned self] in turns.append($0) },
             publish: { [unowned self] in offers.append($0) },
             invalidate: { [unowned self] in invalidations += 1 }
         )
@@ -569,13 +652,31 @@ private final class ModelHarness {
         runFrame()
     }
 
-    func runFrame() {
+    /// Exactly one turn, if there is one.
+    func runTurn() {
+        guard !turns.isEmpty else { return }
+        turns.removeFirst()()
+    }
+
+    /// Turns until none is left, those posted meanwhile included.
+    func runTurns() {
+        while !turns.isEmpty { runTurn() }
+    }
+
+    /// One batch of frames; the turns stay.
+    func runFrameOnly() {
         let batch = queue
         queue = []
         batch.forEach { $0() }
     }
 
-    /// One selection followed by its frame.
+    /// The main queue drains before the display frame.
+    func runFrame() {
+        runTurns()
+        runFrameOnly()
+    }
+
+    /// One selection followed by its turns and its frame.
     func select(_ width: CGFloat?) {
         model.select(width: width)
         runFrame()
@@ -624,10 +725,12 @@ private final class SizingRenderer: AdaptyHostedElementRenderer {
     private(set) var offers: [AdaptySlotOffer] = []
     private(set) var slot: (any AdaptySlotAttachment)?
     private(set) var binding: (any AdaptySlotBinding)?
+    let id: String
     let width: (CGFloat?) -> CGFloat
     let autoSubmit: Bool
 
-    init(width: @escaping (CGFloat?) -> CGFloat, autoSubmit: Bool) {
+    init(id: String, width: @escaping (CGFloat?) -> CGFloat, autoSubmit: Bool) {
+        self.id = id
         self.width = width
         self.autoSubmit = autoSubmit
     }
@@ -703,12 +806,14 @@ private final class SizingFlow {
         width: @escaping (CGFloat?) -> CGFloat = { cap in min(181, cap ?? 181) }
     ) throws {
         let probe = probe
-        let factory: AdaptyHostedFactory = {
-            let renderer = SizingRenderer(width: width, autoSubmit: autoSubmit)
-            probe.renderers.append(renderer)
-            return renderer
+        let composite = AdaptyUIHostedElements { type, id in
+            guard type == "rating" else { return nil }
+            return {
+                let renderer = SizingRenderer(id: id, width: width, autoSubmit: autoSubmit)
+                probe.renderers.append(renderer)
+                return renderer
+            }
         }
-        let composite = AdaptyUIHostedElements { type, _ in type == "rating" ? factory : nil }
         let schema = try AdaptyUISchema(
             from: #"{"format": "5.2.0", "screens": {"main": {"content": \#(content)}}}"#,
             configuration: .init(device: .phone)

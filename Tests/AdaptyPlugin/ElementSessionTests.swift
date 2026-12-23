@@ -284,6 +284,279 @@ struct ElementSessionTests {
         #expect(log.sets.map(\.version) == [3, 4, 5, 6, 7])
     }
 
+    // MARK: - First offers
+
+    @Test("the first offers of one pass share one list, sent without a frame")
+    func firstOffersOfOnePassShareOneList() throws {
+        let (harness, session) = try Harness.opened()
+        let (_, first) = try harness.attach(session)
+        let (_, second) = try harness.attach(session, id: "second")
+        first.offer(Harness.offer(token: 1))
+        second.offer(Harness.offer(token: 1))
+        // The turns of the two attaches.
+        harness.frames.runTurn()
+        harness.frames.runTurn()
+        #expect(harness.log.sets.isEmpty)
+
+        harness.frames.runTurn()
+        #expect(harness.log.sets.map(\.version) == [2])
+        #expect(harness.log.sets.first?.slots.map { $0.offer?.maxWidth } == [240, 240])
+
+        harness.frames.runTurns()
+        harness.frames.runFrameOnly()
+        #expect(harness.log.sets.count == 1)
+    }
+
+    @Test("a frame that something else asked for may announce the slot before its offer")
+    func aPendingFrameMayAnnounceTheSlotWithoutItsOffer() throws {
+        let (harness, session) = try Harness.opened()
+        _ = try harness.open("w")
+        let (_, renderer) = try harness.attach(session)
+        harness.frames.runFrameOnly()
+        #expect(harness.log.sets.count == 1)
+        #expect(harness.log.sets.last?.slots.count == 1)
+        #expect(harness.log.sets.last?.slots.first?.offer == nil)
+
+        renderer.offer(Harness.offer(token: 1))
+        harness.frames.runTurns()
+        #expect(harness.log.sets.count == 2)
+        #expect(harness.log.sets.last?.slots.first?.offer?.maxWidth == 240)
+        harness.frames.runFrameOnly()
+        #expect(harness.log.sets.count == 2)
+    }
+
+    @Test("an attach asks for its frame two turns later; a slot without an offer is announced on it")
+    func attachAsksForItsFrameAfterTheSizingTurn() throws {
+        let (harness, session) = try Harness.opened()
+        let (_, renderer) = try harness.attach(session)
+        harness.frames.runTurn()
+        #expect(harness.frames.pending.isEmpty)
+        harness.frames.runTurn()
+        #expect(harness.frames.pending.count == 1)
+        #expect(harness.log.sets.isEmpty)
+
+        let reply = harness.sessions.currentSlots(viewId: "v")
+        #expect(reply.slots.map(\.handle) == [try #require(renderer.handle)])
+        harness.frames.runFrameOnly()
+        #expect(harness.log.sets == [reply])
+        #expect(harness.log.sets.first?.slots.first?.offer == nil)
+    }
+
+    @Test("a turn whose offer is already sent sends nothing, whatever the listener changed")
+    func anOldTurnSendsNothing() throws {
+        // 1. The listener changes the context.
+        do {
+            let (harness, session) = try Harness.opened()
+            let (_, a) = try harness.attach(session)
+            harness.frames.runTurns()
+            a.offer(Harness.offer(token: 1))
+            try harness.fixture.setRating(5)
+            harness.log.onEmit = { _ in
+                guard harness.log.sets.count == 1 else { return }
+                a.update(context: harness.fixture.context())
+            }
+            defer { harness.log.onEmit = nil }
+            harness.frames.runFrameOnly()
+            #expect(harness.log.sets.count == 1)
+            #expect(harness.log.sets.last?.slots.first?.offer?.token == 1)
+            harness.frames.runTurns()
+            #expect(harness.log.sets.count == 1)
+            harness.frames.runFrameOnly()
+            #expect(harness.log.sets.count == 2)
+            #expect(harness.log.sets.last?.slots.first?.contentVersion == 2)
+        }
+
+        // 2. The listener attaches and offers B; the frame came before A's turn.
+        do {
+            let (harness, session) = try Harness.opened()
+            let (_, a) = try harness.attach(session)
+            harness.frames.runTurns()
+            a.offer(Harness.offer(token: 1))
+            let b = harness.addOnFirstList(to: session)
+            defer { harness.log.onEmit = nil }
+            harness.frames.runFrameOnly()
+            #expect(harness.log.sets.count == 1)
+            #expect(harness.log.sets.last?.slots.map { $0.offer?.token } == [1])
+            harness.frames.runTurn()
+            #expect(harness.log.sets.count == 1)
+            harness.frames.runTurns()
+            #expect(harness.log.sets.count == 2)
+            #expect(harness.log.sets.last?.slots.map { $0.offer?.token } == [1, 1])
+            #expect(harness.log.sets.last?.slots.last?.handle == (try #require(b.value?.handle)))
+        }
+
+        // 3. The same, but A's own turn sends A and C, and C's turn is the old one.
+        do {
+            let (harness, session) = try Harness.opened()
+            let (_, a) = try harness.attach(session)
+            let (_, c) = try harness.attach(session, id: "c")
+            harness.frames.runTurns()
+            a.offer(Harness.offer(token: 1))
+            c.offer(Harness.offer(token: 1))
+            let b = harness.addOnFirstList(to: session)
+            defer { harness.log.onEmit = nil }
+            harness.frames.runTurn()
+            #expect(harness.log.sets.count == 1)
+            #expect(harness.log.sets.last?.slots.map { $0.offer?.token } == [1, 1])
+            harness.frames.runTurn()
+            #expect(harness.log.sets.count == 1)
+            harness.frames.runTurns()
+            #expect(harness.log.sets.count == 2)
+            #expect(harness.log.sets.last?.slots.map { $0.offer?.token } == [1, 1, 1])
+            #expect(harness.log.sets.last?.slots.last?.handle == (try #require(b.value?.handle)))
+        }
+    }
+
+    @Test("only the view with the first offer skips the frame; its later offers wait and coalesce")
+    func laterChangesWaitForTheFrameAndOtherViewsKeepTheirs() throws {
+        let (harness, session) = try Harness.opened()
+        let log = harness.log
+        let (_, other) = try harness.attach(harness.open("w"))
+        other.offer(Harness.offer(token: 1))
+        harness.frames.tick()
+        let before = log.sets.count
+        #expect(log.sets.last?.viewId == "w" && log.sets.last?.slots.first?.offer?.token == 1)
+
+        let (_, renderer) = try harness.attach(session)
+        renderer.offer(Harness.offer(token: 1))
+        try harness.fixture.setRating(5)
+        other.update(context: harness.fixture.context())
+        harness.frames.runTurns()
+        #expect(log.sets.dropFirst(before).map(\.viewId) == ["v"])
+        #expect(log.sets.last?.slots.first?.offer?.token == 1)
+        harness.frames.runFrameOnly()
+        #expect(log.sets.dropFirst(before).map(\.viewId) == ["v", "w"])
+        #expect(log.sets.last?.slots.first?.contentVersion == 2)
+
+        renderer.offer(Harness.offer(token: 2))
+        renderer.offer(Harness.offer(token: 3))
+        #expect(harness.frames.turns.isEmpty)
+        #expect(log.sets.count == before + 2)
+        harness.frames.runFrameOnly()
+        #expect(log.sets.count == before + 3)
+        #expect(log.sets.last?.viewId == "v" && log.sets.last?.slots.first?.offer?.token == 3)
+    }
+
+    @Test("a first offer whose slot went away leaves the other changes to the frame")
+    func aGoneFirstOfferLeavesOtherChangesToTheFrame() throws {
+        for surrenders in [false, true] {
+            let (harness, session) = try Harness.opened()
+            let (_, a) = try harness.attach(session)
+            a.offer(Harness.offer(token: 1))
+            harness.frames.tick()
+            let before = harness.log.sets.count
+            #expect(harness.log.sets.last?.slots.first?.offer?.token == 1)
+
+            let (_, b) = try harness.attach(session, id: "b")
+            b.offer(Harness.offer(token: 1))
+            if surrenders {
+                session.surrender(try #require(b.handle))
+            } else {
+                b.disposed()
+            }
+            try harness.fixture.setRating(5)
+            a.update(context: harness.fixture.context())
+            harness.frames.runTurns()
+            #expect(harness.log.sets.count == before, "surrenders: \(surrenders)")
+            harness.frames.runFrameOnly()
+            #expect(harness.log.sets.count == before + 1, "surrenders: \(surrenders)")
+            #expect(harness.log.sets.last?.slots.map(\.handle) == [try #require(a.handle)])
+            #expect(harness.log.sets.last?.slots.first?.contentVersion == 2)
+        }
+    }
+
+    @Test("a session or a runtime that ends before the turn sends nothing")
+    func endBeforeTheTurnSendsNothing() throws {
+        for losesRuntime in [false, true] {
+            let (harness, session) = try Harness.opened()
+            let (_, renderer) = try harness.attach(session)
+            renderer.offer(Harness.offer(token: 1))
+            if losesRuntime {
+                harness.sessions.closeRuntime()
+            } else {
+                session.close()
+            }
+            harness.frames.runTurns()
+            if losesRuntime { #expect(harness.frames.pending.isEmpty) }
+            harness.frames.runFrameOnly()
+            #expect(harness.log.sets.isEmpty, "losesRuntime: \(losesRuntime)")
+        }
+    }
+
+    @Test("the turns of a replaced session do not serve its successor")
+    func aReplacementSendsItsOwnFirstOffer() throws {
+        for losesRuntime in [false, true] {
+            let (harness, old) = try Harness.opened()
+            let (_, oldRenderer) = try harness.attach(old)
+            oldRenderer.offer(Harness.offer(token: 1))
+            if losesRuntime { harness.sessions.closeRuntime() }
+            let next = try harness.open("v")
+            let (_, renderer) = try harness.attach(next)
+            renderer.offer(Harness.offer(token: 1))
+
+            harness.frames.runTurn()
+            harness.frames.runTurn()
+            #expect(harness.log.sets.isEmpty, "losesRuntime: \(losesRuntime)")
+            harness.frames.runTurns()
+            #expect(harness.log.sets.count == 1, "losesRuntime: \(losesRuntime)")
+            #expect(harness.log.sets.last?.slots.map(\.handle) == [try #require(renderer.handle)])
+            #expect(harness.log.sets.last?.slots.first?.offer?.token == 1)
+            harness.frames.runFrameOnly()
+            #expect(harness.log.sets.count == 1, "losesRuntime: \(losesRuntime)")
+            withExtendedLifetime(old) {}
+        }
+    }
+
+    @Test("a request does not use up the fast send")
+    func aRequestDoesNotUseUpTheFastSend() throws {
+        do {
+            let (harness, session) = try Harness.opened()
+            let (_, renderer) = try harness.attach(session)
+            renderer.offer(Harness.offer(token: 1))
+            let reply = harness.sessions.currentSlots(viewId: "v")
+            #expect(reply.version == 2 && reply.slots.first?.offer?.token == 1)
+            harness.frames.runTurns()
+            #expect(harness.log.sets == [reply])
+            harness.frames.runFrameOnly()
+            #expect(harness.log.sets.count == 1)
+        }
+
+        // The slot goes away after the reply: the frame clears it.
+        let (harness, session) = try Harness.opened()
+        let (_, renderer) = try harness.attach(session)
+        renderer.offer(Harness.offer(token: 1))
+        #expect(harness.sessions.currentSlots(viewId: "v").version == 2)
+        renderer.disposed()
+        harness.frames.runTurns()
+        #expect(harness.log.sets.isEmpty)
+        harness.frames.runFrameOnly()
+        #expect(harness.log.sets == [SlotSetV1(viewId: "v", version: 3, slots: [])])
+    }
+
+    /// Real layout and main queue, fake frames: says nothing about a display link.
+    @Test("a real flow: nothing is sent inside the layout, then one list has both widths, without a frame")
+    func firstLayoutOfARealFlow() async throws {
+        let (harness, session) = try Harness.opened()
+        harness.frames.realTurns = true
+        // What a frame would send when the attach asks for it.
+        let atRequest = Box<SlotSetV1?>(nil)
+        harness.frames.onPost = {
+            if atRequest.value == nil { atRequest.value = harness.sessions.currentSlots(viewId: "v") }
+        }
+        defer { harness.frames.onPost = nil }
+        let flow = try TwoNodeFlow(resolver: session.resolver, secondId: "second")
+        #expect(session.attachmentCount == 2, "attached and laid out in this turn")
+        #expect(harness.log.sets.isEmpty)
+
+        for _ in 0 ..< 100 where harness.log.sets.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(atRequest.value?.slots.map { $0.offer?.maxWidth } == [320, 320])
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(harness.log.sets.map(\.version) == [2])
+        #expect(harness.log.sets.first?.slots.map { $0.offer?.maxWidth } == [320, 320])
+        #expect(harness.frames.pending.count == 1, "the frame of the attach has not run")
+        withExtendedLifetime(flow) {}
+    }
+
     // MARK: - Handles and sessions
 
     @Test("a replacement fences its predecessor; the predecessor never changes the list again")
@@ -733,18 +1006,50 @@ private final class Box<Value> {
 private final class FakeFrames: PluginFrameScheduler {
     private(set) var posted = 0
     private(set) var pending: [(id: Int, block: @MainActor () -> Void)] = []
+    private(set) var turns: [@MainActor () -> Void] = []
+    /// Turns go to the real main queue; frames stay fake.
+    var realTurns = false
+    /// Runs inside every request for a frame.
+    var onPost: (@MainActor () -> Void)?
 
     func postFrame(_ block: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
         posted += 1
         let id = posted
         pending.append((id, block))
+        onPost?()
         return { [weak self] in self?.pending.removeAll { $0.id == id } }
     }
 
-    func tick() {
+    func postTurn(_ block: @escaping @MainActor () -> Void) {
+        if realTurns {
+            DispatchQueue.main.async { block() }
+        } else {
+            turns.append(block)
+        }
+    }
+
+    /// Exactly one turn, if there is one.
+    func runTurn() {
+        guard !turns.isEmpty else { return }
+        turns.removeFirst()()
+    }
+
+    /// Turns until none is left, those posted meanwhile included.
+    func runTurns() {
+        while !turns.isEmpty { runTurn() }
+    }
+
+    /// One batch of frames; the turns stay.
+    func runFrameOnly() {
         let batch = pending
         pending = []
         batch.forEach { $0.block() }
+    }
+
+    /// The main queue drains before the display frame.
+    func tick() {
+        runTurns()
+        runFrameOnly()
     }
 }
 
@@ -836,13 +1141,15 @@ private final class TwoNodeModel: ObservableObject {
     @Published var showsSecond = false
 }
 
-/// Two rendered declarations of `rating:hero` with payloads "A" and "B".
+/// Two rendered declarations of `rating:hero` with payloads "A" and "B"; with `secondId` the second
+/// one is another element, shown from the start.
 @MainActor
 private final class TwoNodeFlow {
     let model = TwoNodeModel()
     private var window: UIWindow!
 
-    init(resolver: any AdaptyUICustomElementsResolver) throws {
+    init(resolver: any AdaptyUICustomElementsResolver, secondId: String? = nil) throws {
+        model.showsSecond = secondId != nil
         let fixture = try SessionContextFixture()
         let configuration = AdaptyUIBuilder.FlowConfiguration(
             logId: "element-session-two-node-test",
@@ -857,7 +1164,8 @@ private final class TwoNodeFlow {
         window.rootViewController = UIHostingController(rootView: TwoNodeRoot(
             model: model,
             configuration: configuration,
-            screen: fixture.screen
+            screen: fixture.screen,
+            secondId: secondId ?? "hero"
         ))
         window.makeKeyAndVisible()
         layout()
@@ -877,15 +1185,16 @@ private struct TwoNodeRoot: View {
     @ObservedObject var model: TwoNodeModel
     let configuration: AdaptyUIBuilder.FlowConfiguration
     let screen: VS.ScreenInstance
+    let secondId: String
 
-    private func element(_ payload: String) -> AdaptyUICustomElementView {
-        .init(VC.CustomElement(id: "hero", type: "rating", assets: nil, strings: nil, bindings: nil, payload: payload, fallback: nil))
+    private func element(_ payload: String, id: String = "hero") -> AdaptyUICustomElementView {
+        .init(VC.CustomElement(id: id, type: "rating", assets: nil, strings: nil, bindings: nil, payload: payload, fallback: nil))
     }
 
     var body: some View {
         VStack {
             element("A")
-            if model.showsSecond { element("B") }
+            if model.showsSecond { element("B", id: secondId) }
         }
         .frame(width: 320, height: 200, alignment: .topLeading)
         .withScreenInstance(screen)
@@ -1080,6 +1389,31 @@ private struct Harness {
             HostedElementSessions(scheduler: frames)
         }
         sessions.onChanged = log.record
+    }
+
+    /// View "v" with one open session, its frame gone and nothing sent.
+    static func opened(sourceLocation: SourceLocation = #_sourceLocation) throws -> (Harness, HostedElementSession) {
+        let harness = try Harness()
+        let session = try harness.open("v")
+        harness.frames.tick()
+        #expect(harness.log.sets.isEmpty, sourceLocation: sourceLocation)
+        return (harness, session)
+    }
+
+    /// The listener attaches and offers slot "b" once, on the first list. The caller clears `onEmit`.
+    func addOnFirstList(to session: HostedElementSession) -> Box<PluginSlotRenderer?> {
+        let added = Box<PluginSlotRenderer?>(nil)
+        log.onEmit = { _ in
+            guard log.sets.count == 1 else { return }
+            do {
+                let (_, renderer) = try attach(session, id: "b")
+                renderer.offer(Self.offer(token: 1))
+                added.value = renderer
+            } catch {
+                Issue.record(error)
+            }
+        }
+        return added
     }
 
     static func offer(token: Int64) -> AdaptySlotOffer {
