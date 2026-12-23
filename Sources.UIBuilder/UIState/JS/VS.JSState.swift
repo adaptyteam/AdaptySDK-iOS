@@ -8,7 +8,7 @@
 import Foundation
 import JavaScriptCore
 
-private let log = Log.viewState
+fileprivate let log = Log.viewState
 
 extension VS {
     final class JSState: ObservableObject {
@@ -18,6 +18,7 @@ extension VS {
         init(
             name: String,
             configuration: AdaptyUIConfiguration,
+            profileCache: ProfileCache,
             actionHandler: AdaptyUIActionHandler?,
             isInspectable: Bool
         ) {
@@ -30,7 +31,8 @@ extension VS {
 
             actionDispatcher = JSActionDispatcher(
                 actionHandler,
-                configuration
+                configuration,
+                profileCache
             )
 
             context.exceptionHandler = actionDispatcher.jsExceptionHandler
@@ -41,8 +43,8 @@ extension VS {
 }
 
 extension VS.JSState {
-    func setEnvironmentConstants(_ config: AdaptyUIConfiguration) {
-        Self.setEnvironmentConstants(config, in: context)
+    func setEnvironmentConstants(_ config: AdaptyUIConfiguration, _ startPayload: [String: any Sendable]?) {
+        Self.setEnvironmentConstants(config, startPayload, in: context)
         Self.setProductConstants(config.environment.flow.products, final: false, in: context)
     }
 

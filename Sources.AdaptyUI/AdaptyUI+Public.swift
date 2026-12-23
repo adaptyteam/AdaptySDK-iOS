@@ -271,7 +271,6 @@ public extension AdaptyUI {
 
         AdaptyUIBuilder.configureMediaCache(configuration.mediaCacheConfiguration ?? .default)
         AdaptyUIBuilder.ImageUrlPrefetcher.shared.initialize()
-        Adapty.internalDelegate = AdaptyUIProfileState.shared
 
         Log.ui.info("AdaptyUI activated successfully. [\(stamp)]")
         #else
@@ -298,6 +297,7 @@ public extension AdaptyUI {
     ///   - observerModeResolver: if you are going to use AdaptyUI in Observer Mode, pass the resolver function here.
     ///   - tagResolver: if you are going to use custom tags functionality, pass the resolver function here.
     ///   - timerResolver: if you are going to use custom timers functionality, pass the resolver function here.
+    ///   - startPayload: data the flow script gets in `SDKEnv.startPayload` when it starts.
     /// - Returns: an ``AdaptyPaywallConfiguration`` object.
     static func getFlowConfiguration(
         forFlow flow: AdaptyFlow,
@@ -311,7 +311,8 @@ public extension AdaptyUI {
         timerResolver: AdaptyTimerResolver? = nil,
         assetsResolver: AdaptyUIAssetsResolver? = nil,
         customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil,
-        systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil
+        systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil,
+        startPayload: [String: any Sendable]? = nil
     ) async throws -> FlowConfiguration {
         try await getFlowConfiguration(
             forFlow: flow,
@@ -326,7 +327,8 @@ public extension AdaptyUI {
             timerResolver: timerResolver,
             assetsResolver: assetsResolver,
             customElementsResolver: customElementsResolver,
-            systemRequestsHandler: systemRequestsHandler
+            systemRequestsHandler: systemRequestsHandler,
+            startPayload: startPayload
         )
     }
 
@@ -372,7 +374,8 @@ public extension AdaptyUI {
         timerResolver: AdaptyTimerResolver? = nil,
         assetsResolver: AdaptyUIAssetsResolver? = nil,
         customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil,
-        systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil
+        systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil,
+        startPayload: [String: any Sendable]? = nil
     ) async throws -> FlowConfiguration {
         guard AdaptyUI.isActivated else {
             let err = AdaptyUIError.adaptyUINotActivated
@@ -413,7 +416,8 @@ public extension AdaptyUI {
             timerResolver: timerResolver,
             assetsResolver: assetsResolver,
             customElementsResolver: customElementsResolver,
-            systemRequestsHandler: systemRequestsHandler
+            systemRequestsHandler: systemRequestsHandler,
+            startPayload: startPayload
         )
     }
 

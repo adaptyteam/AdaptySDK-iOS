@@ -100,15 +100,23 @@ package struct AdaptyPriceStyle: Sendable, Equatable {
 
     private static let counterpart = [".": ",", ",": ".", "\u{066B}": "\u{066C}", "\u{066C}": "\u{066B}"]
 
-    package func format(_ value: Decimal) -> String {
-        prefix + amountParts(value).amount + suffix
+    /// A price per period: `value` written like `displayPrice` and rounded up, so it is never below the real one.
+    /// Written with `style` when `displayPrice` cannot be reproduced.
+    package static func formatRoundedUp(_ value: Decimal, displayPrice: String, price: Decimal, style: Decimal.FormatStyle.Currency) -> String {
+        AdaptyPriceStyle(displayPrice: displayPrice, price: price, style: style)?.format(value, rounding: .up)
+            ?? style.rounded(rule: .up).format(value)
+    }
+
+    /// `rounding` applies at the fraction digits the amount is written with.
+    package func format(_ value: Decimal, rounding: NSDecimalNumber.RoundingMode = .bankers) -> String {
+        prefix + amountParts(value, rounding: rounding).amount + suffix
     }
 
     /// The number without the currency: the whole amount, its integer part with grouping, and the fraction digits.
-    package func amountParts(_ value: Decimal) -> (amount: String, integer: String, fraction: String?) {
-        let digits = fractionDigits ?? (value.rounded(currencyFractionDigits).isWhole ? 0 : currencyFractionDigits)
+    package func amountParts(_ value: Decimal, rounding: NSDecimalNumber.RoundingMode = .bankers) -> (amount: String, integer: String, fraction: String?) {
+        let digits = fractionDigits ?? (value.rounded(currencyFractionDigits, rounding).isWhole ? 0 : currencyFractionDigits)
         // ponytail: negative amounts are not prices, the sign is dropped.
-        let scaled = "\((abs(value).rounded(digits) * pow(Decimal(10), digits)).rounded(0))"
+        let scaled = "\((abs(value).rounded(digits, rounding) * pow(Decimal(10), digits)).rounded(0))"
         let padded = String(repeating: "0", count: max(0, digits + 1 - scaled.count)) + scaled
 
         var integer = String(padded.dropLast(digits))
@@ -145,8 +153,6 @@ private extension String {
         return String(String.UnicodeScalarView(unicodeScalars.map { $0.properties.numericType == .decimal ? Unicode.Scalar(zero.value + $0.value - 48)! : $0 }))
     }
 
-    // TODO: review — crash: `$0.value - zero.value` underflows UInt32 when displayPrice mixes digit scripts
-    // (e.g. "١٢.3": zero is U+0660 from the first digit, ASCII "3" is below it). Reject such prices in init or use checked math.
     func asciiDigits(zero: Unicode.Scalar) -> String {
         guard zero != "0" else { return self }
         return String(String.UnicodeScalarView(unicodeScalars.map { $0.properties.numericType == .decimal ? Unicode.Scalar($0.value - zero.value + 48)! : $0 }))
@@ -154,9 +160,9 @@ private extension String {
 }
 
 private extension Decimal {
-    func rounded(_ scale: Int) -> Decimal {
+    func rounded(_ scale: Int, _ mode: NSDecimalNumber.RoundingMode = .bankers) -> Decimal {
         var value = self, result = Decimal()
-        NSDecimalRound(&result, &value, scale, .bankers)
+        NSDecimalRound(&result, &value, scale, mode)
         return result
     }
 

@@ -95,15 +95,4 @@ public extension AdaptyUI {
     }
 }
 
-public extension AdaptyUI {
-    /// Mocked virtual currency balances for every flow, `nil` makes them unknown.
-    ///
-    /// Balance tags redraw and running flow scripts receive `profileDidChange`,
-    /// as after a profile update. A real profile loaded by an activated AdaptyUI replaces them.
-    @MainActor
-    static func dev_setVirtualCurrencies(_ virtualCurrencies: [String: Int]?) {
-        AdaptyUIBuilder.profileDidChange(virtualCurrencies: virtualCurrencies)
-    }
-}
-
 #endif

@@ -18,7 +18,7 @@ struct SDKActionDispatchTests {
     func openURLPriority(params: Json, expectedURLs: [String], expectedStringIds: [String]) throws {
         for useJavaScript in [false, true] {
             let handler = ActionHandler()
-            let dispatcher = VS.JSActionDispatcher(handler, try configuration())
+            let dispatcher = VS.JSActionDispatcher(handler, try configuration(), .init())
 
             if useJavaScript {
                 let context = try #require(JSContext())
@@ -47,8 +47,8 @@ struct SDKActionDispatchTests {
         (#"{"currency":"UNKNOWN"}"#, "undefined"),
     ])
     func virtualCurrencyBalance(params: String, expected: String) throws {
-        AdaptyUIProfileState.shared.update(virtualCurrencies: VirtualCurrencyTagTests.balances)
-        let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
+        let profileCache = VS.ProfileCache(.init(virtualCurrencies: ["COINS": 100_500, "GEMS": 7]))
+        let dispatcher = VS.JSActionDispatcher(nil, try configuration(), profileCache)
         let context = try #require(JSContext())
         context.globalObject.setValue(dispatcher, forProperty: "SDK")
         let result = context.evaluateScript("String(JSON.stringify(SDK.getVirtualCurrencyBalance(\(params))))")
@@ -58,8 +58,8 @@ struct SDKActionDispatchTests {
 
     @Test("getVirtualCurrencyBalances returns all balances as an object")
     func virtualCurrencyBalances() throws {
-        AdaptyUIProfileState.shared.update(virtualCurrencies: VirtualCurrencyTagTests.balances)
-        let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
+        let profileCache = VS.ProfileCache(.init(virtualCurrencies: ["COINS": 100_500, "GEMS": 7]))
+        let dispatcher = VS.JSActionDispatcher(nil, try configuration(), profileCache)
         let context = try #require(JSContext())
         context.globalObject.setValue(dispatcher, forProperty: "SDK")
         let result = context.evaluateScript("const b = SDK.getVirtualCurrencyBalances(); JSON.stringify(b, [...Object.keys(b).sort(), 'available'])")
@@ -72,7 +72,7 @@ struct SDKActionDispatchTests {
         Json(##"{"func":"SDK.getVirtualCurrencyBalances","scope":"global"}"##),
     ])
     func virtualCurrencyFastExecution(json: Json) throws {
-        let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration())
+        let dispatcher = VS.JSActionDispatcher(ActionHandler(), try configuration(), .init())
         let action = try json.decode(VC.Action.self)
         let method = try #require(action.sdkMethod)
         #expect(dispatcher.fastExecute(method, params: action.params))
@@ -86,7 +86,7 @@ struct SDKActionDispatchTests {
     func timerNumbers(json: Json, parameter: String, expected: Double) throws {
         let action = try json.decode(VC.Action.self)
         let handler = ActionHandler()
-        let dispatcher = VS.JSActionDispatcher(handler, try configuration())
+        let dispatcher = VS.JSActionDispatcher(handler, try configuration(), .init())
         let method = try #require(action.sdkMethod)
 
         #expect(dispatcher.fastExecute(method, params: action.params))
@@ -145,7 +145,7 @@ struct SDKActionDispatchTests {
     func timerParameters(params: Json, expectedEndDates: [Double], expectedDurations: [Double], expectedBehaviors: [String]) throws {
         for useJavaScript in [false, true] {
             let handler = ActionHandler()
-            let dispatcher = VS.JSActionDispatcher(handler, try configuration())
+            let dispatcher = VS.JSActionDispatcher(handler, try configuration(), .init())
 
             if useJavaScript {
                 let context = try #require(JSContext())
@@ -176,7 +176,7 @@ struct SDKActionDispatchTests {
     ])
     func nonFiniteTimerNumbers(params: String) throws {
         let handler = ActionHandler()
-        let dispatcher = VS.JSActionDispatcher(handler, try configuration())
+        let dispatcher = VS.JSActionDispatcher(handler, try configuration(), .init())
         let context = try #require(JSContext())
         context.globalObject.setValue(dispatcher, forProperty: "SDK")
 
@@ -205,7 +205,7 @@ struct SDKActionDispatchTests {
         """##)
         let action = try json.decode(VC.Action.self)
         let handler = ActionHandler()
-        let dispatcher = VS.JSActionDispatcher(handler, try configuration())
+        let dispatcher = VS.JSActionDispatcher(handler, try configuration(), .init())
         let method = try #require(action.sdkMethod)
 
         #expect(dispatcher.fastExecute(method, params: action.params))
@@ -244,7 +244,7 @@ struct SDKActionDispatchTests {
     ])
     func fastExecutionRouting(json: Json, expected: Bool) throws {
         let handler = ActionHandler()
-        let dispatcher = VS.JSActionDispatcher(handler, try configuration())
+        let dispatcher = VS.JSActionDispatcher(handler, try configuration(), .init())
         let action = try json.decode(VC.Action.self)
 
         let handled = action.sdkMethod.map { dispatcher.fastExecute($0, params: action.params) } ?? false

@@ -117,7 +117,8 @@ package extension AdaptyUI {
             timerResolver: AdaptyTimerResolver?,
             assetsResolver: AdaptyUIAssetsResolver?,
             observerModeResolver: AdaptyObserverModeResolver? = nil,
-            systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil
+            systemRequestsHandler: AdaptyUISystemRequestsHandler? = nil,
+            startPayload: [String: any Sendable]? = nil
         ) async throws -> AdaptyUI.FlowView {
             guard isFlowRenderingSupported, #available(iOS 16.0, macOS 13.0, visionOS 1.0, *) else {
                 throw AdaptyUIError.platformNotSupported
@@ -133,7 +134,8 @@ package extension AdaptyUI {
                 tagResolver: tagResolver,
                 timerResolver: timerResolver,
                 assetsResolver: assetsResolver,
-                systemRequestsHandler: systemRequestsHandler
+                systemRequestsHandler: systemRequestsHandler,
+                startPayload: startPayload
             )
 
             // Products already load alongside the UI schema; preloading only

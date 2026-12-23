@@ -5,6 +5,7 @@
 
 #if canImport(UIKit)
 
+import Adapty
 import AdaptyUIBuilder
 import Foundation
 
@@ -120,60 +121,48 @@ extension Dev_MockProduct {
         return (String(format: "%.2f", amount), String(Int(amount)), String(format: "%02d", fractionPart))
     }
 
-    // MARK: - Price-per-period math (mirrors SDK constants in AdaptyProductSubscriptionPeriod+Extensions)
+    // MARK: - Price-per-period math: the SDK's, so the preview shows what the device does
 
-    private enum PeriodUnit: String {
-        case day, week, month, year
+    private static func period(_ period: Dev_PreviewProduct.Subscription.Period) -> AdaptySubscriptionPeriod {
+        let unit: AdaptySubscriptionPeriod.Unit =
+            switch period.unit {
+            case "day": .day
+            case "week": .week
+            case "month": .month
+            case "year": .year
+            default: .unknown
+            }
+        // Normalized as StoreKit periods are: 12 months is a year of 365 days, not 360.
+        return AdaptySubscriptionPeriod(period.numberOfUnits, unit).normalize
     }
 
-    private static func numberOfPeriods(unit: String, numberOfUnits: Int, in target: PeriodUnit) -> Double {
-        let n = Double(numberOfUnits)
-        switch (unit, target) {
-        case ("day", .day): return n
-        case ("day", .week): return n / 7
-        case ("day", .month): return n / 30
-        case ("day", .year): return n / 365
-        case ("week", .day): return n * 7
-        case ("week", .week): return n
-        case ("week", .month): return n / (30.0 / 7.0)
-        case ("week", .year): return n / 52
-        case ("month", .day): return n * 30
-        case ("month", .week): return n * (30.0 / 7.0)
-        case ("month", .month): return n
-        case ("month", .year): return n / 12
-        case ("year", .day): return n * 365
-        case ("year", .week): return n * 52
-        case ("year", .month): return n * 12
-        case ("year", .year): return n
-        default: return 0
-        }
+    /// The amount without `Double` noise: `19.990000000000002` would round up to an extra cent.
+    private static func decimal(_ amount: Double) -> Decimal? {
+        Decimal(string: String(format: "%.6f", amount), locale: Locale(identifier: "en_US_POSIX"))
     }
 
-    private static func format(_ amount: Double, currencyCode: String?) -> String? {
-        guard amount.isFinite else { return nil }
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        if let currencyCode {
-            formatter.currencyCode = currencyCode
-        }
-        return formatter.string(from: NSNumber(value: amount))
-    }
-
-    private static func pricePer(_ target: PeriodUnit, preview: Dev_PreviewProduct) -> String? {
-        guard let amount = preview.price?.amount,
-              let subscription = preview.subscription else { return nil }
-        let periods = numberOfPeriods(
-            unit: subscription.period.unit,
-            numberOfUnits: subscription.period.numberOfUnits,
-            in: target
+    /// `amount` paid for `period` `repeatCount` times, per one `target`, written like `price.localizedString`.
+    private static func format(_ amount: Double, per target: AdaptySubscriptionPeriod.Unit, period: Dev_PreviewProduct.Subscription.Period, repeatCount: Int = 1, price: Dev_PreviewProduct.Price) -> String? {
+        guard let amount = decimal(amount), let displayAmount = decimal(price.amount),
+              let pricePerPeriod = Self.period(period).price(amount, per: target, repeatCount: repeatCount)
+        else { return nil }
+        return AdaptyPriceStyle.formatRoundedUp(
+            pricePerPeriod,
+            displayPrice: price.localizedString,
+            price: displayAmount,
+            style: .init(code: price.currencyCode, locale: .current)
         )
-        guard periods > 0 else { return nil }
-        return format(amount / periods, currencyCode: preview.price?.currencyCode)
     }
 
-    private static func offerPricePer(_ target: PeriodUnit, preview: Dev_PreviewProduct) -> String? {
+    private static func pricePer(_ target: AdaptySubscriptionPeriod.Unit, preview: Dev_PreviewProduct) -> String? {
+        guard let price = preview.price, let subscription = preview.subscription else { return nil }
+        return format(price.amount, per: target, period: subscription.period, price: price)
+    }
+
+    private static func offerPricePer(_ target: AdaptySubscriptionPeriod.Unit, preview: Dev_PreviewProduct) -> String? {
         guard let offer = preview.subscription?.offer,
-              let offerAmount = offer.price?.amount else { return nil }
+              let offerPrice = offer.price else { return nil }
+        let offerAmount = offerPrice.amount
 
         let (effectiveAmount, repeatCount): (Double, Int) =
             switch offer.paymentMode {
@@ -185,15 +174,7 @@ extension Dev_MockProduct {
                 (offerAmount, 1)
             }
 
-        let periodsInOneBilling = numberOfPeriods(
-            unit: offer.period.unit,
-            numberOfUnits: offer.period.numberOfUnits,
-            in: target
-        )
-        let totalPeriods = periodsInOneBilling * Double(repeatCount)
-        guard totalPeriods > 0 else { return nil }
-
-        return format(effectiveAmount / totalPeriods, currencyCode: offer.price?.currencyCode)
+        return format(effectiveAmount, per: target, period: offer.period, repeatCount: repeatCount, price: offerPrice)
     }
 }
 

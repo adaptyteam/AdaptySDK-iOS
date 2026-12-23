@@ -14,7 +14,7 @@ struct AdaptyUILineHeightAdjustment: Equatable {
     init?(lineHeight: CGFloat?, naturalLineHeight: CGFloat) {
         guard let lineHeight, naturalLineHeight > 0, lineHeight != naturalLineHeight else { return nil }
         multiple = lineHeight / naturalLineHeight
-        topPadding = max(0, naturalLineHeight - lineHeight)
+        topPadding = naturalLineHeight - lineHeight
     }
 }
 
@@ -39,11 +39,13 @@ extension View {
     ///   it is undocumented. If a future iOS changes its behaviour, the replacement is
     ///   `.lineHeight(.exact(points:))` plus a fix for the clipped last line.
     ///
-    /// For a line tighter than the font, `_lineHeightMultiple` takes the whole
-    /// difference from above the first line: its ascenders leave the frame and a
-    /// decorated parent clips them. The top padding gives that space back, so the
-    /// frame becomes `ascent + (lines − 1) × lineHeight + descent`, the frame Android
-    /// produces. For a looser line the frame is already `lines × lineHeight`.
+    /// `_lineHeightMultiple` puts the whole difference above each line, so the first
+    /// line is off by it. For a line tighter than the font its ascenders leave the
+    /// frame and a decorated parent clips them; for a looser one the glyphs sit at the
+    /// bottom of a frame that is too tall. The top padding, positive or negative,
+    /// takes that difference back, so the frame becomes
+    /// `ascent + (lines − 1) × lineHeight + descent` either way, the frame Android
+    /// produces.
     ///
     /// `font` must be the font the text is actually rendered with, including the
     /// element's own `size`, otherwise the multiple is computed from the wrong height.
@@ -53,12 +55,8 @@ extension View {
             lineHeight: lineHeight,
             naturalLineHeight: font.lineHeight
         ) {
-            if adjustment.topPadding > 0 {
-                environment(\._lineHeightMultiple, adjustment.multiple)
-                    .padding(.top, adjustment.topPadding)
-            } else {
-                environment(\._lineHeightMultiple, adjustment.multiple)
-            }
+            environment(\._lineHeightMultiple, adjustment.multiple)
+                .padding(.top, adjustment.topPadding)
         } else {
             self
         }
