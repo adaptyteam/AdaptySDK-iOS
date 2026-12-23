@@ -194,16 +194,27 @@ struct AdaptyUIRadialProgressView: View {
         case let .colorGradient(gradient):
             Rectangle().fillColorGradient(gradient)
         case let .image(image):
-            AdaptyUIImageView(
-                .resolvedImageAsset(
-                    asset: image,
-                    aspect: .fill,
-                    tint: nil
-                )
-            )
+            imageFill(image)
         case .none:
             EmptyView()
         }
+    }
+
+    /// An image asset paints the arc like a color does: the image fills the
+    /// element and never sizes it, whatever its own size.
+    private func imageFill(_ image: AdaptyUIResolvedImageAsset) -> some View {
+        Rectangle()
+            .fill(.clear)
+            .overlay(
+                AdaptyUIImageView(
+                    .resolvedImageAsset(
+                        asset: image,
+                        aspect: .fill,
+                        tint: nil
+                    )
+                )
+            )
+            .clipped()
     }
 
     @ViewBuilder
@@ -218,13 +229,7 @@ struct AdaptyUIRadialProgressView: View {
             case let .radial(g): shape.fill(g)
             }
         case let .image(image):
-            AdaptyUIImageView(
-                .resolvedImageAsset(
-                    asset: image,
-                    aspect: .fill,
-                    tint: nil
-                )
-            )
+            imageFill(image)
             .mask(shape)
         case .none:
             EmptyView()
