@@ -11,13 +11,7 @@ extension JSValue {
     /// each other and would outlive every read; such a value is copied and its original taken apart.
     func toAcyclicObject() -> Any? {
         // The collections are made by this call, nobody else holds them.
-        let object = toObject()
-        guard let root = CyclicObjectCopy.collection(object),
-              let collections = CyclicObjectCopy.collectionsIfCyclic(from: root)
-        else { return object }
-        defer { collections.forEach(CyclicObjectCopy.removeItems) }
-        var copy = CyclicObjectCopy()
-        return copy.make(root, depth: 0)
+        CyclicObjectCopy.replacing(toObject())
     }
 }
 
@@ -30,7 +24,15 @@ struct CyclicObjectCopy {
     private var onPath: Set<ObjectIdentifier> = []
     private var budget = maxNodes
 
-    mutating func make(_ value: Any, depth: Int) -> Any {
+    /// `object` itself without a cycle, otherwise its copy; the collections of a cyclic `object` are emptied.
+    static func replacing(_ object: Any?) -> Any? {
+        guard let root = collection(object), let collections = collectionsIfCyclic(from: root) else { return object }
+        defer { collections.forEach(removeItems) }
+        var copy = CyclicObjectCopy()
+        return copy.make(root, depth: 0)
+    }
+
+    private mutating func make(_ value: Any, depth: Int) -> Any {
         guard depth <= Self.maxDepth, budget > 0 else { return NSNull() }
         budget -= 1
         guard let source = Self.collection(value) else { return value }
@@ -48,13 +50,13 @@ struct CyclicObjectCopy {
         return result
     }
 
-    static func collection(_ value: Any?) -> NSObject? {
+    private static func collection(_ value: Any?) -> NSObject? {
         value as? NSMutableDictionary ?? value as? NSMutableArray
     }
 
     /// All collections reachable from `root`, or `nil` without a cycle. Not recursive: a linked
     /// list of a script can be long.
-    static func collectionsIfCyclic(from root: NSObject) -> [NSObject]? {
+    private static func collectionsIfCyclic(from root: NSObject) -> [NSObject]? {
         var found = [root]
         // `true` while the collection is on the current path.
         var onPath = [ObjectIdentifier(root): true]
@@ -78,7 +80,7 @@ struct CyclicObjectCopy {
         return isCyclic ? found : nil
     }
 
-    static func removeItems(of collection: NSObject) {
+    private static func removeItems(of collection: NSObject) {
         (collection as? NSMutableDictionary)?.removeAllObjects()
         (collection as? NSMutableArray)?.removeAllObjects()
     }

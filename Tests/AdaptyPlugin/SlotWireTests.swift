@@ -386,10 +386,6 @@ struct SlotWireTests {
 
     @Test("a cyclic binding value is released after every read")
     func cyclicBindingValueIsReleased() throws {
-        final class Weak {
-            weak var object: AnyObject?
-            init(_ object: AnyObject) { self.object = object }
-        }
         // A cycle through the root and one below it, over an object and an array.
         let fixture = try LiveContextFixture(
             variable: "cyclic",
@@ -417,6 +413,27 @@ struct SlotWireTests {
         #expect(alive == [0, 0])
     }
 
+    @Test("the original graph of a cyclic value is released together with its copy")
+    func originalCyclicGraphIsReleased() throws {
+        let js: JSContext = JSContext()
+        let value = try #require(js.evaluateScript("var x = { child: { list: [] } }; x.self = x; x.child.up = x; x.child.list.push(x.child); x"))
+        var original = [Weak]()
+        var copied = [Weak]()
+        try autoreleasepool {
+            let root = try #require(value.toObject() as? NSDictionary)
+            let child = try #require(root["child"] as? NSDictionary)
+            let list = try #require(child["list"] as? NSArray)
+            original = [Weak(root), Weak(child), Weak(list)]
+            let copy = try #require(CyclicObjectCopy.replacing(root) as? NSDictionary)
+            copied = [Weak(copy), Weak(try #require(copy["child"] as? NSDictionary))]
+            let isCopy = copy !== root
+            #expect(isCopy)
+            #expect(SlotProjection.json(copy) == .object(["self": .null, "child": .object(["up": .null, "list": .array([.null])])]))
+        }
+        let alive = [original, copied].map { $0.count { $0.object != nil } }
+        #expect(alive == [0, 0])
+    }
+
     @Test("a cyclic value read from the script projects as the raw value does; a value without a cycle is not copied")
     func acyclicCopyProjectsTheSame() throws {
         #expect(CyclicObjectCopy.maxDepth == SlotProjection.maxDepth && CyclicObjectCopy.maxNodes == SlotProjection.maxNodes)
@@ -435,7 +452,7 @@ struct SlotWireTests {
         """)
         for name in ["twoWay", "tree", "shared", "array", "deep", "plain"] {
             let value = try #require(js.objectForKeyedSubscript(name))
-            #expect(value.toAcyclicObject().map(SlotProjection.json) == SlotProjection.json(value.toObject()), "\(name)")
+            #expect(value.toAcyclicObject().map(SlotProjection.json) == projectRaw(value), "\(name)")
         }
         let plain = try #require(js.objectForKeyedSubscript("plain").toAcyclicObject() as? NSDictionary)
         #expect(plain["sub"] as AnyObject === plain["again"] as AnyObject)
@@ -534,15 +551,15 @@ extension SlotWireTests {
 
             // The same graphs as JavaScriptCore hands them out (`toObject()`, before the acyclic copy).
             let js: JSContext = JSContext()
-            let jsTwoWay = js.evaluateScript("var x = { v: 1 }; x.a = x; x.b = x; x").toObject()
-            #expect(SlotProjection.json(jsTwoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
-            let jsTree = js.evaluateScript("""
+            let jsTwoWay = try #require(js.evaluateScript("var x = { v: 1 }; x.a = x; x.b = x; x"))
+            #expect(projectRaw(jsTwoWay) == .object(["v": .number(1), "a": .null, "b": .null]))
+            let jsTree = try #require(js.evaluateScript("""
             var r = { kids: [] };
             for (var i = 0; i < 3; i++) { var k = { up: r, kids: [] }; for (var j = 0; j < 3; j++) k.kids.push({ up: k, top: r }); r.kids.push(k); }
             r
-            """).toObject()
+            """))
             let jsLeaf = SlotJSON.object(["up": .null, "top": .null])
-            #expect(SlotProjection.json(jsTree) == .object(["kids": .array(Array(repeating: .object(["up": .null, "kids": .array([jsLeaf, jsLeaf, jsLeaf])]), count: 3))]))
+            #expect(projectRaw(jsTree) == .object(["kids": .array(Array(repeating: .object(["up": .null, "kids": .array([jsLeaf, jsLeaf, jsLeaf])]), count: 3))]))
 
             // A shared, non-cyclic sub-object is copied at both places.
             let shared = NSMutableDictionary(dictionary: ["k": 1])
@@ -642,6 +659,33 @@ private extension SlotWireTests {
         }
         return current == .null ? depth : -1
     }
+}
+
+private final class Weak {
+    weak var object: AnyObject?
+    init(_ object: AnyObject) { self.object = object }
+}
+
+/// Projection of the raw `toObject()` graph, which is taken apart afterwards: a cyclic one would leak.
+private func projectRaw(_ value: JSValue) -> SlotJSON {
+    let raw = value.toObject()
+    var collections = [NSObject]()
+    var seen = Set<ObjectIdentifier>()
+    var rest = [raw]
+    while let next = rest.popLast() {
+        guard let collection = next as? NSMutableDictionary ?? next as? NSMutableArray,
+              seen.insert(ObjectIdentifier(collection)).inserted
+        else { continue }
+        collections.append(collection)
+        rest += (collection as? NSDictionary)?.allValues ?? (collection as? NSArray).map(Array.init) ?? []
+    }
+    defer {
+        for collection in collections {
+            (collection as? NSMutableDictionary)?.removeAllObjects()
+            (collection as? NSMutableArray)?.removeAllObjects()
+        }
+    }
+    return SlotProjection.json(raw)
 }
 
 /// Object kinds of the wire: fields outside a kind are additive (dropped from the expectation);
