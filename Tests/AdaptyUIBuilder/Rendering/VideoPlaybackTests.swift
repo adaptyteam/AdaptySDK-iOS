@@ -203,6 +203,23 @@ struct VideoPlaybackTests {
         #expect(run.player.rate == 0)
     }
 
+    @Test("A part cut off by an ancestor is not on screen, though it is inside the window")
+    func clippedIsNotOnScreen() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let clip = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let page = UIView(frame: CGRect(x: 100, y: 0, width: 100, height: 100))
+        window.addSubview(clip)
+        clip.addSubview(page)
+
+        #expect(page.computeIsOnScreen())
+        clip.clipsToBounds = true
+        #expect(!page.computeIsOnScreen())
+        clip.bounds.origin.x = 50 // scrolled half a page
+        #expect(page.computeIsOnScreen())
+    }
+
     // MARK: - Tools
 
     @MainActor

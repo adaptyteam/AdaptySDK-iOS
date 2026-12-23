@@ -14,20 +14,29 @@ protocol VisibilityPolledView: UIView {
 }
 
 extension UIView {
-    /// Whether any part of the view is inside its window and not hidden or transparent.
+    /// Whether any part of the view is inside its window, not clipped away by an ancestor, and not hidden
+    /// or transparent.
     func computeIsOnScreen() -> Bool {
-        guard let window, bounds.width > 0, bounds.height > 0 else { return false }
+        guard let window else { return false }
         // A hidden or transparent ancestor hides the view too; SwiftUI `.opacity` lands on an ancestor layer.
         var opacity: Float = 1
-        var current: CALayer? = layer
-        while let layer = current, layer !== window.layer {
-            if layer.isHidden { return false }
-            opacity *= layer.opacity
-            current = layer.superlayer
+        // The visible part of the view, in the coordinates of `current`.
+        var visible = bounds
+        var current: CALayer = layer
+        while true {
+            if current.isHidden { return false }
+            opacity *= current.opacity
+            // A page of a pager or the content of a scroll view may be inside the window and still cut off.
+            if current.masksToBounds || current === window.layer {
+                visible = visible.intersection(current.bounds)
+            }
+            guard !visible.isNull, visible.width > 0.5, visible.height > 0.5 else { return false }
+
+            guard current !== window.layer, let parent = current.superlayer else { break }
+            visible = current.convert(visible, to: parent)
+            current = parent
         }
-        guard opacity > 0.01 else { return false }
-        let rect = convert(bounds, to: window).intersection(window.bounds)
-        return !rect.isNull && rect.width > 0.5 && rect.height > 0.5
+        return opacity > 0.01
     }
 }
 
