@@ -31,6 +31,8 @@ struct AdaptyUICustomElementView: View {
     private var isEnabled: Bool
     @Environment(\.adaptyCustomElementsHostWidth)
     private var hostWidth: CGFloat?
+    @Environment(\.adaptyCustomElementsNavigatorId)
+    private var ownerNavigatorId: String?
     @EnvironmentObject private var assetsViewModel: AdaptyUIAssetsViewModel
     @EnvironmentObject private var stateViewModel: AdaptyUIStateViewModel
     @EnvironmentObject private var productsViewModel: AdaptyUIProductsViewModel
@@ -39,7 +41,7 @@ struct AdaptyUICustomElementView: View {
 
     var body: some View {
         let registry = customElementsViewModel.hostedElements
-        let occurrence = HostedElementOccurrence(screenInstanceId: screen.id, navigatorId: screen.navigatorId, customType: element.type, customId: element.id)
+        let occurrence = HostedElementOccurrence(screenInstanceId: screen.id, navigatorId: ownerNavigatorId ?? screen.navigatorId, customType: element.type, customId: element.id)
         // A surrendered occurrence goes straight to the authored fallback: no resolver is asked. It
         // was served, so its fallback is expected, not a configuration gap.
         if registry.isSurrendered(occurrence) {

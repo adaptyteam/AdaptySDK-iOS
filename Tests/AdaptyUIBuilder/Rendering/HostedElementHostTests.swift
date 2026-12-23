@@ -712,6 +712,56 @@ struct HostedElementHostTests {
         withExtendedLifetime(window) {}
     }
 
+    @Test("a custom element in the content of two navigators has a slot per navigator, each with its own surrender")
+    func navigatorContentKeepsASlotPerNavigator() async throws {
+        let flow = try NavigatorFlow()
+        flow.present("main-1", in: "default")
+        flow.present("sheet-1", in: "sheet")
+        try await flow.waitUntil { flow.renderers("inner").count == 2 }
+        await flow.settle()
+        try #require(flow.renderers("bar").count == 2)
+        let root = try #require(flow.renderer("bar", of: "root"))
+        let sheet = try #require(flow.renderer("bar", of: "sheet"))
+        #expect(root.attachment !== sheet.attachment)
+        #expect(root.attachment.occurrence != sheet.attachment.occurrence)
+        #expect(root.attachment.isShown && sheet.attachment.isShown)
+
+        root.attachment.surrender()
+        try await flow.waitUntil { root.events == ["attached:nil", "disposed"] }
+        await flow.settle()
+        let registry = flow.configuration.customElementsViewModel.hostedElements
+        #expect(registry.isSurrendered(root.attachment.occurrence))
+        #expect(!registry.isSurrendered(sheet.attachment.occurrence))
+        #expect(!sheet.attachment.isEnded && sheet.attachment.isShown)
+        #expect(sheet.events == ["attached:nil"])
+        #expect(flow.renderers("bar").count == 2)
+    }
+
+    @Test("an element of the navigator content keeps its slot when the screen changes; one inside a screen gets a new slot")
+    func navigatorContentKeepsItsSlotAcrossScreens() async throws {
+        let flow = try NavigatorFlow()
+        flow.present("main-1", in: "default")
+        try await flow.waitUntil { flow.renderers("bar").count == 1 && flow.renderers("inner").count == 1 }
+        let bar = flow.renderers("bar")[0]
+        let first = flow.renderers("inner")[0]
+
+        flow.present("main-2", in: "default")
+        try await flow.waitUntil { flow.renderers("inner").count == 2 && first.events.last == "disposed" }
+        await flow.settle()
+        let second = flow.renderers("inner")[1]
+        #expect(flow.renderers("bar").count == 1)
+        #expect(!bar.attachment.isEnded && bar.attachment.isShown)
+        #expect(!second.attachment.isEnded && second.attachment.isShown)
+
+        // Inside a screen the identity is the screen instance, as before.
+        #expect(first.attachment.occurrence == HostedElementOccurrence(screenInstanceId: "main-1", navigatorId: "default", customType: "rating", customId: "inner"))
+        #expect(second.attachment.occurrence == HostedElementOccurrence(screenInstanceId: "main-2", navigatorId: "default", customType: "rating", customId: "inner"))
+        // The screen handed to the context does not change: none outside a screen, as in 4.8.0.
+        #expect(Set(bar.screens) == [AdaptyUIScreenInstanceKey.defaultValue.id])
+        #expect(Set(first.screens) == ["main-1"])
+        #expect(Set(second.screens) == ["main-2"])
+    }
+
     // MARK: Retire
 
     @Test("retire ends at once; one turn later the renderer is disposed and the registry entry is gone")
@@ -936,7 +986,10 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
     private(set) var enabled: [Bool] = []
     /// `id` from the payload of every delivered context.
     private(set) var ids: [String] = []
+    /// Screen instance id of every delivered context.
+    private(set) var screens: [String] = []
     private(set) var slot: (any AdaptySlotAttachment)?
+    var attachment: HostedSlotAttachment { slot as! HostedSlotAttachment }
 
     func attached(_ slot: any AdaptySlotAttachment, context: AdaptyUICustomElementContext) {
         self.slot = slot
@@ -963,6 +1016,7 @@ private final class RecordingRenderer: AdaptyHostedElementRenderer {
         events.append("\(event):\(value)")
         enabled.append(context.isEnabled)
         ids.append(context.payloadDictionary?["id"] as? String ?? "?")
+        screens.append(context.deliveryKey.screenInstanceId)
     }
 }
 
@@ -1439,6 +1493,110 @@ private struct TwoNavigators: View {
             assetsViewModel: configuration.assetsViewModel,
             customElementsViewModel: configuration.customElementsViewModel
         )
+    }
+}
+
+/// The real flow renderer over two navigators, `default` and `sheet`. Each has a custom element
+/// `rating:bar` in its own content, next to the screen holder; the screen has `rating:inner`.
+@MainActor
+private final class NavigatorFlow {
+    let configuration: AdaptyUIBuilder.FlowConfiguration
+    private let probe = FactoryProbe()
+    private let screen: VC.Screen
+    private let window: UIWindow
+
+    init() throws {
+        func navigator(_ owner: String, order: Int) -> String {
+            """
+            {
+              "order": \(order),
+              "content": {
+                "type": "v_stack",
+                "content": [
+                  { "type": "custom", "custom_id": "bar", "custom_type": "rating", "payload": "{\\"id\\":\\"\(owner)\\"}" },
+                  { "type": "screen_holder" }
+                ]
+              }
+            }
+            """
+        }
+        let schema = try AdaptyUISchema(
+            from: """
+            {
+              "format": "5.2.0",
+              "navigators": { "default": \(navigator("root", order: 0)), "sheet": \(navigator("sheet", order: 1)) },
+              "screens": {
+                "main": { "content": { "type": "custom", "custom_id": "inner", "custom_type": "rating" } }
+              }
+            }
+            """,
+            configuration: .init(device: .phone)
+        )
+        let viewConfiguration = try schema.extractUIConfiguration(
+            id: "hosted-navigators-test",
+            withLocaleId: "en",
+            envoriment: .hostedHostTest
+        )
+        let probe = probe
+        let configuration = AdaptyUIBuilder.FlowConfiguration(
+            logId: "hosted-navigators-test",
+            viewConfiguration: viewConfiguration,
+            products: [],
+            tagResolver: nil,
+            timerResolver: nil,
+            assetsResolver: nil,
+            customElementsResolver: AdaptyUIHostedElements { _, _ in probe.factory }
+        )
+        self.configuration = configuration
+        screen = try #require(viewConfiguration.screens["main"])
+        window = render(
+            AdaptyUIFlowRendererView()
+                .withCustomElementsHostWidth(320)
+                .environmentObjects(
+                    stateViewModel: configuration.stateViewModel,
+                    flowViewModel: configuration.flowViewModel,
+                    productsViewModel: configuration.productsViewModel,
+                    tagResolverViewModel: configuration.tagResolverViewModel,
+                    timerViewModel: configuration.timerViewModel,
+                    screensViewModel: configuration.screensViewModel,
+                    assetsViewModel: configuration.assetsViewModel,
+                    customElementsViewModel: configuration.customElementsViewModel
+                )
+        )
+    }
+
+    deinit {
+        MainActor.assumeIsolated { window.isHidden = true }
+    }
+
+    func present(_ instanceId: String, in navigatorId: String) {
+        let instance = VS.ScreenInstance(id: instanceId, navigatorId: navigatorId, configuration: screen, contextPath: ["Screens", "main"])
+        configuration.screensViewModel.present(screen: instance, transitionId: "none", completion: nil)
+    }
+
+    /// Renderers of the elements with this `custom_id`, in attach order.
+    func renderers(_ customId: String) -> [RecordingRenderer] {
+        probe.renderers.filter { $0.attachment.occurrence.customId == customId }
+    }
+
+    /// The renderer whose element carries `owner` in its payload.
+    func renderer(_ customId: String, of owner: String) -> RecordingRenderer? {
+        renderers(customId).first { $0.ids.first == owner }
+    }
+
+    func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+        try await pollUntil(sourceLocation: sourceLocation) {
+            window.rootViewController?.view.layoutIfNeeded()
+            return condition()
+        }
+    }
+
+    func settle() async {
+        for _ in 0 ..< 5 {
+            window.rootViewController?.view.setNeedsLayout()
+            window.rootViewController?.view.layoutIfNeeded()
+            try? await Task.sleep(for: .milliseconds(20))
+        }
     }
 }
 

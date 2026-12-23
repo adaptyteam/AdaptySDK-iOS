@@ -264,6 +264,7 @@ struct AdaptyNavigatorView: View {
                 screenHolderBuilder: { AdaptyNavigatorScreensView() }
             )
             .withElementPool(navigatorViewModel.navigator.poolElements)
+            .environment(\.adaptyCustomElementsNavigatorId, navigatorViewModel.id)
             .animatablePropertiesTransition(
                 play: $contentAnimations,
                 initialOpacity: navigatorViewModel.contentSeedOpacity,

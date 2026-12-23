@@ -18,6 +18,7 @@ import UIKit
 
 /// One occurrence of a custom element in a flow: a screen instance and the element in it.
 /// Two elements with the same type and id in one screen instance share an occurrence.
+/// Elements in the navigator's own content have no screen: the navigator alone tells them apart.
 struct HostedElementOccurrence: Hashable {
     let screenInstanceId: String
     /// Instance ids are unique only within a navigator.
@@ -43,6 +44,20 @@ extension EnvironmentValues {
 extension View {
     func withCustomElementsHostWidth(_ width: CGFloat?) -> some View {
         environment(\.adaptyCustomElementsHostWidth, width)
+    }
+}
+
+// MARK: - Owning navigator
+
+private struct AdaptyUICustomElementsNavigatorIdKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    /// Id of the navigator that renders the node, for the hosted occurrence only; `nil` outside one.
+    var adaptyCustomElementsNavigatorId: String? {
+        get { self[AdaptyUICustomElementsNavigatorIdKey.self] }
+        set { self[AdaptyUICustomElementsNavigatorIdKey.self] = newValue }
     }
 }
 
