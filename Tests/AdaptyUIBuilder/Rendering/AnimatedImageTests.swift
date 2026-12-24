@@ -180,6 +180,35 @@ struct AnimatedImageTests {
         #expect(secondRun.contains(1))
     }
 
+    @Test("Playback waits for half of the image and stops only when none of it is on screen")
+    func startsWhenHalfIsOnScreen() async throws {
+        // The window is 100 wide, the image is 40.
+        let (view, window) = try Self.makePlayer(
+            playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 0),
+            frame: CGRect(x: 90, y: 0, width: 40, height: 20)
+        )
+        defer { window.isHidden = true }
+        #expect(window.bounds.width == 100)
+
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(!view.isAnimating)
+        #expect((view.animator?.currentFrameIndex ?? 0) == 0)
+
+        view.frame.origin.x = 80
+        try await Self.waitUntil { view.isAnimating }
+        #expect(view.isAnimating)
+        let animator = try #require(view.animator)
+
+        view.frame.origin.x = 90
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(view.isAnimating)
+        #expect(view.animator === animator)
+
+        view.frame.origin.x = 100
+        try await Self.waitUntil { !view.isAnimating }
+        #expect(!view.isAnimating)
+    }
+
     @Test("tint fills the opaque part of every frame")
     func tintsFrames() async throws {
         let tint = UIColor(red: 1, green: 0, blue: 1, alpha: 1)

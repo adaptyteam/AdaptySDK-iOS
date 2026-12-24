@@ -22,7 +22,8 @@ extension UIImage {
 }
 
 /// Plays the frames of an animated image according to `VC.Playback`:
-/// - starts when the view is on screen, restarts from the first frame on every new appearance;
+/// - starts when half of the view is on screen, stops when none of it is, and restarts from the first
+///   frame on every new appearance;
 /// - holds the first frame for `startDelay`, plays `loopCount` loops (forever when `.infinite`)
 ///   with `loopDelay` on the last frame between loops, and stops on the last frame;
 /// - pauses in background (iOS) and resumes from the same frame;
@@ -34,6 +35,7 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView, VisibilityPolled
     private var contentsObservation: NSKeyValueObservation?
     private var isDisplaying = false
 
+    /// From the time half of the view is on screen until none of it is.
     private(set) var isOnScreen = false
     private var pendingStart: DispatchWorkItem?
 
@@ -72,7 +74,7 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView, VisibilityPolled
     }
 
     func checkVisibility() {
-        setOnScreen(computeIsOnScreen())
+        setOnScreen(isOnScreen ? computeIsOnScreen() : computeIsMostlyOnScreen())
     }
 
     private func setOnScreen(_ value: Bool) {
