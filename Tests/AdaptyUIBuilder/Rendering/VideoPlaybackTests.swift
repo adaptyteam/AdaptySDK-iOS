@@ -220,6 +220,37 @@ struct VideoPlaybackTests {
         #expect(page.computeIsOnScreen())
     }
 
+    @Test("A view that peeks out is not mostly on screen; one larger than the window or its clip can be")
+    func mostlyOnScreen() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let clip = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        let view = UIView()
+        window.addSubview(clip)
+        clip.addSubview(view)
+        func isMostlyOnScreen(x: CGFloat, width: CGFloat) -> Bool {
+            view.frame = CGRect(x: x, y: 0, width: width, height: 100)
+            return view.computeIsMostlyOnScreen()
+        }
+
+        #expect(isMostlyOnScreen(x: 0, width: 100))
+        #expect(isMostlyOnScreen(x: 250, width: 100))
+        #expect(!isMostlyOnScreen(x: 260, width: 100))
+        #expect(isMostlyOnScreen(x: 0, width: 2000))
+
+        clip.clipsToBounds = true
+        #expect(isMostlyOnScreen(x: 150, width: 100))
+        #expect(!isMostlyOnScreen(x: 160, width: 100))
+        #expect(isMostlyOnScreen(x: -900, width: 2000))
+        #expect(!isMostlyOnScreen(x: 110, width: 2000))
+
+        // A scaled ancestor changes the sizes, not the share.
+        clip.transform = .init(scaleX: 0.5, y: 0.5)
+        #expect(isMostlyOnScreen(x: 150, width: 100))
+        #expect(!isMostlyOnScreen(x: 160, width: 100))
+    }
+
     // MARK: - Tools
 
     @MainActor

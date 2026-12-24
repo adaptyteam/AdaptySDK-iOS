@@ -17,26 +17,43 @@ extension UIView {
     /// Whether any part of the view is inside its window, not clipped away by an ancestor, and not hidden
     /// or transparent.
     func computeIsOnScreen() -> Bool {
-        guard let window else { return false }
+        computeVisibleShare() > 0
+    }
+
+    /// Whether the view is shown rather than peeks out from an edge, as the next page of a pager may.
+    func computeIsMostlyOnScreen() -> Bool {
+        // Less than a half by a hair, so that rounding does not matter.
+        computeVisibleShare() >= 0.49
+    }
+
+    /// From 0 to 1, the part of the view that can be seen. The whole is what the window and the clipping
+    /// ancestors have room for, so a view larger than they are reaches 1 too.
+    private func computeVisibleShare() -> CGFloat {
+        guard let window else { return 0 }
         // A hidden or transparent ancestor hides the view too; SwiftUI `.opacity` lands on an ancestor layer.
         var opacity: Float = 1
         // The visible part of the view, in the coordinates of `current`.
         var visible = bounds
+        var whole = bounds
         var current: CALayer = layer
         while true {
-            if current.isHidden { return false }
+            if current.isHidden { return 0 }
             opacity *= current.opacity
             // A page of a pager or the content of a scroll view may be inside the window and still cut off.
             if current.masksToBounds || current === window.layer {
                 visible = visible.intersection(current.bounds)
+                whole.size.width = min(whole.width, current.bounds.width)
+                whole.size.height = min(whole.height, current.bounds.height)
             }
-            guard !visible.isNull, visible.width > 0.5, visible.height > 0.5 else { return false }
+            guard !visible.isNull, visible.width > 0.5, visible.height > 0.5 else { return 0 }
 
             guard current !== window.layer, let parent = current.superlayer else { break }
             visible = current.convert(visible, to: parent)
+            whole = current.convert(whole, to: parent)
             current = parent
         }
-        return opacity > 0.01
+        guard opacity > 0.01 else { return 0 }
+        return (visible.width * visible.height) / (whole.width * whole.height)
     }
 }
 

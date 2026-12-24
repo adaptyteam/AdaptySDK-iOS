@@ -122,8 +122,8 @@ private struct AdaptyUIVideoPlaceholderView: View {
     }
 }
 
-/// An empty view over the video that tells the player when to play: from the first time the video
-/// can be seen until the view goes away. A video scrolled off the screen, or on a pager page that is
+/// An empty view over the video that tells the player when to play: from the first time half of
+/// the video can be seen until the view goes away. A video scrolled off the screen, or on a pager page that is
 /// not shown, plays on; it pauses while the view is out of its window.
 final class AdaptyUIVideoVisibilityView: UIView, VisibilityPolledView {
     private let manager: AdaptyUIVideoPlayerManager
@@ -160,7 +160,7 @@ final class AdaptyUIVideoVisibilityView: UIView, VisibilityPolledView {
     }
 
     func checkVisibility() {
-        guard !hasAppeared, computeIsOnScreen() else { return }
+        guard !hasAppeared, computeIsMostlyOnScreen() else { return }
         hasAppeared = true
         VisibilityPoller.shared.remove(self)
         manager.setActive(true, view: ObjectIdentifier(self))
