@@ -189,6 +189,35 @@ struct BoxFrameLayoutTests {
         #expect(try #require(frames.box).width == expected)
     }
 
+    /// A `fill` box that takes the length its stack sets, offered none, answers
+    /// its content's width, so a `hug` box around the stack is as wide as the
+    /// content, and no height, so it adds nothing to the stack along it. Offered
+    /// a length, it takes it.
+    @available(iOS 16.0, *)
+    @Test(
+        "fill box in a stretched stack answers its content across and nothing along",
+        arguments: [
+            (ProposedViewSize(width: nil, height: nil), CGSize(width: 100, height: 0)),
+            (ProposedViewSize(width: 300, height: 50), CGSize(width: 300, height: 50)),
+        ] as [(ProposedViewSize, CGSize)]
+    )
+    func yieldingFill(proposal: ProposedViewSize, expected: CGSize) throws {
+        let frames = Frames()
+        Self.render(
+            Root(proposal: proposal, frames: frames) {
+                AdaptyUIBoxFrameLayout(
+                    width: Sizing(mode: .fill),
+                    height: Sizing(mode: .fill),
+                    alignment: .topLeading,
+                    yielding: [.horizontal, .vertical]
+                ) {
+                    ChildProbe(frames: frames) { Color.red.frame(idealWidth: 100, idealHeight: 20) }
+                }
+            }
+        )
+        #expect(try #require(frames.box).size == expected)
+    }
+
     /// A child that answers less than the proposal is placed with the proposal it
     /// was measured with, not with its own answer, on the axis without a sizing:
     /// the native frame takes the proposal on the `fill` axis and hands the
