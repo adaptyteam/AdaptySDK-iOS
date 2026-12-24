@@ -53,6 +53,8 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
             return .init(mode: .fill, min: points(min), max: points(max))
         case let .hug(min, max), let .unknown(min, max):
             return .init(mode: .hug, min: points(min), max: points(max))
+        case let .flexible(min, max):
+            return .init(mode: .flexible, min: points(min), max: points(max))
         }
     }
 
@@ -73,8 +75,8 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
         self.framed(content, width, height)
             .declaringProposal(.horizontal, unspecified: self.unspecifiedProposal(self.box.width, width))
             .declaringProposal(.vertical, unspecified: self.unspecifiedProposal(self.box.height, height))
-            .declaringHug(.horizontal, width.map { $0.mode == .hug })
-            .declaringHug(.vertical, height.map { $0.mode == .hug })
+            .declaringHug(.horizontal, width.flatMap { $0.mode == .flexible ? nil : $0.mode == .hug })
+            .declaringHug(.vertical, height.flatMap { $0.mode == .flexible ? nil : $0.mode == .hug })
             .declaringSizedByHug(.horizontal, self.sizedByHug(self.box.width))
             .declaringSizedByHug(.vertical, self.sizedByHug(self.box.height))
     }
@@ -82,7 +84,7 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
     /// See `AdaptyUISizedByHugAxesKey`.
     private func sizedByHug(_ length: VC.Box.Length?) -> Bool? {
         switch length {
-        case nil: nil
+        case nil, .flexible: nil
         case .hug, .unknown: true
         case .fill, .fixed: false
         }

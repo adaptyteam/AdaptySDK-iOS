@@ -18,6 +18,8 @@ struct BoxLengthParsingTests {
         (Json(#"{"sizing":null,"min":10}"#), .hug(min: .point(10), max: nil)),
         (Json(#"{"sizing":null,"max":20}"#), .hug(min: nil, max: .point(20))),
         (Json(#"{"sizing":null,"min":10,"max":20}"#), .hug(min: .point(10), max: .point(20))),
+        (Json(#"{"sizing":"flexible"}"#), .flexible(min: nil, max: nil)),
+        (Json(#"{"sizing":"flexible","min":10,"max":20}"#), .flexible(min: .point(10), max: .point(20))),
         (Json(#"{"sizing":"future"}"#), .unknown(min: nil, max: nil)),
         (Json(#"{"sizing":"future","min":10}"#), .unknown(min: .point(10), max: nil)),
         (Json(#"{"sizing":"future","max":20}"#), .unknown(min: nil, max: .point(20))),
@@ -27,14 +29,14 @@ struct BoxLengthParsingTests {
         try check(json.decode(Schema.Box.Length.self), expected)
     }
 
-    @Test("Legacy lengths migrate to fill or hug", arguments: [
-        (Json(#"{"min":10}"#), .hug(min: .point(10), max: nil)),
-        (Json(#"{"max":20}"#), .hug(min: nil, max: .point(20))),
-        (Json(#"{"min":10,"max":20}"#), .hug(min: .point(10), max: .point(20))),
+    @Test("Legacy lengths migrate to fill, hug or flexible", arguments: [
+        (Json(#"{"min":10}"#), .flexible(min: .point(10), max: nil)),
+        (Json(#"{"max":20}"#), .flexible(min: nil, max: .point(20))),
+        (Json(#"{"min":10,"max":20}"#), .flexible(min: .point(10), max: .point(20))),
         (Json(#"{"shrink":30}"#), .hug(min: .point(30), max: nil)),
-        (Json(#"{"shrink":30,"min":10}"#), .hug(min: .point(10), max: nil)),
+        (Json(#"{"shrink":30,"min":10}"#), .flexible(min: .point(10), max: nil)),
         (Json(#"{"shrink":30,"max":20}"#), .hug(min: .point(30), max: .point(20))),
-        (Json(#"{"shrink":30,"min":10,"max":20}"#), .hug(min: .point(10), max: .point(20))),
+        (Json(#"{"shrink":30,"min":10,"max":20}"#), .flexible(min: .point(10), max: .point(20))),
 
         (Json(#"{"fill_max":true}"#), .fill(min: nil, max: nil)),
         (Json(#"{"fill_max":true,"min":10}"#), .fill(min: .point(10), max: nil)),
@@ -45,13 +47,13 @@ struct BoxLengthParsingTests {
         (Json(#"{"fill_max":true,"shrink":30,"max":20}"#), .fill(min: nil, max: .point(20))),
         (Json(#"{"fill_max":true,"shrink":30,"min":10,"max":20}"#), .fill(min: .point(10), max: .point(20))),
 
-        (Json(#"{"fill_max":false,"min":10}"#), .hug(min: .point(10), max: nil)),
-        (Json(#"{"fill_max":false,"max":20}"#), .hug(min: nil, max: .point(20))),
-        (Json(#"{"fill_max":false,"min":10,"max":20}"#), .hug(min: .point(10), max: .point(20))),
+        (Json(#"{"fill_max":false,"min":10}"#), .flexible(min: .point(10), max: nil)),
+        (Json(#"{"fill_max":false,"max":20}"#), .flexible(min: nil, max: .point(20))),
+        (Json(#"{"fill_max":false,"min":10,"max":20}"#), .flexible(min: .point(10), max: .point(20))),
         (Json(#"{"fill_max":false,"shrink":30}"#), .hug(min: .point(30), max: nil)),
-        (Json(#"{"fill_max":false,"shrink":30,"min":10}"#), .hug(min: .point(10), max: nil)),
+        (Json(#"{"fill_max":false,"shrink":30,"min":10}"#), .flexible(min: .point(10), max: nil)),
         (Json(#"{"fill_max":false,"shrink":30,"max":20}"#), .hug(min: .point(30), max: .point(20))),
-        (Json(#"{"fill_max":false,"shrink":30,"min":10,"max":20}"#), .hug(min: .point(10), max: .point(20))),
+        (Json(#"{"fill_max":false,"shrink":30,"min":10,"max":20}"#), .flexible(min: .point(10), max: .point(20))),
     ] as [(Json, VC.Box.Length)])
     func legacy(json: Json, expected: VC.Box.Length) throws {
         try check(json.decode(Schema.Box.Length.self), expected)
@@ -63,7 +65,7 @@ struct BoxLengthParsingTests {
         (Json(#"{"sizing":null,"fill_max":true,"shrink":30}"#), .hug(min: nil, max: nil)),
         (Json(#"{"sizing":null,"min":10,"fill_max":"bad","shrink":"bad"}"#), .hug(min: .point(10), max: nil)),
         (Json(#"{"sizing":"future","fill_max":"bad","shrink":"bad","max":20}"#), .unknown(min: nil, max: .point(20))),
-        (Json(#"{"min":10,"shrink":"bad"}"#), .hug(min: .point(10), max: nil)),
+        (Json(#"{"min":10,"shrink":"bad"}"#), .flexible(min: .point(10), max: nil)),
         (Json(#"{"fill_max":true,"shrink":"bad"}"#), .fill(min: nil, max: nil)),
         (Json(#"{"point":10,"sizing":"fill","min":20}"#), .fixed(.point(10))),
     ] as [(Json, VC.Box.Length)])
@@ -81,7 +83,7 @@ struct BoxLengthParsingTests {
         (Json(#"{"value":10,"unit":"point"}"#), .fixed(.point(10))),
         (Json(#"{"value":0.5,"unit":"screen"}"#), .fixed(.screen(0.5))),
         (Json(#"{"shrink":0}"#), .hug(min: .point(0), max: nil)),
-        (Json(#"{"min":100,"max":50}"#), .hug(min: .point(100), max: .point(50))),
+        (Json(#"{"min":100,"max":50}"#), .flexible(min: .point(100), max: .point(50))),
         (Json(#"{"sizing":"fill","min":0,"max":0}"#), .fill(min: .point(0), max: .point(0))),
         (Json(#"{"sizing":"hug","min":{"safe_area":"end"},"max":{"screen":0.5}}"#), .hug(min: .safeArea(.end), max: .screen(0.5))),
     ] as [(Json, VC.Box.Length)])
@@ -124,6 +126,7 @@ struct BoxLengthParsingTests {
             checkUnit(value, expectedValue)
         case let (.fill(min, max), .fill(lower, upper)),
              let (.hug(min, max), .hug(lower, upper)),
+             let (.flexible(min, max), .flexible(lower, upper)),
              let (.unknown(min, max), .unknown(lower, upper)):
             checkUnit(min, lower)
             checkUnit(max, upper)
