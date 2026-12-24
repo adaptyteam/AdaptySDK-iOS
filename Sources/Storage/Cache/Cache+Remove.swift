@@ -25,26 +25,22 @@ extension Cache {
         nextEvictionScanAllowedAt = nil
     }
 
-    @inlinable
-    static func removeOtherProfiles(_ userId: AdaptyUserId) {
-        let fm = fileManager
-        let rootDirectoryPath = rootDirectory.path
-        guard
-            fm.fileExists(atPath: rootDirectoryPath),
-            let subdirectories = try? fm.contentsOfDirectory(atPath: rootDirectoryPath),
-            !subdirectories.isEmpty
-        else { return }
+    static func removeOtherSegments(_ segmentId: String) {
+        guard let entries = try? fileManager.contentsOfDirectory(
+            at: rootDirectory,
+            includingPropertiesForKeys: [.fileResourceTypeKey]
+        ) else { return }
 
-        let currentProfileDirectoryName = directoryName(forProfileId: userId.profileId)
-        for name in subdirectories
-            where name != currentProfileDirectoryName && name != sharedDirectoryName
-        {
-            do {
-                try fm.removeItem(at: rootDirectory.appendingPathComponent(name, isDirectory: true))
-                log.verbose("cache.removeOtherProfile[complete]: *\(name)*")
-            } catch {
-                log.verbose("cache.removeOtherProfile[error]: *\(name)*, error: \(error)")
-            }
+        let current = segmentDirectoryName(segmentId)
+        for entry in entries {
+            let name = entry.lastPathComponent
+            guard name != current, name.hasPrefix(segmentDirectoryPrefix) else { continue }
+            let hash = name.dropFirst(segmentDirectoryPrefix.count)
+            guard
+                hash.utf8.count == 64, hash.allSatisfy(\.isHexDigit),
+                (try? entry.resourceValues(forKeys: [.fileResourceTypeKey]).fileResourceType) == .directory
+            else { continue }
+            try? fileManager.removeItem(at: entry)
         }
     }
 }

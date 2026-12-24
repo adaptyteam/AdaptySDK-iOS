@@ -22,7 +22,7 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "obj1")
+            let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "obj1")
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
             var files = await filesExist(for: key)
@@ -38,8 +38,8 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let k1 = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
-            let k2 = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "b")
+            let k1 = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
+            let k2 = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "b")
             _ = try await Cache.write(payload.encoded(), key: k1, dataVersion: 0) { _, _ in true }
             _ = try await Cache.write(payload.encoded(), key: k2, dataVersion: 0) { _, _ in true }
 
@@ -51,84 +51,64 @@ extension StorageCacheTests {
             #expect(f2.meta && f2.body)
         }
 
-        @Test func removeOtherProfiles_keeps_current_and_shared() async throws {
-            let root = await prepareCacheTest()
+        @Test @StorageActor
+        func removeOtherSegments_keeps_both_eligibilities_and_all_shared_entries() throws {
+            let root = prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let kCurrent = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
-            let kOther = Cache.ItemKey(profileId: "p2", itemType: .flow, itemId: "a")
-            let kShared = Cache.ItemKey(profileId: nil, itemType: .flowLayout, itemId: "s")
-            _ = try await Cache.write(payload.encoded(), key: kCurrent, dataVersion: 0) { _, _ in true }
-            _ = try await Cache.write(payload.encoded(), key: kOther, dataVersion: 0) { _, _ in true }
-            _ = try await Cache.write(payload.encoded(), key: kShared, dataVersion: 0) { _, _ in true }
+            let body = try payload.encoded()
+            var retained = Cache.ItemType.allCases.map { Cache.ItemKey(scope: .shared, itemType: $0, itemId: "X") }
+            for type in [Cache.ItemType.flowVariants, .onboardingVariants] {
+                for eligible in [false, true] {
+                    retained.append(.init(scope: .segment("B", eligible: eligible), itemType: type, itemId: "X"))
+                }
+            }
+            for key in retained {
+                try Cache.write(body, key: key, dataVersion: 1)
+            }
+            let a = Cache.ItemKey(scope: .segment("A", eligible: true), itemType: .flowVariants, itemId: "X")
+            let c = Cache.ItemKey(scope: .segment("C", eligible: false), itemType: .onboardingVariants, itemId: "X")
+            try Cache.write(body, key: a, dataVersion: 2)
+            try Cache.write(body, key: c, dataVersion: 3)
 
-            await Cache.removeOtherProfiles(userId("p1"))
+            Cache.removeOtherSegments("B")
 
-            let current = await filesExist(for: kCurrent)
-            let other = await filesExist(for: kOther)
-            let shared = await filesExist(for: kShared)
-            #expect(current.meta && current.body)
-            #expect(!other.meta && !other.body)
-            #expect(shared.meta && shared.body)
-
-            // The other profile's root folder is removed entirely.
-            let otherProfileDir = await Cache.directory(forProfileId: "p2")
-            #expect(!FileManager.default.fileExists(atPath: otherProfileDir.path))
+            for scope in [a.scope, c.scope] {
+                #expect(!FileManager.default.fileExists(atPath: Cache.directory(for: scope).path))
+            }
+            for key in retained {
+                #expect(Cache.read(key) == body)
+            }
         }
 
-        @Test func removeOtherProfiles_noop_when_root_missing() async {
-            let root = await prepareCacheTest()
-            defer { cleanupCacheTest(root) }
-            // root not created yet (no writes). Must not crash.
-            await Cache.removeOtherProfiles(userId("p1"))
-            #expect(!FileManager.default.fileExists(atPath: root.path))
-        }
-
-        @Test func removeOtherProfiles_noop_when_only_current_and_shared() async throws {
-            let root = await prepareCacheTest()
+        @Test @StorageActor
+        func removeOtherSegments_only_removes_segment_directories_when_current_is_missing() throws {
+            let root = prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let kCurrent = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
-            let kShared = Cache.ItemKey(profileId: nil, itemType: .flowLayout, itemId: "s")
-            _ = try await Cache.write(payload.encoded(), key: kCurrent, dataVersion: 0) { _, _ in true }
-            _ = try await Cache.write(payload.encoded(), key: kShared, dataVersion: 0) { _, _ in true }
+            let fm = FileManager.default
+            Cache.removeOtherSegments("B")
+            #expect(!fm.fileExists(atPath: root.path))
 
-            await Cache.removeOtherProfiles(userId("p1"))
+            let old = root.appendingPathComponent(Cache.segmentDirectoryName("A"))
+            let unrelated = root.appendingPathComponent("segment-backup")
+            let file = root.appendingPathComponent(Cache.segmentDirectoryName("C"))
+            try fm.createDirectory(at: old, withIntermediateDirectories: true)
+            try fm.createDirectory(at: unrelated, withIntermediateDirectories: true)
+            try Data().write(to: file)
 
-            // Nothing removed; both entries intact.
-            let current = await filesExist(for: kCurrent)
-            let shared = await filesExist(for: kShared)
-            #expect(current.meta && current.body)
-            #expect(shared.meta && shared.body)
-        }
+            Cache.removeOtherSegments("B")
 
-        @Test func removeOtherProfiles_removes_all_when_profileId_unknown() async throws {
-            let root = await prepareCacheTest()
-            defer { cleanupCacheTest(root) }
-
-            let k1 = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
-            let k2 = Cache.ItemKey(profileId: "p2", itemType: .flow, itemId: "a")
-            let kShared = Cache.ItemKey(profileId: nil, itemType: .flowLayout, itemId: "s")
-            _ = try await Cache.write(payload.encoded(), key: k1, dataVersion: 0) { _, _ in true }
-            _ = try await Cache.write(payload.encoded(), key: k2, dataVersion: 0) { _, _ in true }
-            _ = try await Cache.write(payload.encoded(), key: kShared, dataVersion: 0) { _, _ in true }
-
-            // Profile "p3" has no directory; both p1 and p2 are "other".
-            await Cache.removeOtherProfiles(userId("p3"))
-
-            let f1 = await filesExist(for: k1)
-            let f2 = await filesExist(for: k2)
-            let fs = await filesExist(for: kShared)
-            #expect(!f1.meta && !f1.body)
-            #expect(!f2.meta && !f2.body)
-            #expect(fs.meta && fs.body, "shared cache must always survive removeOtherProfiles")
+            #expect(!fm.fileExists(atPath: old.path))
+            #expect(fm.fileExists(atPath: unrelated.path))
+            #expect(fm.fileExists(atPath: file.path))
         }
 
         @Test func removeAll_deletes_root() async throws {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
+            let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
             let rootExistsBefore = FileManager.default.fileExists(atPath: root.path)
@@ -144,7 +124,7 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
+            let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
             await Cache.removeAll()
 
@@ -169,13 +149,75 @@ extension StorageCacheTests {
             defer { cleanupCacheTest(root) }
             // root not created yet (no writes). cleanup must not crash.
             await Cache.cleanup()
+            #expect(!FileManager.default.fileExists(atPath: root.path))
+        }
+
+        @Test @StorageActor
+        func cleanup_drops_profile_directories_without_migrating_and_preserves_shared_layout() throws {
+            let root = prepareCacheTest()
+            defer { cleanupCacheTest(root) }
+
+            let fm = FileManager.default
+            let body = try payload.encoded()
+            let profiles = [("P1", "flow_variants"), ("P2", "onboarding_variants")]
+            for (profile, type) in profiles {
+                let variants = root.appendingPathComponent(profile.sha256.hexString).appendingPathComponent(type)
+                try fm.createDirectory(at: variants, withIntermediateDirectories: true)
+                let file = variants.appendingPathComponent("X".sha256.hexString)
+                let meta = """
+                {"profile":"\(profile)","segment_id":"A","type":"\(type)","id":"X","format":1,
+                 "version":200,"size":\(body.count),"stored_at":1700000000,"last_accessed_at":1700000100}
+                """
+                try Data(meta.utf8).write(to: file.appendingPathExtension("meta"))
+                try body.write(to: file.appendingPathExtension("data"))
+            }
+
+            let layout = Cache.ItemKey(scope: .shared, itemType: .flowLayout, itemId: "L")
+            let layoutDir = root.appendingPathComponent("shared/flow_layout")
+            try fm.createDirectory(at: layoutDir, withIntermediateDirectories: true)
+            let layoutFile = layoutDir.appendingPathComponent("L".sha256.hexString)
+            let layoutMeta = """
+            {"type":"flow_layout","id":"L","format":1,"version":7,"size":\(body.count),
+             "stored_at":1700000000,"last_accessed_at":1700000100}
+            """
+            try Data(layoutMeta.utf8).write(to: layoutFile.appendingPathExtension("meta"))
+            try body.write(to: layoutFile.appendingPathExtension("data"))
+
+            Cache.cleanup()
+
+            for (profile, _) in profiles {
+                let directory = root.appendingPathComponent(profile.sha256.hexString)
+                #expect(!fm.fileExists(atPath: directory.path))
+            }
+            #expect(collectAllMeta().map(\.key) == [layout])
+            #expect(Cache.read(layout) == body)
+        }
+
+        @Test @StorageActor
+        func cleanup_never_pairs_files_with_different_eligibility() throws {
+            let root = prepareCacheTest()
+            defer { cleanupCacheTest(root) }
+
+            let plain = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "X")
+            let eligible = Cache.ItemKey(scope: .segment("A", eligible: true), itemType: .flowVariants, itemId: "X")
+            try Cache.write(payload.encoded(), key: plain, dataVersion: 1)
+            try Cache.write(payload.encoded(), key: eligible, dataVersion: 2)
+            removeBodyOnly(for: plain)
+            removeMetaOnly(for: eligible)
+            #expect(filesExist(for: plain) == (true, false))
+            #expect(filesExist(for: eligible) == (false, true))
+
+            Cache.cleanup()
+
+            #expect(filesExist(for: plain) == (false, false))
+            #expect(filesExist(for: eligible) == (false, false))
         }
 
         @Test func cleanup_removes_orphan_meta() async throws {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
+            let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
             await removeBodyOnly(for: key)
 
@@ -189,7 +231,7 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
+            let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
             await removeMetaOnly(for: key)
 
@@ -203,7 +245,7 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
+            let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
             await Cache.cleanup()
@@ -225,7 +267,7 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
+            let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
             try await writeRawBody(payload.encoded(), for: key)
 
             await Cache.cleanup()
@@ -233,14 +275,12 @@ extension StorageCacheTests {
             #expect(!files.body)
         }
 
-        @Test func cleanup_keeps_other_profile_directories() async throws {
-            // cleanup() does not touch foreign profile directories — that's
-            // removeOtherProfiles' job. cleanup only sanitizes structure.
+        @Test func cleanup_keeps_other_segment_directories() async throws {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let kCurrent = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
-            let kOther = Cache.ItemKey(profileId: "p2", itemType: .flow, itemId: "a")
+            let kCurrent = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
+            let kOther = Cache.ItemKey(scope: .segment("B", eligible: false), itemType: .flowVariants, itemId: "a")
             _ = try await Cache.write(payload.encoded(), key: kCurrent, dataVersion: 0) { _, _ in true }
             _ = try await Cache.write(payload.encoded(), key: kOther, dataVersion: 0) { _, _ in true }
 
@@ -257,13 +297,13 @@ extension StorageCacheTests {
             defer { cleanupCacheTest(root) }
 
             // Valid shared entry + orphan body in shared + stray unknown dir in shared.
-            let validShared = Cache.ItemKey(profileId: nil, itemType: .flowLayout, itemId: "ok")
-            let orphanShared = Cache.ItemKey(profileId: nil, itemType: .flowLayout, itemId: "orphan")
+            let validShared = Cache.ItemKey(scope: .shared, itemType: .flowLayout, itemId: "ok")
+            let orphanShared = Cache.ItemKey(scope: .shared, itemType: .flowLayout, itemId: "orphan")
             _ = try await Cache.write(payload.encoded(), key: validShared, dataVersion: 0) { _, _ in true }
             _ = try await Cache.write(payload.encoded(), key: orphanShared, dataVersion: 0) { _, _ in true }
             await removeMetaOnly(for: orphanShared)
 
-            let sharedDir = await Cache.directory(forProfileId: nil)
+            let sharedDir = await Cache.directory(for: .shared)
             let strayDir = sharedDir.appendingPathComponent("legacy_v0", isDirectory: true)
             try FileManager.default.createDirectory(at: strayDir, withIntermediateDirectories: true)
             try Data("stale".utf8).write(to: strayDir.appendingPathComponent("foo.data"))
@@ -285,7 +325,7 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
+            let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
             let strayFile = root.appendingPathComponent("README.txt")
@@ -298,20 +338,20 @@ extension StorageCacheTests {
             #expect(FileManager.default.fileExists(atPath: strayFile.path))
         }
 
-        @Test func cleanup_removes_unknown_item_type_directories_in_all_profiles() async throws {
+        @Test func cleanup_removes_unknown_item_type_directories_in_all_segments() async throws {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let k1 = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "a")
-            let k2 = Cache.ItemKey(profileId: "p2", itemType: .flow, itemId: "a")
+            let k1 = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "a")
+            let k2 = Cache.ItemKey(scope: .segment("B", eligible: false), itemType: .flowVariants, itemId: "a")
             _ = try await Cache.write(payload.encoded(), key: k1, dataVersion: 0) { _, _ in true }
             _ = try await Cache.write(payload.encoded(), key: k2, dataVersion: 0) { _, _ in true }
 
-            // Plant unknown ItemType directories in both profiles.
-            let profileDir1 = await Cache.directory(forProfileId: "p1")
-            let profileDir2 = await Cache.directory(forProfileId: "p2")
-            let strayDir1 = profileDir1.appendingPathComponent("legacy_v0", isDirectory: true)
-            let strayDir2 = profileDir2.appendingPathComponent("legacy_v0", isDirectory: true)
+            // Plant unknown ItemType directories in both segments.
+            let segmentDir1 = await Cache.directory(for: k1.scope)
+            let segmentDir2 = await Cache.directory(for: k2.scope)
+            let strayDir1 = segmentDir1.appendingPathComponent("legacy_v0", isDirectory: true)
+            let strayDir2 = segmentDir2.appendingPathComponent("legacy_v0", isDirectory: true)
             try FileManager.default.createDirectory(at: strayDir1, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: strayDir2, withIntermediateDirectories: true)
             try Data("stale".utf8).write(to: strayDir1.appendingPathComponent("foo.data"))

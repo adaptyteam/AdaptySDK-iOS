@@ -87,8 +87,8 @@ extension Backend.FallbackExecutor {
             withDecoder: AdaptyPlacement.Draw<Content>.placementVariationsDecoder(
                 withUserId: userId,
                 withPlacementId: placementId,
-                withRequestLocale: locale,
-                crossPlacementEligible: false
+                withAudienceCriteria: .defaultAudience,
+                withRequestLocale: locale
             )
         )
     }
@@ -96,7 +96,6 @@ extension Backend.FallbackExecutor {
     func preloadPlacementVariationsForDefaultAudience<Content: PlacementContent>(
         _ type: Content.Type,
         apiKeyPrefix: String,
-        userId: AdaptyUserId,
         placementId: String,
         locale: AdaptyLocale? = nil,
         disableServerCache: Bool,
@@ -111,10 +110,9 @@ extension Backend.FallbackExecutor {
             disableServerCache,
             timeoutInterval,
             withDecoder: AdaptyPlacement.Draw<Content>.persistPlacementVariations(
-                withUserId: userId,
                 withPlacementId: placementId,
-                withRequestLocale: locale,
-                crossPlacementEligible: false
+                withAudienceCriteria: .defaultAudience,
+                withRequestLocale: locale
             )
         )
     }

@@ -42,7 +42,7 @@ public extension Adapty {
         locale: String? = nil,
         fetchPolicy: AdaptyPlacementFetchPolicy = .default
     ) async throws(AdaptyError) -> AdaptyOnboarding {
-        let locale = locale.trimmed.nonEmptyOrNil.map { AdaptyLocale($0) } // ?? .defaultPlacementLocale
+        let locale = locale.trimmed.nonEmptyOrNil.map { AdaptyLocale($0) } ?? .defaultPlacementLocale
         let placementId = placementId.trimmed
         // TODO: throw error if placementId isEmpty
 
@@ -64,7 +64,6 @@ public extension Adapty {
 
     private func getPlacementForDefaultAudience<Content: PlacementContent>(
         _ type: Content.Type,
-
         _ placementId: String,
         locale: AdaptyLocale? = nil,
         _ fetchPolicy: AdaptyPlacementFetchPolicy
@@ -80,6 +79,7 @@ public extension Adapty {
         if !isTestUser, let draw = await Cache.readPlacement(
             type,
             placementId: placementId,
+            segmentId: nil,
             locale: locale,
             fetchPolicy: fetchPolicy,
             for: userId
@@ -106,10 +106,11 @@ public extension Adapty {
         if let draw = await Cache.readPlacement(
             type,
             placementId: placementId,
+            segmentId: nil,
             locale: locale,
             fetchPolicy: .returnCacheDataElseLoad,
             for: userId,
-            fallbackFile: Adapty.fallbackPlacements
+            useFallbackFile: Adapty.fallbackPlacements
         ) {
             Adapty.trackEventIfNeed(draw)
             return draw.content

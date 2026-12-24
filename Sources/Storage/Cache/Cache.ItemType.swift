@@ -21,9 +21,8 @@ extension Cache.ItemType {
     @inlinable
     var schemaVersion: Int {
         switch self {
-        case .flow, .flowVariants: 1
-        case .flowLayout: 1
-        case .onboarding, .onboardingVariants: 1
+        case .flowVariants, .onboardingVariants: 2
+        case .flow, .flowLayout, .onboarding: 1
         }
     }
 }

@@ -43,7 +43,7 @@ public extension Adapty {
             let placementId = $0.trimmed
             return placementId.isEmpty ? nil : placementId
         })
-        let locale = locale.trimmed.nonEmptyOrNil.map { AdaptyLocale($0) }
+        let locale = locale.trimmed.nonEmptyOrNil.map { AdaptyLocale($0) } ?? .defaultPlacementLocale
         let loadTimeout = (loadTimeout.map(AdaptyDuration.seconds) ?? .defaultLoadPlacementTimeout).allowedLoadPlacementTimeout
 
         let logParams: EventParameters = [
@@ -82,12 +82,11 @@ public extension Adapty {
 
         do {
             preloaded = try await withThrowingTimeout(max(loadTimeout - .milliseconds(500), .milliseconds(500))) {
-                let (createdUserId, createdIsTestUser, segmentId) = try await { @AdaptyActor in
+                let (createdUserId, createdIsTestUser) = try await { @AdaptyActor in
                     let manager = try await self.createdProfileManager
                     return (
                         manager.userId,
-                        manager.isTestUser,
-                        manager.segmentId
+                        manager.isTestUser
                     )
                 }()
 
@@ -98,11 +97,10 @@ public extension Adapty {
 
                 isTestUser = createdIsTestUser
 
-                return await self.preloadBackendPlacementsWithRepeatWrongSegmentId(
+                return try await self.preloadBackendPlacementsWithRepeatWrongSegmentId(
                     type,
                     placementIds,
                     locale,
-                    segmentId,
                     userId,
                     isTestUser
                 )
@@ -150,50 +148,41 @@ public extension Adapty {
         _ type: (some PlacementContent).Type,
         _ placementIds: Set<String>,
         _ locale: AdaptyLocale?,
-        _ segmentId: String,
         _ userId: AdaptyUserId,
         _ isTestUser: Bool
-    ) async -> [String: HTTPError?] {
+    ) async throws -> [String: HTTPError?] {
         guard placementIds.isNotEmpty else { return [:] }
 
-        var segmentId = segmentId
-
-        var results = await preloadBackendPlacements(
+        var results = try await preloadBackendPlacements(
             type,
             placementIds,
             locale,
-            segmentId,
             userId,
             isTestUser
         )
 
         repeat {
-            let hasWrongSegmentIdError = results.values.contains {
-                guard $0.option.isUseSegmentId, let error = $0.error else { return false }
-                return Backend.wrongProfileSegmentId(error)
+            let rejectedSegments = results.values.compactMap { result -> String? in
+                guard let error = result.error, Backend.wrongProfileSegmentId(error) else { return nil }
+                return result.audienceCriteria?.segmentId
             }
 
-            guard hasWrongSegmentIdError else { break }
-            guard let manager = try? profileManager(withProfileId: userId).orThrows() else { break }
+            guard !rejectedSegments.isEmpty else { break }
+            let manager = try profileManager(withProfileId: userId).orThrows()
             var currentSegmentId = manager.segmentId
-            if currentSegmentId == segmentId {
-                let refreshedSegmentId = await manager.fetchSegmentId()
-                guard refreshedSegmentId != segmentId else { break }
-                currentSegmentId = refreshedSegmentId
+            if rejectedSegments.contains(currentSegmentId) {
+                _ = await manager.fetchProfile()
+                currentSegmentId = try profileManager(withProfileId: userId).orThrows().segmentId
+                guard !rejectedSegments.contains(currentSegmentId) else { break }
             }
 
-            let segmentBasedPlacementIds = Set(
-                results.compactMap { $0.value.option.isUseSegmentId ? $0.key : nil }
-            )
+            let outdatedIds = Self.outdatedPreloadPlacementIds(results, currentSegmentId: currentSegmentId)
+            log.verbose("preloadPlacements: current segmentId = \(currentSegmentId), reloading \(outdatedIds.count) placement(s)")
 
-            log.verbose("preloadPlacements: segmentId changed from \(segmentId) to \(currentSegmentId), reloading \(segmentBasedPlacementIds.count) placement(s)")
-
-            segmentId = currentSegmentId
-            let reloaded = await preloadBackendPlacements(
+            let reloaded = try await preloadBackendPlacements(
                 type,
-                segmentBasedPlacementIds,
+                outdatedIds,
                 locale,
-                segmentId,
                 userId,
                 isTestUser
             )
@@ -205,36 +194,30 @@ public extension Adapty {
         return results.mapValues { $0.error }
     }
 
-    private struct LoadOption: OptionSet {
-        let rawValue: Int
-
-        static let useSegmentId = LoadOption(rawValue: 1 << 0)
-        static let useCrossPlacementEligible = LoadOption(rawValue: 1 << 1)
-
-        var isUseSegmentId: Bool {
-            contains(.useSegmentId)
-        }
-
-        var crossPlacementEligible: Bool {
-            contains(.useCrossPlacementEligible)
-        }
+    nonisolated internal static func outdatedPreloadPlacementIds(
+        _ results: [String: (audienceCriteria: AdaptyPlacement.AudienceCriteria?, error: HTTPError?)],
+        currentSegmentId: String
+    ) -> Set<String> {
+        Set(results.compactMap { placementId, result in
+            guard let criteria = result.audienceCriteria, criteria.segmentId != currentSegmentId else { return nil }
+            return placementId
+        })
     }
 
     private func preloadBackendPlacements(
         _ type: (some PlacementContent).Type,
         _ placementIds: Set<String>,
         _ locale: AdaptyLocale?,
-        _ segmentId: String,
         _ userId: AdaptyUserId,
         _ isTestUser: Bool
-    ) async -> [String: (option: LoadOption, error: HTTPError?)] {
+    ) async throws -> [String: (audienceCriteria: AdaptyPlacement.AudienceCriteria?, error: HTTPError?)] {
         guard placementIds.isNotEmpty else { return [:] }
 
         let session = httpSession
         let apiKeyPrefix = apiKeyPrefix
 
-        return await withTaskGroup(
-            of: (placementId: String, option: LoadOption, error: HTTPError?).self
+        return try await withThrowingTaskGroup(
+            of: (placementId: String, audienceCriteria: AdaptyPlacement.AudienceCriteria?, error: HTTPError?).self
         ) { group in
             let crossPlacementState = await CrossPlacementStorage.state(for: userId)
             let crossPlacementEligible = crossPlacementState?.canParticipateInABTest ?? false
@@ -251,19 +234,17 @@ public extension Adapty {
                                 locale: locale,
                                 disableServerCache: isTestUser
                             )
-                            return (placementId, [], nil)
+                            return (placementId, nil, nil)
                         } catch {
-                            return (placementId, [], error)
+                            return (placementId, nil, error)
                         }
                     }
                 } else {
-                    group.addTask {
-                        let option: LoadOption =
-                            if crossPlacementEligible {
-                                [.useSegmentId, .useCrossPlacementEligible]
-                            } else {
-                                .useSegmentId
-                            }
+                    group.addTask { @AdaptyActor @Sendable in
+                        let audienceCriteria = AdaptyPlacement.AudienceCriteria(
+                            segmentId: try self.profileManager(withProfileId: userId).orThrows().segmentId,
+                            crossPlacementEligible: crossPlacementEligible
+                        )
                         do throws(HTTPError) {
                             try await session.preloadPlacementVariations(
                                 type,
@@ -271,22 +252,21 @@ public extension Adapty {
                                 userId: userId,
                                 placementId: placementId,
                                 locale: locale,
-                                segmentId: segmentId,
-                                crossPlacementEligible: crossPlacementEligible,
+                                audienceCriteria: audienceCriteria,
                                 disableServerCache: isTestUser
                             )
-                            return (placementId, option, nil)
+                            return (placementId, audienceCriteria, nil)
                         } catch {
-                            return (placementId, option, error)
+                            return (placementId, audienceCriteria, error)
                         }
                     }
                 }
             }
 
-            var result = [String: (LoadOption, HTTPError?)]()
+            var result = [String: (AdaptyPlacement.AudienceCriteria?, HTTPError?)]()
             result.reserveCapacity(placementIds.count)
-            for await (placementId, option, error) in group {
-                result[placementId] = (option, error)
+            for try await (placementId, audienceCriteria, error) in group {
+                result[placementId] = (audienceCriteria, error)
             }
             return result
         }

@@ -68,8 +68,6 @@ extension Cache {
         _ newData: Data,
         key: ItemKey,
         locale: AdaptyLocale? = nil,
-        eligibleCrossABtest: Bool = false,
-        segmentId: String? = nil,
         dataVersion: Int,
         accept: (@Sendable (_ new: Meta, _ existing: Meta) -> Bool)? = nil,
         decode: @StorageActor (Meta, Data) throws -> T
@@ -79,8 +77,6 @@ extension Cache {
             key: key,
             size: newData.count,
             locale: locale,
-            eligibleCrossABtest: eligibleCrossABtest,
-            segmentId: segmentId,
             dataVersion: dataVersion,
             storedAt: now,
             lastAccessedAt: now

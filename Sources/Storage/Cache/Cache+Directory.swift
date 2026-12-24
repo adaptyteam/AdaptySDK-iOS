@@ -12,6 +12,7 @@ extension Cache {
     static let metaFileExtension = "meta"
     static let dataFileExtension = "data"
     static let sharedDirectoryName = "shared"
+    static let segmentDirectoryPrefix = "segment-"
 
     static var rootDirectory: URL = {
         let fm = fileManager
@@ -25,27 +26,42 @@ extension Cache {
             )
         ) ?? fm.temporaryDirectory
 
-        return caches
-            .appendingPathComponent("sdk.adapty.io", isDirectory: true)
+        return rootDirectory(in: caches, bundleIdentifier: Environment.Application.bundleIdentifier)
     }()
 
-    @inlinable
-    static func directoryName(forProfileId profileId: String?) -> String {
-        guard let profileId else {
-            return sharedDirectoryName
+    static func rootDirectory(in caches: URL, bundleIdentifier: String?) -> URL {
+        #if os(macOS)
+        // Unsandboxed macOS apps share the user's Caches directory.
+        var caches = caches
+        if let bundleIdentifier = bundleIdentifier.nonEmptyOrNil {
+            caches.appendPathComponent(bundleIdentifier, isDirectory: true)
         }
-        return profileId.sha256.hexString
+        #endif
+        return caches.appendingPathComponent("sdk.adapty.io", isDirectory: true)
     }
 
     @inlinable
-    static func directory(forProfileId profileId: String?) -> URL {
+    static func segmentDirectoryName(_ segmentId: String) -> String {
+        segmentDirectoryPrefix + segmentId.sha256.hexString
+    }
+
+    @inlinable
+    static func directoryName(for scope: ItemKey.Scope) -> String {
+        switch scope {
+        case let .segment(segmentId, _): segmentDirectoryName(segmentId)
+        case .shared: sharedDirectoryName
+        }
+    }
+
+    @inlinable
+    static func directory(for scope: ItemKey.Scope) -> URL {
         rootDirectory
-            .appendingPathComponent(directoryName(forProfileId: profileId), isDirectory: true)
+            .appendingPathComponent(directoryName(for: scope), isDirectory: true)
     }
 
     @inlinable
-    static func directory(forProfileId profileId: String?, itemType: Cache.ItemType) -> URL {
-        directory(forProfileId: profileId)
+    static func directory(for scope: ItemKey.Scope, itemType: Cache.ItemType) -> URL {
+        directory(for: scope)
             .appendingPathComponent(itemType.rawValue, isDirectory: true)
     }
 }

@@ -94,7 +94,7 @@ enum Storage {
 
         guard clearData else { return false }
         ProfileStorage.clearProfile()
-        await EventsStorage.clearAll()
+        await Adapty.eventsManager.clear()
         await BackendProductInfoStorage.clear()
         await PurchasePayloadStorage.clear()
         AdaptyAttributionStorage.clear()

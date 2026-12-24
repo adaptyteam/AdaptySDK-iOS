@@ -35,14 +35,16 @@ final class EventCollectionStorage {
         self.events = events
     }
 
-    func getEvents(limit: Int, blackList: Set<String>) -> (elements: [Data], endIndex: Int)? {
+    func getEvents(limit: Int, blackList: Set<String>) -> (elements: [Data], endIndex: Int, lastCounter: Int)? {
         guard limit > 0, events.isNotEmpty else { return nil }
         var elements = [Data]()
         var count = 0
+        var lastCounter = 0
 
         for event in events.elements {
             guard elements.count < limit else { break }
             count += 1
+            lastCounter = event.counter
             if !blackList.contains(event.name) {
                 elements.append(event.data)
             } else {
@@ -50,10 +52,11 @@ final class EventCollectionStorage {
             }
         }
 
-        return (elements, events.endIndex(count))
+        return (elements, events.endIndex(count), lastCounter)
     }
 
-    func add(_ event: Event.Unpacked) throws {
+    @discardableResult
+    func add(_ event: Event.Unpacked) throws -> Int {
         let event = try Event.Packed(from: event, counter: storage.eventsCount)
         storage.incrementEventCount()
         let old = events.elements.first
@@ -62,6 +65,13 @@ final class EventCollectionStorage {
             log.verbose("Event \(old.name) #\(old.counter) deleted due to exceeded the limit of \(Constants.limitEvents)")
         }
         storage.setEvents(events.elements.map(\.data))
+        return event.counter
+    }
+
+    /// Keeps startIndex moving forward, so indexes taken by an in-flight send stay harmless.
+    func clear() {
+        events.removeAll()
+        storage.clear()
     }
 
     func subtract(newStartIndex: Int) {

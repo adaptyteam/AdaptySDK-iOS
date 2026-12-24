@@ -41,6 +41,7 @@ final class LifecycleManager {
 
         subscribeForLifecycleEvents()
         subscribeForStorefrontUpdate()
+        subscribeForHighPriorityEventsSent()
         profileUpdateRegularTask = scheduleProfileUpdate(skipFirstSleep: false)
         scheduleIDFAUpdate()
     }
@@ -49,6 +50,17 @@ final class LifecycleManager {
         Task { @AdaptyActor [weak self] in
             for await value in AdaptyStorefront.updates {
                 self?.newStorefrontCountryAvailable = value.countryCode
+            }
+        }
+    }
+
+    /// Delivered attribution / integration events change the profile on the server (e.g. its segment).
+    private func subscribeForHighPriorityEventsSent() {
+        Task { @AdaptyActor in
+            let signals = await Adapty.eventsManager.highPriorityEventsSentSignals
+            for await counter in signals {
+                log.verbose("LifecycleManager: high priority events sent up to #\(counter), refresh profile")
+                _ = await Adapty.optionalSDK?.profileManager?.fetchProfile()
             }
         }
     }

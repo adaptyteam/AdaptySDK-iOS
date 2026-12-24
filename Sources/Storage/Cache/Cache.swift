@@ -9,7 +9,7 @@ import Foundation
 
 @StorageActor
 enum Cache {
-    static var maxBytes: Int = 20 * 1024 * 1024
+    static var maxBytes: Int = 40 * 1024 * 1024
     /// How long a freshly-written entry is protected from LRU eviction,
     /// counted from `storedAt`. 15 min covers a typical user session plus
     /// a short return from background, while keeping `maxBytes` a meaningful
@@ -20,9 +20,8 @@ enum Cache {
     /// Upper-bound estimate of the total data-file size under `rootDirectory`.
     /// **Never underestimates** — actual size is always ≤ this value.
     /// `nil` → not computed yet (cold start / reset in tests).
-    /// Maintained via deltas on write. Bulk-remove operations (`removeOtherProfiles`/
-    /// `cleanup`) intentionally do **not** update it — an extra overestimate
-    /// is safe, since `enforceCacheSizeLimit()` will recompute the exact value
+    /// Maintained via deltas on write. Cleanup can leave an overestimate,
+    /// which is safe since `enforceCacheSizeLimit()` recomputes the exact value
     /// on the next overflow. `removeAll` resets it to 0 directly.
     static var totalBytesUpperBound: Int?
 

@@ -86,12 +86,12 @@ extension HTTPHeaders {
         updateOrRemoveValue(version, forKey: Backend.Request.onboardingUIVersionHeaderKey)
     }
 
-    func setCrossPlacementEligibility(_ enabled: Bool) -> Self {
-        updateOrRemoveValue(enabled ? "true" : "false", forKey: Backend.Request.crossPlacementEligibilityHeaderKey)
-    }
-
-    func setSegmentId(_ id: String?) -> Self {
-        updateOrRemoveValue(id, forKey: Backend.Request.segmentIdHeaderKey)
+    func setAudienceCriteria(_ audienceCriteria: AdaptyPlacement.AudienceCriteria) -> Self {
+        updateOrRemoveValue(
+            audienceCriteria.crossPlacementEligible ? "true" : "false", forKey: Backend.Request.crossPlacementEligibilityHeaderKey
+        ).updateOrRemoveValue(
+            audienceCriteria.segmentId, forKey: Backend.Request.segmentIdHeaderKey
+        )
     }
 
     func setBackendResponseHash(_ hash: String?) -> Self {

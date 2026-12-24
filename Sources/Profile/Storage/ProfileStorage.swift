@@ -181,7 +181,6 @@ final class ProfileStorage {
 
         Task { @StorageActor in
             let userId = await ProfileStorage.userId
-            Cache.removeOtherProfiles(userId)
             CrossPlacementStorage.removeOtherProfiles(userId)
         }
     }
