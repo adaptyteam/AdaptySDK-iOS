@@ -14,32 +14,70 @@ enum ScrollActionKind {
     case footer
 }
 
-private struct ScrollThrottleState {
-    var lastFireTime: Date = .distantPast
-    var lastFireProgress: Double = -1.0
+/// Sends the positions of a scroll as often as the screen can take them, see
+/// `ScrollProgressPacing`. The last one is always sent, even if the scroll stops in a pause.
+@MainActor
+private final class ScrollProgressSender {
+    private var pacing = ScrollProgressPacing()
+    private var latest: (progress: Double, send: (Double) -> Void)?
+    private var postponed: DispatchWorkItem?
+    private var observer: CFRunLoopObserver?
 
-    private static let minTimeInterval: TimeInterval = 0.1
-    private static let minProgressDelta: Double = 0.01
+    func submit(_ progress: Double, send: @escaping (Double) -> Void) {
+        latest = (progress, send)
+        sendLatest()
+    }
 
-    mutating func shouldFire(progress: Double) -> Bool {
-        let progressDelta = abs(progress - lastFireProgress)
-        guard progressDelta > 0 else { return false }
+    func cancel() {
+        latest = nil
+        postponed?.cancel()
+        postponed = nil
+    }
 
-        // Always fire at boundaries (0.0 and 1.0) to guarantee
-        // the UI reflects the final scroll position
-        let atBoundary = progress <= 0.0 || progress >= 1.0
+    private func sendLatest() {
+        postponed?.cancel()
+        postponed = nil
+        guard let latest else { return }
 
-        let now = Date()
-        let timeDelta = now.timeIntervalSince(lastFireTime)
-
-        guard atBoundary || (timeDelta >= Self.minTimeInterval &&
-              progressDelta >= Self.minProgressDelta) else {
-            return false
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let delay = pacing.delay(of: latest.progress, at: now) else { return }
+        guard delay <= 0 else {
+            let item = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.sendLatest() }
+            }
+            postponed = item
+            // While the scroll moves, its next position comes with the next frame. This one
+            // is for a scroll that has stopped: between frames it would cost one more.
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + ScrollProgressPacing.maxPause, execute: item)
+            return
         }
 
-        lastFireTime = now
-        lastFireProgress = progress
-        return true
+        pacing.didSend(latest.progress, at: now)
+        measureCost()
+        latest.send(latest.progress)
+    }
+
+    /// SwiftUI updates the screen later than the variable is set, before the main run loop
+    /// goes to sleep. The time of the thread and not of the clock: the loop may have slept
+    /// in between.
+    private func measureCost() {
+        guard observer == nil else { return }
+        let start = Self.threadTime
+        let observer = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity.beforeWaiting.rawValue, false, .max
+        ) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.observer = nil
+                self.pacing.didMeasure(cost: Self.threadTime - start)
+            }
+        }
+        self.observer = observer
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    private static var threadTime: TimeInterval {
+        Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9
     }
 }
 
@@ -52,7 +90,7 @@ private struct ScrollProgressTrackerModifier: ViewModifier {
     @EnvironmentObject var stateViewModel: AdaptyUIStateViewModel
     @Environment(\.adaptyScreenInstance) var screen: VS.ScreenInstance
 
-    @State private var throttleState = ScrollThrottleState()
+    @State private var sender = ScrollProgressSender()
 
     private var scrollVariable: VC.Variable? {
         switch kind {
@@ -88,6 +126,7 @@ private struct ScrollProgressTrackerModifier: ViewModifier {
                             let progress = min(max(offset / scrollableHeight, 0.0), 1.0)
                             handleProgressChange(progress, variable: variable)
                         }
+                        .onDisappear { sender.cancel() }
                 }
             }
     }
@@ -99,13 +138,13 @@ private struct ScrollProgressTrackerModifier: ViewModifier {
     }
 
     private func handleProgressChange(_ progress: Double, variable: VC.Variable) {
-        guard throttleState.shouldFire(progress: progress) else { return }
-
-        stateViewModel.setScrollProgress(
-            progress,
-            variable: variable,
-            screen: screen
-        )
+        sender.submit(progress) { [stateViewModel, screen] progress in
+            stateViewModel.setScrollProgress(
+                progress,
+                variable: variable,
+                screen: screen
+            )
+        }
     }
 }
 
