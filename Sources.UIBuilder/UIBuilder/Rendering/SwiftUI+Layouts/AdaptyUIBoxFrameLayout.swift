@@ -69,11 +69,24 @@ struct AdaptyUIBoxFrameLayout: Layout {
     /// show its content in less. Set where the box is an item of a `flex_stack`,
     /// see `AdaptyUIStackItemAxes`.
     var contentAtZero: Axis.Set = []
+    /// The axes on which the box is an item of a `row`, a `column` or a `flex`
+    /// whose cell sets its length: a `flexible` box takes the cell there instead
+    /// of its content's answer. See `AdaptyUIStackItemAxes`.
+    var cellAxes: Axis.Set = []
+    /// In a cell of a `flex`, which marks both axes as it picks its axis in the
+    /// layout pass: the axis it picked, the only one its cell sets.
+    var flexAxis: AdaptyUIFlexAxis?
     /// The axes on which a `fill` box offered no length answers none of its own:
     /// it adds nothing to the stack it is an item of, and takes the length the
     /// stack's other items set when the stack is placed with it. Set where the
     /// stack is sized by a `hug` box across its axis, see `AdaptyUIStackView`.
     var yielding: Axis.Set = []
+
+    private func inCell(_ axis: Axis) -> Bool {
+        guard cellAxes.contains(axis == .horizontal ? .horizontal : .vertical) else { return false }
+        guard let picked = flexAxis?.axis else { return true }
+        return picked == axis
+    }
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -92,6 +105,7 @@ struct AdaptyUIBoxFrameLayout: Layout {
                 grows: growsWithContent.contains(.horizontal),
                 hugGrows: false,
                 contentAtZero: contentAtZero.contains(.horizontal),
+                inCell: inCell(.horizontal),
                 yields: yielding.contains(.horizontal)
             )
             // A text that hugs its width wraps at that width, not at the one it was
@@ -114,6 +128,7 @@ struct AdaptyUIBoxFrameLayout: Layout {
                     grows: growsWithContent.contains(.vertical),
                     hugGrows: growsWithContent.contains(.vertical),
                     contentAtZero: contentAtZero.contains(.vertical),
+                    inCell: inCell(.vertical),
                     yields: yielding.contains(.vertical)
                 ))
             )
@@ -246,6 +261,7 @@ struct AdaptyUIBoxFrameLayout: Layout {
         grows: Bool,
         hugGrows: Bool,
         contentAtZero: Bool,
+        inCell: Bool = false,
         yields: Bool
     ) -> CGFloat {
         guard let sizing else { return child }
@@ -256,7 +272,7 @@ struct AdaptyUIBoxFrameLayout: Layout {
             case .hug: hugGrows ? ideal : min(ideal, child, proposed ?? child)
             // A `fill` that yields takes exactly what the stack across it sets,
             // even where it is also an item of a stack further up along this axis.
-            case .flexible: child
+            case .flexible: inCell ? proposed ?? child : child
             case .fill where yields: proposed ?? 0
             case .fill: grows ? max(child, proposed ?? child) : proposed ?? child
             }

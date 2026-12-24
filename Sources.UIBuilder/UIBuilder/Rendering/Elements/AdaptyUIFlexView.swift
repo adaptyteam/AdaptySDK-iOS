@@ -22,6 +22,8 @@ struct AdaptyUIFlexView<ScreenHolderContent: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection: LayoutDirection
     @Environment(\.adaptyElementPool) private var elementPool: [VC.Element]
 
+    @State private var flexAxis = AdaptyUIFlexAxis()
+
     private let flex: VC.Flex
     private let screenHolderBuilder: () -> ScreenHolderContent
 
@@ -56,13 +58,15 @@ struct AdaptyUIFlexView<ScreenHolderContent: View>: View {
             huggedAxes: huggedAxes,
             unspecifiedAxes: unspecifiedAxes,
             row: weighted(.horizontal, flex.width, flex.horizontalSpacing),
-            column: weighted(.vertical, flex.height, flex.verticalSpacing)
+            column: weighted(.vertical, flex.height, flex.verticalSpacing),
+            flexAxis: flexAxis
         ) {
             // The direction is chosen in the layout pass, after the environment
             // is set, so a cell of a fixed length cannot declare that it hands a
             // length down: under a scroll a `switch`, `flex` or `flex_stack` in it
             // compares `available_*` with the screen on that axis.
             AdaptyUIWeightedItemsView(items: flex.items, axis: nil, screenHolderBuilder: screenHolderBuilder)
+                .environment(\.adaptyFlexAxis, flexAxis)
         }
     }
 

@@ -112,6 +112,12 @@ struct BoxFrameLayoutTests {
             (Sizing(mode: .hug, min: 200, max: 150), 300, 200),
             (Sizing(mode: .hug, max: 150), nil, 100),
             (Sizing(mode: .hug), 60, 60),
+            // flexible takes the child's answer to the proposal
+            (Sizing(mode: .flexible), 300, 100),
+            (Sizing(mode: .flexible), nil, 100),
+            (Sizing(mode: .flexible, max: 80), 300, 80),
+            (Sizing(mode: .flexible, min: 150), 300, 150),
+            (Sizing(mode: .flexible, min: 200, max: 150), 300, 200),
         ] as [(Sizing, CGFloat?, CGFloat)]
     )
     func length(sizing: Sizing, proposed: CGFloat?, expected: CGFloat) throws {
@@ -150,6 +156,37 @@ struct BoxFrameLayoutTests {
         let box = try #require(frames.box)
         #expect(box.height == expected)
         #expect(try #require(frames.child).height == expected)
+    }
+
+    /// A `flexible` box hands its content the proposal: content that takes the
+    /// offer fills it up to `max`, content with a width of its own keeps it. In
+    /// a cell that sets its length the box takes the cell, whatever its content.
+    @available(iOS 16.0, *)
+    @Test(
+        "flexible box takes its content's answer, or the cell it sits in",
+        arguments: [
+            // content that takes the offer
+            (Sizing(mode: .flexible), CGFloat?(nil), Axis.Set(), CGFloat(300), CGFloat(300)),
+            (Sizing(mode: .flexible, max: 150), nil, [], 300, 150),
+            // content of 100 in a cell of 300
+            (Sizing(mode: .flexible), 100, [], 300, 100),
+            (Sizing(mode: .flexible), 100, .horizontal, 300, 300),
+            (Sizing(mode: .flexible, max: 150), 100, .horizontal, 300, 150),
+            (Sizing(mode: .flexible), 100, .vertical, 300, 100),
+            // content of 100 in a cell of 40
+            (Sizing(mode: .flexible), 100, .horizontal, 40, 40),
+        ] as [(Sizing, CGFloat?, Axis.Set, CGFloat, CGFloat)]
+    )
+    func flexible(sizing: Sizing, childWidth: CGFloat?, cellAxes: Axis.Set, proposed: CGFloat, expected: CGFloat) throws {
+        let frames = Frames()
+        Self.render(
+            Root(proposal: ProposedViewSize(width: proposed, height: 20), frames: frames) {
+                AdaptyUIBoxFrameLayout(width: sizing, height: nil, alignment: .topLeading, cellAxes: cellAxes) {
+                    ChildProbe(frames: frames) { Color.red.frame(width: childWidth, height: 20) }
+                }
+            }
+        )
+        #expect(try #require(frames.box).width == expected)
     }
 
     /// A child that answers less than the proposal is placed with the proposal it
@@ -583,6 +620,39 @@ struct BoxFrameLayoutTests {
 
         let child = try #require(frames.child)
         #expect(child.height == 300)
+    }
+
+    /// A box nested in an item of a `flex`, which passes the cell down on one
+    /// axis only, still takes the cell only along the axis the `flex` picked.
+    /// Outside a `flex` the cell of a `row` sets it.
+    @available(iOS 16.0, *)
+    @Test(
+        "flexible box in a flex cell takes the cell only along the flex's axis",
+        arguments: [
+            (Axis?.some(.vertical), CGFloat(80)),
+            (.horizontal, 300),
+            (nil, 300),
+        ] as [(Axis?, CGFloat)]
+    )
+    func flexibleInFlexCell(picked: Axis?, expected: CGFloat) throws {
+        let frames = Frames()
+        let flexAxis = AdaptyUIFlexAxis()
+        flexAxis.axis = picked
+        let box = VC.Box(
+            width: .flexible(min: nil, max: nil),
+            height: nil,
+            horizontalAlignment: .leading,
+            verticalAlignment: .top,
+            content: nil
+        )
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 300, height: 60), frames: frames) {
+                Color.red.frame(width: 80, height: 20)
+                    .rangedFrame(box: box, stackItemAxes: .cellHorizontal)
+                    .environment(\EnvironmentValues.adaptyFlexAxis, picked == nil ? nil : flexAxis)
+            }
+        )
+        #expect(try #require(frames.box).width == expected)
     }
     #endif
 }

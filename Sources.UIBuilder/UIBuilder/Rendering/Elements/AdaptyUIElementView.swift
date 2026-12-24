@@ -35,11 +35,24 @@ struct AdaptyUIStackItemAxes: OptionSet, Sendable {
     static let vertical = Self(rawValue: 1 << 1)
     static let flexHorizontal = Self(rawValue: 1 << 2)
     static let flexVertical = Self(rawValue: 1 << 3)
+    /// The cell of a `row`, a `column` or a `flex` sets the item's length on
+    /// this axis, as a cell does on Android, and a `flexible` box takes it.
+    static let cellHorizontal = Self(rawValue: 1 << 4)
+    static let cellVertical = Self(rawValue: 1 << 5)
 
     /// Either kind of stack along the width, and along the height.
     static let width: Self = [.horizontal, .flexHorizontal]
     static let height: Self = [.vertical, .flexVertical]
     static let flex: Self = [.flexHorizontal, .flexVertical]
+    static let cell: Self = [.cellHorizontal, .cellVertical]
+
+    /// The axes on which a cell sets the item's length.
+    var cellAxes: Axis.Set {
+        var axes: Axis.Set = []
+        if contains(.cellHorizontal) { axes.insert(.horizontal) }
+        if contains(.cellVertical) { axes.insert(.vertical) }
+        return axes
+    }
 
     /// The axes along which a `flex_stack` may run.
     var flexAxes: Axis.Set {
@@ -86,8 +99,8 @@ private extension VC.Box {
             }
         }
         var axes: AdaptyUIStackItemAxes = []
-        if passesOn(width) { axes.formUnion(.width) }
-        if passesOn(height) { axes.formUnion(.height) }
+        if passesOn(width) { axes.formUnion([.width, .cellHorizontal]) }
+        if passesOn(height) { axes.formUnion([.height, .cellVertical]) }
         return axes
     }
 }
@@ -138,7 +151,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                 stack,
                 screenHolderBuilder: screenHolderBuilder
             )
-            .environment(\.adaptyStackItemAxes, stackItemAxes.union(stack.type.itemAxes))
+            .environment(\.adaptyStackItemAxes, stackItemAxes.subtracting(.cell).union(stack.type.itemAxes))
             .alignmentBarrier()
         case let .text(text, _):
             AdaptyUITextView(text)
@@ -166,7 +179,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                         stack,
                         screenHolderBuilder: screenHolderBuilder
                     )
-                    .environment(\.adaptyStackItemAxes, stackItemAxes.union(stack.type.itemAxes))
+                    .environment(\.adaptyStackItemAxes, stackItemAxes.subtracting(.cell).union(stack.type.itemAxes))
                 } else {
                     AdaptyUIWeightedView(
                         axis: .horizontal,
@@ -193,7 +206,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                         stack,
                         screenHolderBuilder: screenHolderBuilder
                     )
-                    .environment(\.adaptyStackItemAxes, stackItemAxes.union(stack.type.itemAxes))
+                    .environment(\.adaptyStackItemAxes, stackItemAxes.subtracting(.cell).union(stack.type.itemAxes))
                 } else {
                     AdaptyUIWeightedView(
                         axis: .vertical,
@@ -229,7 +242,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
                 flexStack,
                 screenHolderBuilder: screenHolderBuilder
             )
-            .environment(\.adaptyStackItemAxes, stackItemAxes.union(.flex))
+            .environment(\.adaptyStackItemAxes, stackItemAxes.subtracting(.cell).union(.flex))
         case let .toggle(toggle, _):
             AdaptyUIToggleView(toggle)
         case let .timer(timer, _):

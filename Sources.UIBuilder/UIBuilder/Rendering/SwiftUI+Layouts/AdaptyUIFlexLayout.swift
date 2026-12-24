@@ -5,6 +5,24 @@
 
 import SwiftUI
 
+/// The axis a `flex` lays its items out along, written by `AdaptyUIFlexLayout`
+/// once it picks it and read by the boxes in its cells in the same layout pass:
+/// the cell sets an item's length only along that axis.
+final class AdaptyUIFlexAxis: @unchecked Sendable {
+    var axis: Axis?
+}
+
+struct AdaptyUIFlexAxisKey: EnvironmentKey {
+    static let defaultValue: AdaptyUIFlexAxis? = nil
+}
+
+extension EnvironmentValues {
+    var adaptyFlexAxis: AdaptyUIFlexAxis? {
+        get { self[AdaptyUIFlexAxisKey.self] }
+        set { self[AdaptyUIFlexAxisKey.self] = newValue }
+    }
+}
+
 /// Lays out the items of a `Flex` as a row or as a column, chosen from the
 /// proposal of the same layout pass.
 ///
@@ -26,6 +44,8 @@ struct AdaptyUIFlexLayout: Layout {
     var unspecifiedAxes: Axis.Set = []
     let row: AdaptyUIWeightedLayout
     let column: AdaptyUIWeightedLayout
+    /// Receives the axis picked, see `AdaptyUIFlexAxis`.
+    var flexAxis: AdaptyUIFlexAxis?
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -79,10 +99,13 @@ struct AdaptyUIFlexLayout: Layout {
             orientation: orientation,
             naturalSize: {
                 var cache: Void = ()
+                // The cells measured here are those of the default direction.
+                flexAxis?.axis = direction == .horizontal ? .horizontal : .vertical
                 return (direction == .horizontal ? row : column)
                     .sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
             }
         )
+        flexAxis?.axis = chosen == .horizontal ? .horizontal : .vertical
         return chosen == .horizontal ? row : column
     }
 }
