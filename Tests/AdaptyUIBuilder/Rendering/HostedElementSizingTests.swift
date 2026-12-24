@@ -141,6 +141,12 @@ struct HostedElementSizingTests {
         #expect(harness.model.idealWidth == 100)
         #expect(harness.model.answer(ProposedViewSize(width: 250, height: nil)).width == 120)
 
+        // The own width comes back as it is, also between pixels.
+        let own = ModelHarness(host: 200, scale: 3)
+        own.select(180)
+        own.sample(CGSize(width: 99.7, height: 40), token: 1)
+        #expect(own.model.answer(ProposedViewSize(width: 99.7, height: nil)).width == 99.7)
+
         // Host ceiling in pixels: 200.4 pt at 3x is 601 px.
         let scaled = ModelHarness(host: 200.4, scale: 3)
         scaled.select(nil)
@@ -470,119 +476,62 @@ struct HostedElementSizingTests {
         }
     }
 
-    @Test("A min box offers its floor first, then its measured proposal (120 → 200 → 181)")
-    func minBoxFloorThenProposal() async throws {
+    @Test("A min box offers its measured proposal, not its floor")
+    func minBoxOffersTheProposal() async throws {
         try await withGlobalResolver(nil) {
             let flow = try SizingFlow(content: box(#"{"min": 120}"#), frameWidth: 200)
             try await flow.waitUntil { flow.slotSize?.width == 181 }
             await flow.settle(frames: 20)
-            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [120, 200])
+            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [200])
             #expect(flow.attachment.frame?.width == 181)
             #expect(flow.slotSize?.width == 181)
         }
     }
 
-    @Test("The measured width handed back is not a new offer; any other narrower width is")
-    func ownWidthIsNotANewOffer() {
-        for (raw, own) in [(120, 96), (nil, 240)] as [(CGFloat?, CGFloat)] {
-            let harness = ModelHarness(scale: 3)
-            harness.select(raw)
-            harness.sample(CGSize(width: own, height: 60), token: 1)
-            harness.select(own)
-            harness.select(own + 0.3)
-            #expect(harness.offers.map(\.maxWidthPoints) == [raw])
-
-            harness.select(own - 10)
-            harness.select(300)
-            #expect(harness.offers.map(\.maxWidthPoints) == [raw, own - 10, 300])
-        }
-    }
-
-    @Test("A limit of exactly the own width waits for a new size; one pixel less is offered at once")
-    func onlyTheExactOwnWidthWaits() {
-        // Thirds of a point at 3x, the last one as Yoga reports it: a 32-bit float just below 800 px.
-        let widths: [(scale: CGFloat, own: CGFloat)] = [(1, 240), (2, 240), (3, 240), (3, 200.0 / 3), (3, CGFloat(Float(800.0 / 3)))]
-        for (scale, own) in widths {
-            let exact = ModelHarness(scale: scale)
-            exact.select(320)
-            exact.sample(CGSize(width: own, height: 40), token: 1)
-            exact.select(own)
-            exact.select(own)
-            #expect(exact.offers.map(\.maxWidthPoints) == [320], "\(own) at \(scale)x")
-            exact.sample(CGSize(width: 300, height: 40), token: 1)
-            exact.select(own)
-            #expect(exact.offers.count == 2, "\(own) at \(scale)x")
-
-            let narrower = ModelHarness(scale: scale)
-            narrower.select(320)
-            narrower.sample(CGSize(width: own, height: 40), token: 1)
-            narrower.select(own - 1 / scale)
-            #expect(narrower.offers.count == 2, "\(own) at \(scale)x")
-            #expect(narrower.offers.last?.maxWidthPoints == ((own * scale).rounded() - 1) / scale)
-        }
-    }
-
-    /// The scroll view rounds the width of a hugging page: 204.87 pt would come back as 204.67.
-    @Test("A component with a width between pixels settles in a scroll view")
-    func widthBetweenPixelsSettlesInAScrollView() async throws {
+    /// A `min` / `shrink` box, or a `max` one without a proposed height, changes the height only. It must not
+    /// hand the slot's own width back as the offer, also not through what lies between the box and the slot.
+    @Test(
+        "A height bound leaves the offer at the width of the parent",
+        arguments: [
+            #""height": {"min": 150}, "content": CUSTOM"#,
+            #""height": {"shrink": 150}, "content": CUSTOM"#,
+            #""height": {"shrink": 0, "max": 30}, "content": CUSTOM"#,
+            #""width": {"min": 120}, "height": {"min": 150}, "content": CUSTOM"#,
+            #""height": {"min": 180}, "content": {"type": "box", "height": {"min": 150}, "content": CUSTOM}"#,
+            #""height": {"min": 150}, "content": {"type": "v_stack", "content": [{"type": "box", "width": 160, "height": 10}, CUSTOM]}"#,
+        ],
+        // The last one is not aligned to pixels.
+        [1, 0.8, 0.5537] as [CGFloat]
+    )
+    func heightBoundKeepsTheParentWidth(box: String, share: CGFloat) async throws {
         try await withGlobalResolver(nil) {
+            let fallback = #"{"type": "custom", "custom_id": "hero", "custom_type": "rating", "fallback": {"type": "box", "width": 90, "height": 40}}"#
             let flow = try SizingFlow(
-                content: #"{"type": "box", "padding": 16, "content": \#(custom)}"#,
-                frameWidth: 402,
-                scrolls: true,
-                width: { cap in (cap ?? 300) * 0.5537 }
+                content: #"{"type": "box", \#(box.replacingOccurrences(of: "CUSTOM", with: fallback))}"#,
+                width: { cap in (cap ?? 300) * share }
             )
-            try await flow.waitUntil { flow.renderer.offers.count >= 1 && flow.attachment.frame != nil }
-            await flow.settle(frames: 30)
-            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [nil, 370])
+            for parent in [320, 280, 320] as [CGFloat] {
+                flow.model.frameWidth = parent
+                await flow.settle(frames: 10)
+                #expect(flow.renderer.offers.last?.maxWidthPoints == parent)
+                #expect(abs((flow.slotSize?.width ?? 0) - parent * share) < 0.5)
+            }
+            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [320, 280, 320])
         }
     }
 
-    /// Taken for 120, the measured 119.9 would fill the box, which would then place the slot with the full
-    /// width and get the short layout back, without end.
-    @Test("A width just below the floor of a box is not rounded up to it")
-    func widthJustBelowTheFloorOfABoxSettles() async throws {
+    /// 120 wide it fills the box, 320 wide it does not: the floor used to be offered in turn with the parent.
+    @Test("A box with both floors settles for a component with two layouts")
+    func twoLayoutsSettleInABoxWithBothFloors() async throws {
         try await withGlobalResolver(nil) {
             let flow = try SizingFlow(
                 content: #"{"type": "box", "width": {"min": 120}, "height": {"min": 150}, "content": \#(custom)}"#,
                 height: { cap in (cap ?? 320) <= 120 ? 180 : 40 },
-                width: { cap in (cap ?? 320) <= 120 ? 119.9 : 100 }
+                width: { cap in (cap ?? 320) <= 120 ? 120 : 100 }
             )
-            try await flow.waitUntil { flow.attachment.frame != nil }
+            try await flow.waitUntil { flow.slotSize?.width == 100 }
             await flow.settle(frames: 30)
-            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [120])
-            #expect(flow.attachment.frame == CGSize(width: 119.9, height: 180))
-        }
-    }
-
-    /// The minimum lifts the box above the 40 pt component, so it places the slot with the slot's own width.
-    @Test("A component that takes a share of its offer settles in a min height box")
-    func shareOfTheOfferSettlesInAMinHeightBox() async throws {
-        try await withGlobalResolver(nil) {
-            let flow = try SizingFlow(
-                content: #"{"type": "box", "height": {"min": 150}, "content": \#(custom)}"#,
-                width: { cap in (cap ?? 300) * 0.8 }
-            )
-            try await flow.waitUntil { flow.slotSize?.width == 240 }
-            await flow.settle(frames: 30)
-            #expect(flow.renderer.offers.count == 1)
-            #expect(flow.slotSize?.width == 240)
-        }
-    }
-
-    @Test("A parent as narrow as the component is offered once the component outgrows it")
-    func parentAsNarrowAsTheComponentIsOfferedOnceOutgrown() async throws {
-        try await withGlobalResolver(nil) {
-            let flow = try SizingFlow(width: { cap in (cap ?? 320) * 0.75 })
-            try await flow.waitUntil { flow.slotSize?.width == 240 }
-            flow.model.frameWidth = 240
-            await flow.settle(frames: 10)
             #expect(flow.renderer.offers.map(\.maxWidthPoints) == [320])
-
-            flow.renderer.binding?.submitMeasuredSize(CGSize(width: 300, height: 40), forOffer: 1)
-            try await flow.waitUntil { flow.slotSize?.width == 180 }
-            await flow.settle(frames: 10)
-            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [320, 240])
         }
     }
 

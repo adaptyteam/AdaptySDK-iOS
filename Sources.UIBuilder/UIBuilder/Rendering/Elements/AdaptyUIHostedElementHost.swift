@@ -689,7 +689,7 @@ final class HostedSlotSizingModel {
 
     /// From the placement of the slot layout: width in points, `nil` = unbounded.
     func select(width: CGFloat?) {
-        guard !isEnded, !isOwnWidth(width) else { return }
+        guard !isEnded else { return }
         let selection = Selection(width: width)
         // A fresh attach stays unknown until the host width is positive; its latest selection waits.
         if state == .unknown, hostPixels == nil {
@@ -699,17 +699,6 @@ final class HostedSlotSizingModel {
         }
         pendingSelection = nil
         if apply(selection) { markDirty() }
-    }
-
-    /// The measured width handed back under a wider offer (a box or a page that hugs, rounded down or up
-    /// to a pixel): not a new limit, or a component that takes a share of its offer would shrink forever.
-    /// A real limit of exactly this width looks the same: it waits until the component changes its size.
-    private func isOwnWidth(_ width: CGFloat?) -> Bool {
-        guard state != .unknown, let width, let frame, hasUsableFrame,
-              // The margin covers a pixel aligned width that went through a 32-bit float (Yoga).
-              (0 ... 1).contains(pixels(width) - (frame.width * scale + 0.001).rounded(.down))
-        else { return false }
-        return rawOffer.map { pixels(width) < pixels($0) } ?? true
     }
 
     /// A change re-runs the layout once (host ceiling of rule 4) and marks a published state dirty.
@@ -877,13 +866,9 @@ final class HostedSlotSizingModel {
         guard let width = proposal.width, width.isFinite else {
             return CGSize(width: idealWidth ?? frame.width, height: height)
         }
-        return CGSize(width: min(frame.width, width, hostCeiling(forProposal: width)), height: height)
-    }
-
-    /// The known, positive host width in the pixel policy of rule 1; otherwise the proposal.
-    private func hostCeiling(forProposal width: CGFloat) -> CGFloat {
-        let proposed = pixels(width)
-        return (hostPixels.map { min(proposed, $0) } ?? proposed) / scale
+        // The proposal is not rounded: asked for the measured width, the slot answers exactly that width.
+        let hostCeiling = hostPixels.map { $0 / scale } ?? width
+        return CGSize(width: min(frame.width, width, hostCeiling), height: height)
     }
 }
 

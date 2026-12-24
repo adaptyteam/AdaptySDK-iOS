@@ -266,6 +266,22 @@ struct BoxFrameLayoutTests {
         #expect(log.measured.allSatisfy { $0 == placed })
     }
 
+    /// A `min` that lifts the box above its child stretches the proposal on that axis only: a child that answers
+    /// the same either way keeps the width it was measured with. `placesLikeTheNativeFrame` covers the rest.
+    @available(iOS 16.0, *)
+    @Test("A height bound keeps the measured width of a child it does not change", arguments: [CGFloat?(nil), 300])
+    func heightBoundKeepsTheMeasuredWidth(minWidth: CGFloat?) throws {
+        let log = LayoutProposalTests.Log()
+        Self.render(
+            Root(proposal: ProposedViewSize(width: 342, height: 138), frames: Frames()) {
+                AdaptyUIBoxFrameLayout(minWidth: minWidth, maxWidth: nil, minHeight: 100, maxHeight: nil, alignment: .center) {
+                    LayoutProposalTests.Recorder(log: log, size: CGSize(width: 120, height: 20)) { Color.clear }
+                }
+            }
+        )
+        #expect(try #require(log.placed.last) == ProposedViewSize(width: 342, height: 100))
+    }
+
     #if canImport(UIKit)
     /// A `fill_max` box is as long as its parent proposes, even when the content is
     /// longer, and the overflow follows the box's alignment: top keeps the top of
