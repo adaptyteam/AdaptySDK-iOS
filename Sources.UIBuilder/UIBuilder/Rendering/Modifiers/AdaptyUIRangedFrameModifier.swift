@@ -21,6 +21,8 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
     private var safeArea: EdgeInsets
     @Environment(\.layoutDirection)
     private var layoutDirection: LayoutDirection
+    @Environment(\.adaptyFlexAxis)
+    private var flexAxis: AdaptyUIFlexAxis?
 
     var box: VC.Box
     /// The axes along which the box is an item of a stack.
@@ -128,6 +130,8 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
                 ),
                 growsWithContent: self.nativeStackAxes,
                 contentAtZero: self.stackItemAxes.flexAxes,
+                cellAxes: self.stackItemAxes.cellAxes,
+                flexAxis: self.stackItemAxes.isDisjoint(with: .cell) ? nil : self.flexAxis,
                 yielding: self.stretchAxes
             ) {
                 content
