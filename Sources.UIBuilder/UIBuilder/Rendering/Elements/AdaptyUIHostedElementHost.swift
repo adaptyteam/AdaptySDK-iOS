@@ -866,9 +866,13 @@ final class HostedSlotSizingModel {
         guard let width = proposal.width, width.isFinite else {
             return CGSize(width: idealWidth ?? frame.width, height: height)
         }
-        // The proposal is not rounded: asked for the measured width, the slot answers exactly that width.
-        let hostCeiling = hostPixels.map { $0 / scale } ?? width
-        return CGSize(width: min(frame.width, width, hostCeiling), height: height)
+        return CGSize(width: min(frame.width, width, hostCeiling(forProposal: width)), height: height)
+    }
+
+    /// The known, positive host width in the pixel policy of rule 1; otherwise the proposal.
+    private func hostCeiling(forProposal width: CGFloat) -> CGFloat {
+        let proposed = pixels(width)
+        return (hostPixels.map { min(proposed, $0) } ?? proposed) / scale
     }
 }
 
@@ -989,6 +993,8 @@ struct AdaptyUIHostedElementSlot: View {
             )
             if showsFallback, let fallback { fallback }
         }
+        // The boxes around it keep the width they offer.
+        .preference(key: AdaptyUIShownHostedElementsKey.self, value: contentShown ? [occurrence.customId] : [])
     }
 
     /// The attachment showed its first usable frame and has not ended. Before this view adopts it

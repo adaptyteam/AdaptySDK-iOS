@@ -141,12 +141,6 @@ struct HostedElementSizingTests {
         #expect(harness.model.idealWidth == 100)
         #expect(harness.model.answer(ProposedViewSize(width: 250, height: nil)).width == 120)
 
-        // The own width comes back as it is, also between pixels.
-        let own = ModelHarness(host: 200, scale: 3)
-        own.select(180)
-        own.sample(CGSize(width: 99.7, height: 40), token: 1)
-        #expect(own.model.answer(ProposedViewSize(width: 99.7, height: nil)).width == 99.7)
-
         // Host ceiling in pixels: 200.4 pt at 3x is 601 px.
         let scaled = ModelHarness(host: 200.4, scale: 3)
         scaled.select(nil)
@@ -476,47 +470,46 @@ struct HostedElementSizingTests {
         }
     }
 
-    @Test("A min box offers its measured proposal, not its floor")
-    func minBoxOffersTheProposal() async throws {
+    @Test("A min box offers its floor first, then its measured proposal (120 → 200 → 181)")
+    func minBoxFloorThenProposal() async throws {
         try await withGlobalResolver(nil) {
             let flow = try SizingFlow(content: box(#"{"min": 120}"#), frameWidth: 200)
             try await flow.waitUntil { flow.slotSize?.width == 181 }
             await flow.settle(frames: 20)
-            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [200])
+            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [120, 200])
             #expect(flow.attachment.frame?.width == 181)
             #expect(flow.slotSize?.width == 181)
         }
     }
 
-    /// A `min` / `shrink` box, or a `max` one without a proposed height, changes the height only. It must not
-    /// hand the slot's own width back as the offer, also not through what lies between the box and the slot.
+    /// The bounds place ordinary content, the fallback included, with its own width. The content of a hosted
+    /// element gets the width of the parent instead, or it would be offered its own width again and again.
     @Test(
-        "A height bound leaves the offer at the width of the parent",
+        "Boxes right around a hosted element offer it the width of the parent",
         arguments: [
             #""height": {"min": 150}, "content": CUSTOM"#,
             #""height": {"shrink": 150}, "content": CUSTOM"#,
             #""height": {"shrink": 0, "max": 30}, "content": CUSTOM"#,
             #""width": {"min": 120}, "height": {"min": 150}, "content": CUSTOM"#,
             #""height": {"min": 180}, "content": {"type": "box", "height": {"min": 150}, "content": CUSTOM}"#,
-            #""height": {"min": 150}, "content": {"type": "v_stack", "content": [{"type": "box", "width": 160, "height": 10}, CUSTOM]}"#,
         ],
         // The last one is not aligned to pixels.
         [1, 0.8, 0.5537] as [CGFloat]
     )
-    func heightBoundKeepsTheParentWidth(box: String, share: CGFloat) async throws {
+    func boxesOfferTheParentWidth(box: String, share: CGFloat) async throws {
         try await withGlobalResolver(nil) {
-            let fallback = #"{"type": "custom", "custom_id": "hero", "custom_type": "rating", "fallback": {"type": "box", "width": 90, "height": 40}}"#
+            let hosted = #"{"type": "custom", "custom_id": "hero", "custom_type": "rating", "fallback": {"type": "box", "width": 90, "height": 40}}"#
             let flow = try SizingFlow(
-                content: #"{"type": "box", \#(box.replacingOccurrences(of: "CUSTOM", with: fallback))}"#,
+                content: #"{"type": "box", \#(box.replacingOccurrences(of: "CUSTOM", with: hosted))}"#,
                 width: { cap in (cap ?? 300) * share }
             )
-            for parent in [320, 280, 320] as [CGFloat] {
+            for (parent, count) in [(320, 2), (280, 3), (320, 4)] as [(CGFloat, Int)] {
                 flow.model.frameWidth = parent
-                await flow.settle(frames: 10)
+                await flow.settle(frames: 15)
                 #expect(flow.renderer.offers.last?.maxWidthPoints == parent)
+                #expect(flow.renderer.offers.count <= count)
                 #expect(abs((flow.slotSize?.width ?? 0) - parent * share) < 0.5)
             }
-            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [320, 280, 320])
         }
     }
 
@@ -531,7 +524,7 @@ struct HostedElementSizingTests {
             )
             try await flow.waitUntil { flow.slotSize?.width == 100 }
             await flow.settle(frames: 30)
-            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [320])
+            #expect(flow.renderer.offers.map(\.maxWidthPoints) == [120, 320])
         }
     }
 

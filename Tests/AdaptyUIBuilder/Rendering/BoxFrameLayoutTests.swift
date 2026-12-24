@@ -266,20 +266,23 @@ struct BoxFrameLayoutTests {
         #expect(log.measured.allSatisfy { $0 == placed })
     }
 
-    /// A `min` that lifts the box above its child stretches the proposal on that axis only: a child that answers
-    /// the same either way keeps the width it was measured with. `placesLikeTheNativeFrame` covers the rest.
+    /// A `min` that lifts the box above its child places the child with the child's own width, and only the
+    /// content of a hosted element with the width it was measured with. No width at all stays the box's.
     @available(iOS 16.0, *)
-    @Test("A height bound keeps the measured width of a child it does not change", arguments: [CGFloat?(nil), 300])
-    func heightBoundKeepsTheMeasuredWidth(minWidth: CGFloat?) throws {
+    @Test(
+        "Only a box around a hosted element keeps the measured width",
+        arguments: [(false, 342, 120), (true, 342, 342), (true, nil, 200)] as [(Bool, CGFloat?, CGFloat)]
+    )
+    func keepsTheMeasuredWidth(keeps: Bool, proposed: CGFloat?, expected: CGFloat) throws {
         let log = LayoutProposalTests.Log()
         Self.render(
-            Root(proposal: ProposedViewSize(width: 342, height: 138), frames: Frames()) {
-                AdaptyUIBoxFrameLayout(minWidth: minWidth, maxWidth: nil, minHeight: 100, maxHeight: nil, alignment: .center) {
+            Root(proposal: ProposedViewSize(width: proposed, height: 138), frames: Frames()) {
+                AdaptyUIBoxFrameLayout(minWidth: proposed == nil ? 200 : nil, minHeight: 100, alignment: .center, keepsMeasuredWidth: keeps) {
                     LayoutProposalTests.Recorder(log: log, size: CGSize(width: 120, height: 20)) { Color.clear }
                 }
             }
         )
-        #expect(try #require(log.placed.last) == ProposedViewSize(width: 342, height: 100))
+        #expect(try #require(log.placed.last) == ProposedViewSize(width: expected, height: 100))
     }
 
     #if canImport(UIKit)

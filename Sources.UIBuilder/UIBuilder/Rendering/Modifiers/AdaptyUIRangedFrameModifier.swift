@@ -24,6 +24,11 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
     private var safeArea: EdgeInsets
     @Environment(\.layoutDirection)
     private var layoutDirection: LayoutDirection
+    @Environment(\.adaptyElementPool)
+    private var elementPool: [VC.Element]
+    /// The hosted custom element right inside this box shows its content. Until then,
+    /// and after a surrender, the box holds an ordinary fallback and frames it as such.
+    @State private var showsHostedContent = false
 
     var box: VC.Box
     /// The axes along which the box is an item of a stack.
@@ -153,14 +158,45 @@ struct AdaptyUIRangedFrameModifier: ViewModifier {
                     x: self.box.horizontalAlignment.anchorFraction(with: self.layoutDirection),
                     y: self.box.verticalAlignment.anchorFraction
                 ),
-                contentAtZero: self.stackItemAxes.flexAxes
+                contentAtZero: self.stackItemAxes.flexAxes,
+                keepsMeasuredWidth: self.showsHostedContent
             ) {
                 content
             }
+            .onHostedContentChange(of: self.elementPool.customElement(in: self.box)) { self.showsHostedContent = $0 }
             .fixedSize(
                 horizontal: wConstraints.shrink,
                 vertical: hConstraints.shrink
             )
+        }
+    }
+}
+
+/// The ids of the hosted custom elements that show their content, not the fallback.
+struct AdaptyUIShownHostedElementsKey: PreferenceKey {
+    static let defaultValue: Set<String> = []
+    static func reduce(value: inout Set<String>, nextValue: () -> Set<String>) { value.formUnion(nextValue()) }
+}
+
+private extension [VC.Element] {
+    /// The id of the custom element in `box`, with nothing but boxes in between.
+    func customElement(in box: VC.Box) -> String? {
+        var content = box.content
+        while let index = content, case let .box(inner, _)? = self[safe: index] { content = inner.content }
+        guard let index = content, case let .custom(custom, _)? = self[safe: index] else { return nil }
+        return custom.id
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func onHostedContentChange(of id: String?, _ action: @escaping @MainActor (Bool) -> Void) -> some View {
+        if let id {
+            onPreferenceChange(AdaptyUIShownHostedElementsKey.self) { @Sendable shown in
+                MainActor.assumeIsolated { action(shown.contains(id)) }
+            }
+        } else {
+            self
         }
     }
 }

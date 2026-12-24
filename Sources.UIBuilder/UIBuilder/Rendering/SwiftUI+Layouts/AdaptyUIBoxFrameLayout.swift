@@ -41,6 +41,10 @@ struct AdaptyUIBoxFrameLayout: Layout {
     /// and the box cannot show its content in less. Set where the box is an item
     /// of a `flex_stack`, see `AdaptyUIStackItemAxes`.
     var contentAtZero: Axis.Set = []
+    /// The content is a hosted custom element: it is placed with the width it was
+    /// measured with, whatever the bounds make of its answer. That width is what the
+    /// element is offered, and its own width coming back would shrink it.
+    var keepsMeasuredWidth = false
 
     func sizeThatFits(
         proposal: ProposedViewSize,
@@ -67,13 +71,8 @@ struct AdaptyUIBoxFrameLayout: Layout {
         for subview in subviews {
             let child = subview.sizeThatFits(measured)
             var placed = Self.placementProposal(box: bounds.size, child: child, measured: measured)
+            if keepsMeasuredWidth, let width = measured.width, width > 0, width.isFinite { placed.width = width }
             let size = placed == measured ? child : subview.sizeThatFits(placed)
-            // The child's own width would come back here as a proposal. Where the measured width gives the
-            // child the same size, it gets that one: a hosted custom element is offered what it is placed with.
-            if placed.width != measured.width {
-                let offered = ProposedViewSize(width: measured.width, height: placed.height)
-                if Self.same(subview.sizeThatFits(offered), size) { placed = offered }
-            }
             subview.place(
                 at: CGPoint(
                     x: bounds.minX + Self.offset(alignment.x, bounds.width - size.width),
@@ -111,11 +110,6 @@ struct AdaptyUIBoxFrameLayout: Layout {
             width: proposal.width.map { Self.clamp($0, minWidth, maxWidth) },
             height: proposal.height.map { Self.clamp($0, minHeight, maxHeight) }
         )
-    }
-
-    /// Equal but for floating point noise, which paddings between the box and the content add.
-    private static func same(_ lhs: CGSize, _ rhs: CGSize) -> Bool {
-        abs(lhs.width - rhs.width) < 0.01 && abs(lhs.height - rhs.height) < 0.01
     }
 
     /// Where the child starts in the free space. In an infinite box there is no
