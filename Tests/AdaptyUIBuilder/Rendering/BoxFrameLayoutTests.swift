@@ -126,6 +126,32 @@ struct BoxFrameLayoutTests {
         #expect(try #require(frames.box).width == expected)
     }
 
+    /// A `flexible` box whose `max` cuts the width its content answered
+    /// measures the content again at its own width: a text wraps there and
+    /// the box is as tall as the wrapped lines, with no length from above too.
+    @available(iOS 16.0, *)
+    @Test(
+        "flexible box with max is as tall as its content wrapped at max",
+        arguments: [
+            (CGFloat?(nil), CGFloat(60)),
+            (300, 60),
+            (50, 100),
+        ] as [(CGFloat?, CGFloat)]
+    )
+    func flexibleWraps(proposed: CGFloat?, expected: CGFloat) throws {
+        let frames = Frames()
+        Self.render(
+            Root(proposal: ProposedViewSize(width: proposed, height: nil), frames: frames) {
+                AdaptyUIBoxFrameLayout(width: Sizing(mode: .flexible, max: 100), height: nil, alignment: .topLeading) {
+                    ChildProbe(frames: frames) { WrappingLines(width: 250, lineHeight: 20) { Color.clear } }
+                }
+            }
+        )
+        let box = try #require(frames.box)
+        #expect(box.height == expected)
+        #expect(try #require(frames.child).height == expected)
+    }
+
     /// A child that answers less than the proposal is placed with the proposal it
     /// was measured with, not with its own answer, on the axis without a sizing:
     /// the native frame takes the proposal on the `fill` axis and hands the
@@ -568,6 +594,21 @@ private struct SqueezableLines: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
         CGSize(width: proposal.width ?? 100, height: min(proposal.height ?? lines, lines))
+    }
+
+    func placeSubviews(in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout ()) {}
+}
+
+/// A text `width` wide on one line: offered less, it wraps into lines of
+/// `lineHeight`.
+@available(iOS 16.0, *)
+private struct WrappingLines: Layout {
+    let width: CGFloat
+    let lineHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
+        let offered = min(proposal.width ?? width, width)
+        return CGSize(width: offered, height: (width / max(offered, 1)).rounded(.up) * lineHeight)
     }
 
     func placeSubviews(in _: CGRect, proposal _: ProposedViewSize, subviews _: Subviews, cache _: inout ()) {}

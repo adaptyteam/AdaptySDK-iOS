@@ -44,6 +44,8 @@ struct AdaptyUIBoxFrameLayout: Layout {
         enum Mode: Equatable {
             case fill
             case hug
+            /// The child's answer to the clamped proposal, clamped.
+            case flexible
         }
 
         var mode: Mode
@@ -93,8 +95,11 @@ struct AdaptyUIBoxFrameLayout: Layout {
                 yields: yielding.contains(.horizontal)
             )
             // A text that hugs its width wraps at that width, not at the one it was
-            // offered: its height is the one at the box's width.
-            if width?.mode == .hug, boxWidth != childProposal.width {
+            // offered: its height is the one at the box's width. So does a text in
+            // a `flexible` box whose bounds changed the width it answered.
+            if width?.mode == .hug && boxWidth != childProposal.width
+                || width?.mode == .flexible && boxWidth != child.width
+            {
                 let atBoxWidth = ProposedViewSize(width: boxWidth, height: childProposal.height)
                 child = subview.sizeThatFits(atBoxWidth)
                 own = ideal(of: subview, atBoxWidth, child)
@@ -251,6 +256,7 @@ struct AdaptyUIBoxFrameLayout: Layout {
             case .hug: hugGrows ? ideal : min(ideal, child, proposed ?? child)
             // A `fill` that yields takes exactly what the stack across it sets,
             // even where it is also an item of a stack further up along this axis.
+            case .flexible: child
             case .fill where yields: proposed ?? 0
             case .fill: grows ? max(child, proposed ?? child) : proposed ?? child
             }

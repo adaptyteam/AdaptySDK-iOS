@@ -34,16 +34,20 @@ extension Schema.Box.Length: Decodable {
             switch try container.decodeIfPresent(String.self, forKey: .sizing) {
             case "fill": self = .fill(min: min, max: max)
             case "hug", nil: self = .hug(min: min, max: max)
+            case "flexible": self = .flexible(min: min, max: max)
             default: self = .unknown(min: min, max: max)
             }
         } else if try container.decodeIfPresent(Bool.self, forKey: .legacyFillMax) == true {
             self = .fill(min: min, max: max)
+        } else if min != nil {
+            // A legacy `{min, max}`: the content's size within the bounds.
+            self = .flexible(min: min, max: max)
+        } else if let shrink = try container.decodeIfPresent(Schema.Unit.self, forKey: .legacyShrink) {
+            self = .hug(min: shrink, max: max)
+        } else if max != nil {
+            self = .flexible(min: nil, max: max)
         } else {
-            let lower = try min ?? container.decodeIfPresent(Schema.Unit.self, forKey: .legacyShrink)
-            guard lower != nil || max != nil else {
-                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing box length"))
-            }
-            self = .hug(min: lower, max: max)
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing box length"))
         }
     }
 }
