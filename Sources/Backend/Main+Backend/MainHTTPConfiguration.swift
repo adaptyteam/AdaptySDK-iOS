@@ -30,7 +30,11 @@ struct MainHTTPConfiguration: HTTPCodableConfiguration {
         sessionConfiguration.protocolClasses = (backend.protocolClasses ?? []) + (sessionConfiguration.protocolClasses ?? [])
 
         if let (host, port) = backend.proxy {
-            sessionConfiguration.setProxy(host: host, port: port)
+            sessionConfiguration.connectionProxyDictionary = [
+                String(kCFNetworkProxiesHTTPEnable): NSNumber(value: 1),
+                String(kCFNetworkProxiesHTTPProxy): host,
+                String(kCFNetworkProxiesHTTPPort): port,
+            ]
         }
 
         self.sessionConfiguration = sessionConfiguration
