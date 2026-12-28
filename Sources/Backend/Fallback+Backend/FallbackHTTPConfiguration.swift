@@ -25,14 +25,7 @@ struct FallbackHTTPConfiguration: HTTPCodableConfiguration {
         sessionConfiguration.timeoutIntervalForRequest = 30
         sessionConfiguration.requestCachePolicy = .reloadIgnoringLocalCacheData
         sessionConfiguration.protocolClasses = (backend.protocolClasses ?? []) + (sessionConfiguration.protocolClasses ?? [])
-
-        if let (host, port) = backend.proxy {
-            sessionConfiguration.connectionProxyDictionary = [
-                String(kCFNetworkProxiesHTTPEnable): NSNumber(value: 1),
-                String(kCFNetworkProxiesHTTPProxy): host,
-                String(kCFNetworkProxiesHTTPPort): port,
-            ]
-        }
+        sessionConfiguration.setProxy(backend.proxy)
         self.sessionConfiguration = sessionConfiguration
     }
 }
