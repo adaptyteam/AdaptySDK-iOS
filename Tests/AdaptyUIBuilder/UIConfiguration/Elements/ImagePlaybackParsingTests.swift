@@ -1,54 +1,65 @@
+import AdaptyCodable
 @testable import AdaptyUIBuilder
 import Foundation
 import Testing
 
 @Suite("Image Playback Parsing", .tags(.codable))
 struct ImagePlaybackParsingTests {
-    private func playback(_ fields: [String: any Sendable]) throws -> VC.Playback? {
-        var object: [String: any Sendable] = ["type": "image", "asset_id": "image"]
-        object.merge(fields) { $1 }
-        return try Json(deserilized: object).decode(Schema.Image.self).playback
+    @Test("An image never has playback, even with playback keys", arguments: [
+        Json(##"{"type":"image","asset_id":"image"}"##),
+        Json(##"{"type":"image","asset_id":"image","loop":true,"loop_count":2,"start_delay":100}"##),
+    ])
+    func stillImage(json: Json) throws {
+        #expect(try image(json).playback == nil)
     }
 
-    @Test("No playback keys means no playback")
-    func absent() throws {
-        #expect(try playback([:]) == nil)
+    @Test("An animated image reads playback, delays are in ms", arguments: [
+        (Json(##"{"type":"animated_image","asset_id":"image"}"##), .default),
+        (Json(##"{"type":"animated_image","asset_id":"image","loop":null,"loop_count":null}"##), .default),
+        (Json(##"{"type":"animated_image","asset_id":"image","loop_count":2}"##), .init(startDelay: 0, loopDelay: 0, rawLoopCount: 2)),
+        (Json(##"{"type":"animated_image","asset_id":"image","loop_count":0}"##), .init(startDelay: 0, loopDelay: 0, rawLoopCount: 0)),
+        (Json(##"{"type":"animated_image","asset_id":"image","loop_count":-1}"##), .init(startDelay: 0, loopDelay: 0, rawLoopCount: 0)),
+        (Json(##"{"type":"animated_image","asset_id":"image","loop_count":-3}"##), .init(startDelay: 0, loopDelay: 0, rawLoopCount: 0)),
+        (Json(##"{"type":"animated_image","asset_id":"image","loop":true,"loop_count":3}"##), .init(startDelay: 0, loopDelay: 0, rawLoopCount: 3)),
+        (Json(##"{"type":"animated_image","asset_id":"image","loop":false,"loop_count":3}"##), .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1)),
+        (Json(##"{"type":"animated_image","asset_id":"image","start_delay":100}"##), .init(startDelay: 0.1, loopDelay: 0, rawLoopCount: 0)),
+        (Json(##"{"type":"animated_image","asset_id":"image","start_delay":300,"loop_delay":-100}"##), .init(startDelay: 0.3, loopDelay: 0, rawLoopCount: 0)),
+    ] as [(Json, VC.Playback)])
+    func animatedImage(json: Json, expected: VC.Playback) throws {
+        #expect(try image(json).playback == expected)
     }
 
-    @Test("Null playback keys mean no playback")
-    func null() throws {
-        #expect(try playback(["loop_count": NSNull()]) == nil)
-        #expect(try playback(["start_delay": NSNull(), "loop": NSNull()]) == nil)
+    @Test("Both image types keep the image fields", arguments: [
+        Json(##"{"type":"image","asset_id":"image","aspect":"stretch","tint":"#FF0000FF"}"##),
+        Json(##"{"type":"animated_image","asset_id":"image","aspect":"stretch","tint":"#FF0000FF"}"##),
+    ])
+    func imageFields(json: Json) throws {
+        let value = try image(json)
+        #expect(value.aspect == .stretch)
+        #expect(value.tint != nil)
     }
 
-    @Test("Any playback key creates playback")
-    func present() throws {
-        let value = try #require(try playback(["loop_count": 2]))
-        #expect(value.rawLoopCount == 2)
+    @Test("A color asset or a non-boolean loop fails decoding", arguments: [
+        Json(##"{"type":"image","asset_id":"#FF0000FF"}"##),
+        Json(##"{"type":"animated_image","asset_id":"#FF0000FF"}"##),
+        Json(##"{"type":"animated_image","asset_id":"image","loop":"normal"}"##),
+    ])
+    func invalid(json: Json) {
+        #expect(throws: DecodingError.self) { try image(json) }
     }
 
-    @Test("Image playback reads loop and delays in ms, clamps negative delays")
-    func values() throws {
-        #expect(try #require(try playback(["loop": false, "loop_count": 3])).playOnce)
-        let value = try #require(try playback(["start_delay": 300, "loop_delay": -100]))
-        #expect(value.startDelay == 0.3)
-        #expect(value.loopDelay == 0)
+    /// Decodes the way a screen does: the element type picks the schema type.
+    private func image(_ json: Json) throws -> VC.Image {
+        let element = try JSONDecoder().decode(
+            Schema.Element.self,
+            from: json.data,
+            with: .init(from: .init(device: .phone), isLegacy: false)
+        )
+        guard case let .simpleElement(value) = element.node else { throw TestError.expectedImage }
+        return try #require((value as? Schema.AnimatedImage)?.image ?? value as? Schema.Image)
     }
 
-    @Test("Non-boolean loop fails decoding")
-    func nonBooleanLoopThrows() {
-        #expect(throws: DecodingError.self) { try playback(["loop": "normal"]) }
-    }
-
-    @Test("Zero or negative loop_count plays indefinitely", arguments: [0, -1, -3])
-    func nonPositiveLoopCount(count: Int) throws {
-        #expect(try #require(try playback(["loop_count": count])).playIndefinitely)
-    }
-
-    @Test("start_delay alone plays indefinitely")
-    func startDelayOnly() throws {
-        let value = try #require(try playback(["start_delay": 100]))
-        #expect(value.startDelay == 0.1)
-        #expect(value.playIndefinitely)
+    enum TestError: Error {
+        case expectedImage
     }
 }

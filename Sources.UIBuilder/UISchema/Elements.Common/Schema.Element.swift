@@ -108,6 +108,7 @@ extension Schema.Element: DecodableWithConfiguration {
         case textField = "text_field"
         case textEditor = "text_editor"
         case image
+        case animatedImage = "animated_image"
         case video
         case button
         case box
@@ -216,6 +217,11 @@ extension Schema.Element: DecodableWithConfiguration {
             try self.init(
                 properties: propertyOrNil(),
                 node: .simpleElement(Schema.Image(from: decoder))
+            )
+        case .animatedImage:
+            try self.init(
+                properties: propertyOrNil(),
+                node: .simpleElement(Schema.AnimatedImage(from: decoder))
             )
         case .video:
             try self.init(

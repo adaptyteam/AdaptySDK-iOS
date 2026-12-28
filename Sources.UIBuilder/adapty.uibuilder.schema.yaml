@@ -358,7 +358,7 @@ Entities:
             loop:
                 type: boolean
                 default: true
-                description: "false = play once and ignore loop_count; true = loop_count decides"
+                description: "Legacy. Use loop_count (1 = play once). false = play once and ignore loop_count; true = loop_count decides"
             loop_delay:
                 type: integer
                 default: 0
@@ -805,6 +805,7 @@ UI:
             - allOf:
                   - oneOf:
                         - $ref: "#/UI/Image"
+                        - $ref: "#/UI/AnimatedImage"
                         - $ref: "#/UI/Video"
                         - $ref: "#/UI/Text"
                         - $ref: "#/UI/TextField"
@@ -1173,6 +1174,17 @@ UI:
         required: [type, asset_id]
         properties:
             type: { const: "image" }
+            asset_id: { $ref: "#/AssetId/Binding" }
+            aspect:
+                $ref: "#/Entities/AspectRatio"
+                default: fit
+            tint: { $ref: "#/AssetIdOrColor/Binding" }
+
+    AnimatedImage:
+        type: object
+        required: [type, asset_id]
+        properties:
+            type: { const: "animated_image" }
             asset_id: { $ref: "#/AssetId/Binding" }
             aspect:
                 $ref: "#/Entities/AspectRatio"

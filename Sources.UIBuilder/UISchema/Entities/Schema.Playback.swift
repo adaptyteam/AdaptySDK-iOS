@@ -35,7 +35,6 @@ extension Schema.Playback: Decodable {
 
         loopDelay = try (container.decodeIfPresent(TimeInterval.self, forKey: .loopDelay)).map { max(0, $0 / 1000.0) } ?? defaultValue.loopDelay
 
-        // `loop: false` plays once and ignores `loop_count`; otherwise `loop_count` decides (absent = infinite).
         if try container.decodeIfPresent(Bool.self, forKey: .legacyLoop) == false {
             rawLoopCount = 1
         } else {
