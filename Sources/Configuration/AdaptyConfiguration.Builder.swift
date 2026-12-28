@@ -79,7 +79,7 @@ public extension AdaptyConfiguration {
 
         public private(set) var serverCluster: AdaptyServerCluster?
         package private(set) var devBaseUrls: [AdaptyServerKind: URL]
-        public private(set) var backendProxy: (host: String, port: Int)?
+        public private(set) var backendProxy: (host: String, port: UInt16)?
 
         public private(set) var transactionFinishBehavior: TransactionFinishBehavior?
         public private(set) var urlProtocolClasses: [AnyClass]?
@@ -100,7 +100,7 @@ public extension AdaptyConfiguration {
             clearDataOnBackup: Bool?,
             serverCluster: AdaptyServerCluster?,
             devBaseUrls: [AdaptyServerKind: URL],
-            backendProxy: (host: String, port: Int)?,
+            backendProxy: (host: String, port: UInt16)?,
             transactionFinishBehavior: TransactionFinishBehavior?,
             logLevel: AdaptyLog.Level?,
             crossPlatformSDK: (name: String, version: String)?,
@@ -214,7 +214,7 @@ public extension AdaptyConfiguration.Builder {
     }
 
     @discardableResult
-    func with(proxy host: String, port: Int) -> Self {
+    func with(proxy host: String, port: UInt16) -> Self {
         backendProxy = (host: host.trimmed, port: port)
         return self
     }

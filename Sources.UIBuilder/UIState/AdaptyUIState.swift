@@ -46,13 +46,13 @@ package final class AdaptyUIState: ObservableObject {
     func startOnce(startPayload: [String: any Sendable]? = nil) {
         guard !started else { return }
         started = true
-        jsState.setEnvironmentConstants(configuration, startPayload)
+        jsState.setEnvironmentInfo(configuration, startPayload)
         jsState.evaluateScripts(configuration.scripts)
     }
 
-    package func setProductsConstants(eveentId: String, _ products: [VC.FlowConstants.ProductConstants]) {
-        jsState.setProductConstants(products)
-        jsState.sendSDKEvent(.productsLoaded(id: eveentId))
+    package func setProductInfo(eventId: String, _ products: [VC.FlowInfo.ProductInfo]) {
+        jsState.setProductInfo(products)
+        jsState.sendSDKEvent(.productsLoaded(id: eventId))
     }
 
     func sendSDKEvent(_ event: VS.SDKEvent) {

@@ -49,7 +49,16 @@ extension Schema {
 }
 
 extension Schema.ConfigurationBuilder {
-    static func convertAssets(
+    // TODO: 5.3 fileprivate
+
+    static func convertAssets_dont_use_private_function(
+        _ assets: [Schema.AssetIdentifier: Schema.Asset],
+        _ locolizedAssets: [Schema.AssetIdentifier: Schema.Asset]?
+    ) -> [VC.AssetIdentifier: VC.Asset] {
+        convertAssets(assets,locolizedAssets)
+    }
+
+    fileprivate static func convertAssets(
         _ assets: [Schema.AssetIdentifier: Schema.Asset],
         _ locolizedAssets: [Schema.AssetIdentifier: Schema.Asset]?
     ) -> [VC.AssetIdentifier: VC.Asset] {
@@ -88,7 +97,7 @@ extension Schema.ConfigurationBuilder {
         }
     }
 
-    func localize(envoriment: VC.EnvironmentConstants) throws -> AdaptyUIConfiguration {
+    func localize(environment: VC.EnvironmentInfo) throws -> AdaptyUIConfiguration {
         templateIds.removeAll()
         return try .init(
             formatVersion: source.formatVersion,
@@ -96,7 +105,7 @@ extension Schema.ConfigurationBuilder {
             localizationId: localizationId,
             locale: locale,
             isRightToLeft: isRightToLeft,
-            environment: envoriment,
+            environment: environment,
             assets: assets,
             strings: strings,
             navigators: source.navigators.mapValues(convertNavigator),

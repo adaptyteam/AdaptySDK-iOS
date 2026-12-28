@@ -6,3 +6,8 @@
 //
 
 public enum AdaptyUIBuilder {}
+
+#if Dev
+public enum AdaptyUIBuilderDev {
+}
+#endif

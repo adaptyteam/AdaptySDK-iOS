@@ -9,16 +9,16 @@ import AdaptyUIBuilder
 import Foundation
 
 package extension [AdaptyPaywallProduct] {
-    func asUIBuilderFlowProducts() -> [VC.FlowConstants.ProductConstants] {
+    func asUIBuilderFlowProducts() -> [VC.FlowInfo.ProductInfo] {
         compactMap { $0.asUIBuilderFlowProduct() }
     }
 }
 
 private extension AdaptyPaywallProduct {
-    func asUIBuilderFlowProduct() -> VC.FlowConstants.ProductConstants? {
+    func asUIBuilderFlowProduct() -> VC.FlowInfo.ProductInfo? {
         guard let flowProductId else { return nil }
 
-        return VC.FlowConstants.ProductConstants(
+        return VC.FlowInfo.ProductInfo(
             flowProductId: flowProductId,
             adaptyProductId: adaptyProductId,
             adaptyAccessLevelId: productInfo.accessLevelId,
@@ -38,7 +38,7 @@ private extension AdaptyPaywallProduct {
         )
     }
 
-    func asUIBuilderFlowProductSubscription() -> VC.FlowConstants.ProductSubscriptionConstants? {
+    func asUIBuilderFlowProductSubscription() -> VC.FlowInfo.SubscriptionInfo? {
         guard let subscriptionGroupIdentifier,
               let subscriptionPeriod,
               let subscriptionPricingTerms
@@ -65,7 +65,7 @@ private extension AdaptyPaywallProduct {
 extension AdaptySubscriptionPricingTerms {
     func asUIBuilderPricingTerms(
         priceFormatStyle: Decimal.FormatStyle.Currency
-    ) -> VC.FlowConstants.SubscriptionPricingTermsConstants {
+    ) -> VC.FlowInfo.SubscriptionInfo.PricingTermsInfo {
         .init(
             billingPlanId: billingPlan.rawValue,
             billingPrice: .init(
@@ -95,7 +95,7 @@ extension AdaptySubscriptionPricingTerms {
 private extension AdaptySubscriptionOffer {
     func asUIBuilderSubscriptionOffer(
         priceFormatStyle: Decimal.FormatStyle.Currency
-    ) -> VC.FlowConstants.SubscriptionOfferConstants {
+    ) -> VC.FlowInfo.SubscriptionInfo.OfferInfo {
         .init(
             id: identifier,
             type: offerType.rawValue,

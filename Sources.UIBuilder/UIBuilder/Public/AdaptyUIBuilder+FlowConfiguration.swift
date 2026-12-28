@@ -20,10 +20,11 @@ public extension AdaptyUIBuilder {
         assetsResolver: AdaptyUIAssetsResolver?,
         customElementsResolver: (any AdaptyUICustomElementsResolver)? = nil
     ) async throws -> FlowConfiguration {
-        let viewConfiguration = try schema.extractUIConfiguration(
+        let viewConfiguration = try AdaptyUIConfiguration(
+            from: schema,
             id: UUID().uuidString,
             withLocaleId: localeId,
-            envoriment: .init(
+            environment: .init(
                 sdkVersion: "",
                 osName: "",
                 osVersion: "",

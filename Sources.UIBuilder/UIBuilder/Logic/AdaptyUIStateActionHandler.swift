@@ -20,7 +20,7 @@ package final class AdaptyUIStateHolder: ObservableObject {
     private let actionHandler: AdaptyUIStateActionHandler
     private let isInspectable: Bool
     private var cancellables = Set<AnyCancellable>()
-    private var lastProducts: [VC.FlowConstants.ProductConstants]?
+    private var lastProducts: [VC.FlowInfo.ProductInfo]?
     private var lastStartPayload: [String: any Sendable]?
 
     package init(
@@ -73,9 +73,9 @@ package final class AdaptyUIStateHolder: ObservableObject {
         objectWillChange.send()
     }
 
-    package func setProducts(_ products: [VC.FlowConstants.ProductConstants]) {
+    package func setProducts(_ products: [VC.FlowInfo.ProductInfo]) {
         lastProducts = products
-        current.setProductsConstants(eveentId: logId + ".set", products)
+        current.setProductInfo(eventId: logId + ".set", products)
     }
 
     package func prepareForReuse(startPayload: [String: any Sendable]? = nil) {
@@ -94,7 +94,7 @@ package final class AdaptyUIStateHolder: ObservableObject {
         current.startOnce(startPayload: self.lastStartPayload)
         objectWillChange.send()
         if let lastProducts {
-            current.setProductsConstants(eveentId: logId + ".prepareForReuse", lastProducts)
+            current.setProductInfo(eventId: logId + ".prepareForReuse", lastProducts)
         }
     }
 }

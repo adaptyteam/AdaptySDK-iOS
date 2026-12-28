@@ -7,13 +7,19 @@
 
 import Foundation
 
-package extension AdaptyUISchema {
-    func extractUIConfiguration(
+extension AdaptyUIConfiguration {
+    public init (
+        from schema: AdaptyUISchema,
         id: String,
         withLocaleId localeId: LocaleId,
-        envoriment: VC.EnvironmentConstants
-    ) throws -> AdaptyUIConfiguration {
-        try ConfigurationBuilder(id: id, source: self, withLocaleId: localeId).localize(envoriment: envoriment)
+        environment: EnvironmentInfo
+    ) throws {
+        self = try Schema.ConfigurationBuilder(
+            id: id,
+            source: schema,
+            withLocaleId: localeId
+        ).localize(
+            environment: environment
+        )
     }
 }
-

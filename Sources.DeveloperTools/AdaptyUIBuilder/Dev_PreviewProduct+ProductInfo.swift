@@ -1,5 +1,5 @@
 //
-//  Dev_PreviewProduct+ProductConstants.swift
+//  Dev_PreviewProduct+ProductInfo.swift
 //  AdaptyDeveloperTools
 //
 
@@ -7,7 +7,7 @@ import AdaptyUIBuilder
 import Foundation
 
 extension Dev_PreviewProduct {
-    func asProductConstants() -> VC.FlowConstants.ProductConstants {
+    func asProductInfo() -> VC.FlowInfo.ProductInfo {
         if let title = localizedTitle,
            let description = localizedDescription,
            let price {
@@ -102,7 +102,7 @@ extension Dev_PreviewProduct {
 }
 
 extension Array where Element == Dev_PreviewProduct {
-    func asProductConstants() -> [VC.FlowConstants.ProductConstants] {
-        map { $0.asProductConstants() }
+    func asProductInfo() -> [VC.FlowInfo.ProductInfo] {
+        map { $0.asProductInfo() }
     }
 }

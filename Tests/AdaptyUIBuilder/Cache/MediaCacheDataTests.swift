@@ -248,7 +248,7 @@ struct MediaCacheDataTests {
         AdaptyUIBuilder.ImageUrlPrefetcher.shared.initialize()
         // The observer is registered asynchronously.
         for _ in 0 ..< 100 where DataStub.count(url) == 0 {
-            AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocalId: "en")
+            AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocaleId: "en")
             try await Task.sleep(for: .milliseconds(20))
         }
         // Reached while the answer is still held back: nobody waited for it.

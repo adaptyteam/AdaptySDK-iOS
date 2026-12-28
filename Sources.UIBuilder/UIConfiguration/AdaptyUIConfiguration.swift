@@ -9,13 +9,13 @@ import Foundation
 
 package typealias VC = AdaptyUIConfiguration
 
-package struct AdaptyUIConfiguration: Sendable {
-    package let formatVersion: String
-    package let id: String
-    package let localizationId: LocaleId
-    package let locale: Locale
-    package let isRightToLeft: Bool
-    package let environment: VC.EnvironmentConstants
+public struct AdaptyUIConfiguration: Sendable {
+    public let formatVersion: String
+    public let id: String
+    public let localizationId: LocaleId
+    public let locale: Locale
+    public let isRightToLeft: Bool
+    public let environment: EnvironmentInfo
 
     let assets: [AssetIdentifier: Asset]
     let strings: [StringIdentifier: RichText]
@@ -25,7 +25,7 @@ package struct AdaptyUIConfiguration: Sendable {
     let scripts: [String]
     let showPurchaseLoader: Bool
     let showRestoreLoader: Bool
-    
+
     package let legacySelectedProducts: [String: String]?
 }
 

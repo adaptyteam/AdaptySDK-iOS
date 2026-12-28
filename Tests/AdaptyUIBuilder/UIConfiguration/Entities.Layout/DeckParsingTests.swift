@@ -347,10 +347,11 @@ private extension DeckTests {
             configuration: .init(device: .phone)
         )
 
-        let configuration = try schema.extractUIConfiguration(
+        let configuration = try AdaptyUIConfiguration(
+            from: schema,
             id: "deck-test",
             withLocaleId: "en",
-            envoriment: .deckTest
+            environment: .deckTest
         )
 
         return try #require(configuration.screens["main"])
@@ -361,7 +362,7 @@ private extension DeckTests {
     }
 }
 
-private extension VC.EnvironmentConstants {
+private extension VC.EnvironmentInfo {
     static let deckTest = Self(
         sdkVersion: "test",
         osName: "test",

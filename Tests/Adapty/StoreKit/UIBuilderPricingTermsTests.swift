@@ -48,7 +48,7 @@ struct UIBuilderPricingTermsTests {
             )
         }
 
-        let subscription = VC.FlowConstants.ProductSubscriptionConstants(
+        let subscription = VC.FlowInfo.SubscriptionInfo(
             groupIdentifier: "group",
             period: .init(unit: "year", numberOfUnits: 1),
             localizedPeriod: "1 год",
@@ -56,7 +56,7 @@ struct UIBuilderPricingTermsTests {
             offer: nil
         )
         let context = try #require(JSContext())
-        VS.JSState.setProductConstants([
+        VS.JSState.setProductInfo([
             product(
                 subscription: subscription,
                 amount: isUpFront ? 100 : 119.88,
@@ -90,7 +90,7 @@ struct UIBuilderPricingTermsTests {
     @Test("An absent subscription constant is omitted from the JavaScript product")
     func absentSubscriptionInJavaScript() throws {
         let context = try #require(JSContext())
-        VS.JSState.setProductConstants([product(subscription: nil)], final: true, in: context)
+        VS.JSState.setProductInfo([product(subscription: nil)], final: true, in: context)
         #expect(context.evaluateScript("Object.prototype.hasOwnProperty.call(SDKProducts.yearly, 'subscription')")?.toBool() == false)
         #expect(context.exception == nil)
     }
@@ -114,10 +114,10 @@ struct UIBuilderPricingTermsTests {
     }
 
     private func product(
-        subscription: VC.FlowConstants.ProductSubscriptionConstants?,
+        subscription: VC.FlowInfo.SubscriptionInfo?,
         amount: Double = 100,
         localizedPrice: String = "100,00 €"
-    ) -> VC.FlowConstants.ProductConstants {
+    ) -> VC.FlowInfo.ProductInfo {
         .init(
             flowProductId: "yearly",
             adaptyProductId: "product",

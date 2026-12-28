@@ -8,7 +8,9 @@
 import Foundation
 
 extension VC {
-    struct Playback: Sendable, Hashable {
+    // TODO: 5.3.0 Hashable - почему не достаточно Equatable ?
+    // данный экземпляр не стоит использовать как уникальный ключ - это не надежно !!
+    struct Playback: Sendable,  Hashable {
         let startDelay: TimeInterval
         let loopDelay: TimeInterval
         let rawLoopCount: UInt

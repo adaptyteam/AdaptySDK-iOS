@@ -6,13 +6,13 @@ import Testing
 @Suite("Optional fields in SDK JavaScript objects", .tags(.codable))
 @MainActor
 struct JSOptionalFieldsTests {
-    @Test("Product constants omit nil and preserve empty strings, zero and false", arguments: [false, true])
-    func productConstants(populated: Bool) throws {
+    @Test("Product info omits nil and preserves empty strings, zero and false", arguments: [false, true])
+    func productInfo(populated: Bool) throws {
         let context = try #require(JSContext())
         let optionalString: String? = populated ? "" : nil
-        let price = VC.FlowConstants.PriceConstants(amount: 0, currencyCode: "USD", currencySymbol: optionalString, localizedString: "")
-        let period = VC.FlowConstants.SubscriptionPeriodConstants(unit: "month", numberOfUnits: 1)
-        let offer = VC.FlowConstants.SubscriptionOfferConstants(
+        let price = VC.FlowInfo.PriceInfo(amount: 0, currencyCode: "USD", currencySymbol: optionalString, localizedString: "")
+        let period = VC.FlowInfo.SubscriptionInfo.PeriodInfo(unit: "month", numberOfUnits: 1)
+        let offer = VC.FlowInfo.SubscriptionInfo.OfferInfo(
             id: optionalString,
             type: "introductory",
             price: populated ? price : nil,
@@ -22,7 +22,7 @@ struct JSOptionalFieldsTests {
             localizedPeriod: optionalString,
             localizedNumberOfPeriods: optionalString
         )
-        let subscription = VC.FlowConstants.ProductSubscriptionConstants(
+        let subscription = VC.FlowInfo.SubscriptionInfo(
             groupIdentifier: "group",
             period: period,
             localizedPeriod: optionalString,
@@ -34,7 +34,7 @@ struct JSOptionalFieldsTests {
             ),
             offer: populated ? offer : nil
         )
-        let product = VC.FlowConstants.ProductConstants(
+        let product = VC.FlowInfo.ProductInfo(
             flowProductId: "product",
             adaptyProductId: "id",
             adaptyAccessLevelId: "premium",
@@ -49,11 +49,11 @@ struct JSOptionalFieldsTests {
             subscription: populated ? subscription : nil
         )
 
-        let jsPrice = price.value.toJSValue(in: context)
-        let jsOffer = offer.value.toJSValue(in: context)
+        let jsPrice = JSValue.safeConvert(from: price.values, context: context)
+        let jsOffer = JSValue.safeConvert(from: offer.values, context: context)
         let jsPhase = try #require(jsOffer.forProperty("phases")?.atIndex(0))
-        let jsSubscription = subscription.value.toJSValue(in: context)
-        let jsProduct = product.value.toJSValue(in: context)
+        let jsSubscription = JSValue.safeConvert(from: subscription.values, context: context)
+        let jsProduct = JSValue.safeConvert(from: product.values, context: context)
 
         for (object, keys) in [
             (jsPrice, ["currencySymbol"]),

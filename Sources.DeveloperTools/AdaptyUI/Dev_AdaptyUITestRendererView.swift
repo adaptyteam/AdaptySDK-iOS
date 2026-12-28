@@ -125,7 +125,7 @@ public extension AdaptyUI {
             actionHandler.tagResolverViewModel = tagResolverViewModel
 
             productsViewModel.onProductsLoaded = { [weak stateHolder, previewProducts] _ in
-                stateHolder?.setProducts(previewProducts.asProductConstants())
+                stateHolder?.setProducts(previewProducts.asProductInfo())
             }
 
             stateHolder.start(startPayload: startPayload)

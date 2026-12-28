@@ -34,9 +34,9 @@ extension AdaptyConfiguration.Builder: Decodable {
     public convenience init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
-        let proxy: (host: String, port: Int)? =
+        let proxy: (host: String, port: UInt16)? =
             if let host = try container.decodeIfPresent(String.self, forKey: .backendProxyHost),
-            let port = try container.decodeIfPresent(Int.self, forKey: .backendProxyPort) {
+            let port = try container.decodeIfPresent(UInt16.self, forKey: .backendProxyPort) {
                 (host: host, port: port)
             } else {
                 nil

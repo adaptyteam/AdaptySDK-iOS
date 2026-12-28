@@ -301,10 +301,11 @@ private extension DataAssetTests {
             configuration: .init(device: .phone)
         )
 
-        return try schema.extractUIConfiguration(
+        return try AdaptyUIConfiguration(
+            from: schema,
             id: "data-asset-test",
             withLocaleId: "en",
-            envoriment: .dataAssetTest
+            environment: .dataAssetTest
         )
     }
 
@@ -314,7 +315,7 @@ private extension DataAssetTests {
     }
 }
 
-private extension VC.EnvironmentConstants {
+private extension VC.EnvironmentInfo {
     static let dataAssetTest = Self(
         sdkVersion: "test",
         osName: "test",

@@ -43,13 +43,13 @@ extension VS {
 }
 
 extension VS.JSState {
-    func setEnvironmentConstants(_ config: AdaptyUIConfiguration, _ startPayload: [String: any Sendable]?) {
-        Self.setEnvironmentConstants(config, startPayload, in: context)
-        Self.setProductConstants(config.environment.flow.products, final: false, in: context)
+    func setEnvironmentInfo(_ config: AdaptyUIConfiguration, _ startPayload: [String: any Sendable]?) {
+        Self.setEnvironmentInfo(config, startPayload, in: context)
+        Self.setProductInfo(config.environment.products, final: false, in: context)
     }
 
-    func setProductConstants(_ products: [VC.FlowConstants.ProductConstants], final: Bool = true) {
-        Self.setProductConstants(products, final: final, in: context)
+    func setProductInfo(_ products: [VC.FlowInfo.ProductInfo], final: Bool = true) {
+        Self.setProductInfo(products, final: final, in: context)
     }
 
     func sendSDKEvent(_ event: VS.SDKEvent) {

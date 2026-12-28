@@ -9,7 +9,7 @@ import AdaptyUIBuilder
 import Foundation
 
 extension AdaptyFlow {
-    func asUIBuilderFlow() -> VC.FlowConstants {
+    func asUIBuilderFlow() -> VC.FlowInfo {
         .init(
             placementId: placement.id,
             variationId: variationId,
@@ -22,11 +22,11 @@ extension AdaptyFlow {
 }
 
 private extension AdaptyFlowPaywall {
-    func asUIBuilderFlowProducts() -> [VC.FlowConstants.ProductConstants] {
+    func asUIBuilderFlowProducts() -> [VC.FlowInfo.ProductInfo] {
         products.compactMap { product in
             guard let flowProductId = product.flowProductId else { return nil }
 
-            return VC.FlowConstants.ProductConstants(
+            return VC.FlowInfo.ProductInfo(
                 flowProductId: flowProductId,
                 adaptyProductId: product.adaptyProductId,
                 adaptyAccessLevelId: product.productInfo.accessLevelId,

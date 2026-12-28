@@ -1,5 +1,5 @@
 //
-//  VS.JSState+setConstants.swift
+//  VS.JSState+setInfo.swift
 //  AdaptyUIBulder
 //
 //  Created by Aleksei Valiano on 04.05.2026.
@@ -10,8 +10,17 @@ import JavaScriptCore
 
 extension VS.JSState {
     @inlinable
-    static func setEnvironmentConstants(_ config: AdaptyUIConfiguration, _ startPayload: [String: any Sendable]?, in context: JSContext) {
-        guard let env = config.environmentObject(in: context) else { return }
+    static func setEnvironmentInfo(_ config: AdaptyUIConfiguration, _ startPayload: [String: any Sendable]?, in context: JSContext) {
+
+        let environment = config.environment.values.merging([
+            "platform": AdaptyUISchema.platform,
+            "schemaVersion": AdaptyUISchema.formatVersion,
+            "localizationId": config.localizationId,
+            "localizationDirection": config.isRightToLeft ? "rtl" : "ltr",
+            "deviceVendor": "Apple"
+        ]) { old, _ in old }
+
+        let env = JSValue.safeConvert(from: environment, context: context)
 
         if let startPayload {
             env.setValue(JSValue.safeConvert(from: startPayload, context: context), forProperty: "startPayload")
@@ -32,12 +41,12 @@ extension VS.JSState {
     }
 
     @inlinable
-    static func setProductConstants(_ products: [VC.FlowConstants.ProductConstants], final: Bool, in context: JSContext) {
+    static func setProductInfo(_ products: [VC.FlowInfo.ProductInfo], final: Bool, in context: JSContext) {
         guard products.isNotEmpty else { return }
         let global: JSValue = context.globalObject
 
-        let products = VC.Value(Dictionary(products.map { ($0.id, $0.value) }, uniquingKeysWith: { first, _ in first }))
-            .toJSValue(in: context)
+        let byId = Dictionary(products.map { ($0.id, $0.values) }, uniquingKeysWith: { first, _ in first })
+        let products = JSValue.safeConvert(from: byId, context: context)
 
         let objectClass = context.objectForKeyedSubscript("Object")
         objectClass?.invokeMethod("freeze", withArguments: [products])

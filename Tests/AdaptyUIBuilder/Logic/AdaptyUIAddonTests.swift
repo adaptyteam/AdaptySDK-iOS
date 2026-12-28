@@ -210,10 +210,11 @@ private extension AdaptyUIAddonTests {
             """,
             configuration: .init(device: .phone)
         )
-        let configuration = try schema.extractUIConfiguration(
+        let configuration = try AdaptyUIConfiguration(
+            from: schema,
             id: "addon-test",
             withLocaleId: "en",
-            envoriment: .init(
+            environment: .init(
                 sdkVersion: "test", osName: "test", osVersion: "test", deviceModel: "test",
                 appBundleId: nil, appVersion: nil, appBuild: nil, appCurrentLocale: nil,
                 userLocales: [], userUses24HourClock: true,
