@@ -14,13 +14,15 @@ import Testing
 extension StorageCacheTests {
     @Suite("self-heal + schemaVersion")
     struct SelfHealTests {
-        private let key = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "obj1")
+        private let key = Cache.ItemKey(scope: .segment("A", eligible: false), itemType: .flowVariants, itemId: "obj1")
+        private let eligibleKey = Cache.ItemKey(scope: .segment("A", eligible: true), itemType: .flowVariants, itemId: "obj1")
         private let payload = TestPayload(id: "x", value: 42)
 
         @Test func corrupt_meta_json_causes_self_heal() async throws {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
+            try await Cache.write(payload.encoded(), key: eligibleKey, dataVersion: 1)
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
             // Overwrite .meta with garbage.
@@ -35,21 +37,21 @@ extension StorageCacheTests {
             let files = await filesExist(for: key)
             #expect(!files.meta)
             #expect(!files.body)
+            #expect(await Cache.read(eligibleKey, decode: TestPayload.decode(_:_:)) == payload)
         }
 
-        @Test func mismatched_profileId_in_meta_causes_self_heal() async throws {
+        @Test func mismatched_segment_in_meta_causes_self_heal() async throws {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
-            // Construct meta with a different profileId, but write it under the original key's URL.
-            let badKey = Cache.ItemKey(profileId: "different", itemType: key.itemType, itemId: key.itemId)
+            // Construct meta with a different segment, but write it under the original key's URL.
+            let badKey = Cache.ItemKey(scope: .segment("B", eligible: false), itemType: key.itemType, itemId: key.itemId)
             let bad = Cache.Meta(
                 key: badKey,
                 size: 100,
                 locale: nil,
-                eligibleCrossABtest: false,
                 dataVersion: 0,
                 storedAt: Date(),
                 lastAccessedAt: Date()
@@ -67,19 +69,18 @@ extension StorageCacheTests {
             #expect(!files.body)
         }
 
-        @Test func mismatched_profileId_nil_vs_non_nil_causes_self_heal() async throws {
+        @Test func mismatched_shared_vs_segment_scope_causes_self_heal() async throws {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
-            // Meta written under profileId="p1" file, but with profileId=nil inside.
-            let badKey = Cache.ItemKey(profileId: nil, itemType: key.itemType, itemId: key.itemId)
+            // Shared metadata in a segment directory.
+            let badKey = Cache.ItemKey(scope: .shared, itemType: key.itemType, itemId: key.itemId)
             let bad = Cache.Meta(
                 key: badKey,
                 size: 100,
                 locale: nil,
-                eligibleCrossABtest: false,
                 dataVersion: 0,
                 storedAt: Date(),
                 lastAccessedAt: Date()
@@ -104,12 +105,11 @@ extension StorageCacheTests {
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
             // Meta declares a different itemType than the key requests.
-            let badKey = Cache.ItemKey(profileId: key.profileId, itemType: .onboarding, itemId: key.itemId)
+            let badKey = Cache.ItemKey(scope: key.scope, itemType: .onboardingVariants, itemId: key.itemId)
             let bad = Cache.Meta(
                 key: badKey,
                 size: 100,
                 locale: nil,
-                eligibleCrossABtest: false,
                 dataVersion: 0,
                 storedAt: Date(),
                 lastAccessedAt: Date()
@@ -134,12 +134,11 @@ extension StorageCacheTests {
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
             // Meta declares a different itemId than the key requests.
-            let badKey = Cache.ItemKey(profileId: key.profileId, itemType: key.itemType, itemId: "different-id")
+            let badKey = Cache.ItemKey(scope: key.scope, itemType: key.itemType, itemId: "different-id")
             let bad = Cache.Meta(
                 key: badKey,
                 size: 100,
                 locale: nil,
-                eligibleCrossABtest: false,
                 dataVersion: 0,
                 storedAt: Date(),
                 lastAccessedAt: Date()
@@ -161,6 +160,7 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
+            try await Cache.write(payload.encoded(), key: eligibleKey, dataVersion: 1)
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
             await removeBodyOnly(for: key)
 
@@ -173,6 +173,7 @@ extension StorageCacheTests {
             let files = await filesExist(for: key)
             #expect(!files.meta)
             #expect(!files.body)
+            #expect(await Cache.read(eligibleKey, decode: TestPayload.decode(_:_:)) == payload)
         }
 
         @Test func missing_meta_with_body_present_is_cache_miss() async throws {
@@ -191,14 +192,14 @@ extension StorageCacheTests {
             // Cache miss: meta is definitely gone. Orphan body remains — that's cleanup()'s job.
         }
 
-        @Test func wrong_schemaVersion_in_meta_causes_self_heal() async throws {
+        @Test(arguments: [1, 99])
+        func wrong_schemaVersion_in_meta_causes_self_heal(format: Int) async throws {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
             _ = try await Cache.write(payload.encoded(), key: key, dataVersion: 0) { _, _ in true }
 
-            // Patch the meta-file's schemaVersion to an unknown one.
-            try await overwriteMetaSchemaVersion(99, for: key)
+            try await overwriteMetaSchemaVersion(format, for: key)
 
             let value: TestPayload? = await Cache.read(
                 key,
@@ -215,8 +216,8 @@ extension StorageCacheTests {
             let root = await prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
-            let flowKey = Cache.ItemKey(profileId: "p1", itemType: .flow, itemId: "f1")
-            let onbKey = Cache.ItemKey(profileId: "p1", itemType: .onboarding, itemId: "o1")
+            let flowKey = Cache.ItemKey(scope: .shared, itemType: .flow, itemId: "f1")
+            let onbKey = Cache.ItemKey(scope: .shared, itemType: .onboarding, itemId: "o1")
             let flowPayload = TestPayload(id: "flow", value: 1)
             let onbPayload = TestPayload(id: "onb", value: 2)
 

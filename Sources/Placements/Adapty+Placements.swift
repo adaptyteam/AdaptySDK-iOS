@@ -95,18 +95,18 @@ extension Adapty {
         let canUseFallbackServer: Bool
         do {
             return try await withThrowingTimeout(max(loadTimeout - .milliseconds(500), .milliseconds(500))) {
-                let manager = try await self.createdProfileManager
-                let createdUserId = manager.userId
-                isTestUser = await manager.isTestUser
+                let createdProfile = try await self.createdProfileManager.currentProfile
+                isTestUser = createdProfile.isTestUser
 
-                if createdUserId.isNotEqualProfileId(userId) {
-                    log.verbose("fetchPlacementOrFallbackPlacement: profile changed from \(userId) to \(createdUserId)")
-                    userId = createdUserId
+                if createdProfile.isNotEqualProfileId(userId) {
+                    log.verbose("fetchPlacementOrFallbackPlacement: profile changed from \(userId) to \(createdProfile.userId)")
+                    userId = createdProfile.userId
                 }
 
                 if !isTestUser, let draw = await Cache.readPlacement(
                     type,
                     placementId: placementId,
+                    segmentId: createdProfile.segmentId,
                     locale: locale,
                     fetchPolicy: fetchPolicy,
                     for: userId
@@ -136,11 +136,11 @@ extension Adapty {
             canUseFallbackServer = error is TimeoutError
         }
 
-        if let draw = await Cache.readPlacement(
+        if let draw = await readCachedPlacementAfterError(
             type,
             placementId: placementId,
+            segmentId: try profileManager(withProfileId: userId)?.segmentId,
             locale: locale,
-            fetchPolicy: .returnCacheDataElseLoad,
             for: userId
         ) {
             Adapty.trackEventIfNeed(draw)
@@ -180,6 +180,36 @@ extension Adapty {
         throw lastError
     }
 
+    @StorageActor
+    private func readCachedPlacementAfterError<Content: PlacementContent>(
+        _ type: Content.Type,
+        placementId: String,
+        segmentId: String?,
+        locale: AdaptyLocale?,
+        for userId: AdaptyUserId
+    ) -> AdaptyPlacement.Draw<Content>? {
+        let state = CrossPlacementStorage.state(for: userId)
+        if let variationId = state?.variationId(placementId: placementId) {
+            return Cache.findPlacementVariation(
+                type,
+                placementId: placementId,
+                variationId: variationId,
+                withLocale: locale,
+                for: userId,
+                inSegmentId: segmentId
+            )
+        } else {
+            return Cache.findPlacement(
+                type,
+                placementId: placementId,
+                withLocale: locale,
+                for: userId,
+                inSegmentId: segmentId,
+                crossPlacementEligible: state?.canParticipateInABTest == true
+            )
+        }
+    }
+
     private func fetchBackendPlacement<Content: PlacementContent>(
         _ type: Content.Type,
         _ placementId: String,
@@ -212,8 +242,10 @@ extension Adapty {
                         userId: userId,
                         placementId: placementId,
                         locale: locale,
-                        segmentId: segmentId,
-                        crossPlacementEligible: crossPlacementState?.canParticipateInABTest ?? false,
+                        audienceCriteria: .init(
+                            segmentId: segmentId,
+                            crossPlacementEligible: crossPlacementState?.canParticipateInABTest ?? false
+                        ),
                         disableServerCache: isTestUser
                     )
                 }

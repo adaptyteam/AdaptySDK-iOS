@@ -12,11 +12,12 @@ extension Adapty {
     static let eventsManager = EventsManager()
 
     @EventsManagerActor
+    @discardableResult
     static func trackEvent(
         _ event: Event,
         for userId: AdaptyUserId? = nil,
         date: Date = Date()
-    ) async throws(AdaptyError) {
+    ) async throws(AdaptyError) -> Int? {
         let userId =
             if let userId {
                 userId
@@ -31,7 +32,7 @@ extension Adapty {
             createdAt: date
         )
         do {
-            try eventsManager.trackEvent(event)
+            return try eventsManager.trackEvent(event)
         } catch {
             throw error.asAdaptyError
         }

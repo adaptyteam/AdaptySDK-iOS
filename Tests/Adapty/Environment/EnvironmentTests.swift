@@ -234,7 +234,7 @@ enum EnvironmentTests {
 
     @AdaptyActor
     private static func makeEnvironmentMeta(minimumOSVersion: String?) async -> Environment.Meta {
-        let instance = await Environment.instance
+        let instance = await Environment.initialTestEnvironment.value
         Environment._instance = makeEnvironment(minimumOSVersion: minimumOSVersion)
         defer { Environment._instance = instance }
         return await Environment.Meta(includedAnalyticIds: false)

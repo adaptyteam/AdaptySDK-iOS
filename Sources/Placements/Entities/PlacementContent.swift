@@ -14,7 +14,7 @@ protocol PlacementContent: Sendable, Encodable, DecodableWithConfiguration where
     var name: String { get }
 
     static func cacheKey(variationId: String) -> Cache.ItemKey
-    static func cacheKey(placementId: String, for userId: AdaptyUserId) -> Cache.ItemKey
+    static func cacheKey(placementId: String, for audienceCriteria: AdaptyPlacement.AudienceCriteria?) -> Cache.ItemKey
 
     static func shouldUseNew(new: Cache.Meta, existing: Cache.Meta) -> Bool
     static func shouldUseExisting(with fetchPolicy: AdaptyPlacementFetchPolicy, locale: AdaptyLocale?) -> @Sendable (Cache.Meta) -> Bool

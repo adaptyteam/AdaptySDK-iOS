@@ -9,26 +9,38 @@ import Foundation
 
 extension Cache {
     struct ItemKey: Hashable, Sendable {
-        let profileId: String?
+        let scope: Scope
         let itemType: ItemType
         let itemId: String
     }
 }
 
+extension Cache.ItemKey {
+    enum Scope: Hashable, Sendable {
+        case segment(String, eligible: Bool)
+        case shared
+    }
+}
+
 extension Cache.ItemKey: CustomStringConvertible {
     var description: String {
-        if let profileId {
-            "\(profileId)\\\(itemType.rawValue)\\<\(itemId)>"
-        } else {
-            "\(itemType.rawValue)\\<\(itemId)>"
+        let item = "\(itemType.rawValue)\\<\(itemId)>"
+        switch scope {
+        case let .segment(segmentId, _): return "segment-\(segmentId)\\\(item)\(filenameSuffix)"
+        case .shared: return item
         }
     }
 }
 
 extension Cache.ItemKey {
+    private var filenameSuffix: String {
+        if case .segment(_, eligible: true) = scope { return "-eligible" }
+        return ""
+    }
+
     @inlinable
     var filename: String {
-        itemId.sha256.hexString
+        itemId.sha256.hexString + filenameSuffix
     }
 }
 
@@ -36,14 +48,16 @@ extension Cache.ItemKey {
 extension Cache.ItemKey {
     @inlinable
     var directory: URL {
-        Cache.directory(forProfileId: profileId, itemType: itemType)
+        Cache.directory(for: scope, itemType: itemType)
+    }
+
+    var relativeMetaFilePath: String {
+        "\(Cache.directoryName(for: scope))/\(itemType.rawValue)/\(filename).\(Cache.metaFileExtension)"
     }
 
     @inlinable
     var metaFileURL: URL {
-        directory
-            .appendingPathComponent(filename)
-            .appendingPathExtension(Cache.metaFileExtension)
+        Cache.rootDirectory.appendingPathComponent(relativeMetaFilePath, isDirectory: false)
     }
 
     @inlinable

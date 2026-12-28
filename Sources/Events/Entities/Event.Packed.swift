@@ -33,6 +33,7 @@ extension Event {
         case id = "event_id"
         case profileId = "profile_id"
         case counter
+        case priority
         case sessionId = "session_id"
         case createdAt = "created_at"
         case appInstallId = "device_id"
@@ -53,6 +54,7 @@ private extension Event {
             try container.encode(original.environment.sessionIdentifier, forKey: .sessionId)
             try container.encode(original.createdAt, forKey: .createdAt)
             try container.encode(counter, forKey: .counter)
+            try container.encode(original.event.priority.rawValue, forKey: .priority)
             try container.encode(original.environment.system.name, forKey: .sysName)
             try container.encode(original.environment.application.installationIdentifier, forKey: .appInstallId)
             try container.encode(original.event.name, forKey: .name)
