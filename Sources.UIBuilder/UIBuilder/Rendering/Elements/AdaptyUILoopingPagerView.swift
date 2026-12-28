@@ -2,7 +2,7 @@
 //  AdaptyUILoopingPagerView.swift
 //  AdaptyUIBuilder
 //
-//  A pager that pages endlessly in both directions (`loop: true`).
+//  A pager that pages endlessly in both directions (`cycle_content: true`).
 //
 //  World + camera: every page lives for the whole life of the pager (its id is
 //  its index, so its state survives), the strip position is a continuous
@@ -139,7 +139,7 @@ final class AdaptyUILoopingPagerDriver: NSObject, ObservableObject {
 
 // MARK: - View
 
-/// Built only for two pages or more: with a single page `loop` has no effect.
+/// Built only for two pages or more: with a single page `cycle_content` has no effect.
 @MainActor
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUILoopingPagerView<ScreenHolderContent: View>: View {
@@ -398,7 +398,7 @@ struct AdaptyUILoopingPagerView<ScreenHolderContent: View>: View {
         // A page jumps between the ends of the window around the viewport, so
         // nothing outside the viewport may show. Only the sides are clipped.
         // Pages are moved to another slot out of sight, so nothing may be drawn past the pager's bounds.
-        // Unlike the pager without `loop`, neighbours do not show past its edges: to peek them, make the
+        // Unlike the pager without `cycle_content`, neighbours do not show past its edges: to peek them, make the
         // pager wide and inset the pages with `page_padding`.
         .mask { Rectangle().padding(.vertical, -10000) }
     }

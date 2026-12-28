@@ -19,8 +19,7 @@ extension VC {
         let animation: Animation?
         let interactionBehavior: InteractionBehavior
         let pageIndex: Variable?
-        /// Endless paging in both directions.
-        let loop: Bool
+        let cycleContent: Bool
     }
 }
 

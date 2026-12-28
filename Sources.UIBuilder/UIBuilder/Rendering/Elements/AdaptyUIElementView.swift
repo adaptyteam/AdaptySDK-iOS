@@ -247,7 +247,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
             AdaptyUIToggleView(toggle)
         case let .timer(timer, _):
             AdaptyUITimerView(timer)
-        case let .pager(pager, _) where pager.loop && pager.content.count > 1:
+        case let .pager(pager, _) where pager.cycleContent:
             AdaptyUILoopingPagerView(
                 pager,
                 screenHolderBuilder: screenHolderBuilder

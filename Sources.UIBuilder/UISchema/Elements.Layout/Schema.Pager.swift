@@ -19,7 +19,7 @@ extension Schema {
         let animation: Animation?
         let interactionBehavior: InteractionBehavior
         let pageIndex: Schema.Variable?
-        let loop: Bool
+        let cycleContent: Bool
     }
 }
 
@@ -35,7 +35,7 @@ extension Schema.Pager {
         animation: nil,
         interactionBehavior: .default,
         pageIndex: nil,
-        loop: false
+        cycleContent: false
     )
 }
 
@@ -65,7 +65,7 @@ extension Schema.Pager: SchemaCompositeElement {
                 animation: animation,
                 interactionBehavior: interactionBehavior,
                 pageIndex: pageIndex,
-                loop: loop
+                cycleContent: cycleContent
             ),
             properties
         )
@@ -84,12 +84,13 @@ extension Schema.Pager: DecodableWithConfiguration {
         case animation
         case interactionBehavior = "interaction"
         case pageIndex = "page_index"
-        case loop
+        case cycleContent = "cycle_content"
     }
 
     init(from decoder: Decoder, configuration: Schema.InternalDecodingConfiguration) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let edgePageOverrides = try container.decodeIfPresent(Schema.Pager.EdgePageOverrides.self, forKey: .edgePageOverrides)
+        let content = try container.decode([Schema.Element].self, forKey: .content, configuration: configuration)
         try self.init(
             pageWidth: container.decodeIfPresent(Length.self, forKey: .pageWidth)
                 ?? Self.default.pageWidth,
@@ -100,7 +101,7 @@ extension Schema.Pager: DecodableWithConfiguration {
             edgePageOverrides: !(edgePageOverrides?.isEmpty ?? true) ? edgePageOverrides : Self.default.edgePageOverrides,
             spacing: container.decodeIfPresent(Double.self, forKey: .spacing)
                 ?? Self.default.spacing,
-            content: container.decode([Schema.Element].self, forKey: .content, configuration: configuration),
+            content: content,
 
             pageControl: container.decodeIfPresent(PageControl.self, forKey: .pageControl),
 
@@ -109,7 +110,9 @@ extension Schema.Pager: DecodableWithConfiguration {
             interactionBehavior: container.decodeIfPresent(InteractionBehavior.self, forKey: .interactionBehavior)
                 ?? Self.default.interactionBehavior,
             pageIndex: container.decodeIfPresent(Schema.Variable.self, forKey: .pageIndex),
-            loop: container.decodeIfPresent(Bool.self, forKey: .loop) ?? Self.default.loop
+            cycleContent: content.count > 1
+                ? container.decodeIfPresent(Bool.self, forKey: .cycleContent) ?? Self.default.cycleContent
+                : false
         )
     }
 }
