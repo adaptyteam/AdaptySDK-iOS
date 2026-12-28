@@ -236,10 +236,11 @@ private extension AppMessageActionTests {
             """,
             configuration: .init(device: .phone)
         )
-        return try schema.extractUIConfiguration(
+        return try AdaptyUIConfiguration(
+            from: schema,
             id: "app-message-test",
             withLocaleId: "en",
-            envoriment: .appMessageTest
+            environment: .appMessageTest
         )
     }
 
@@ -282,7 +283,7 @@ private extension AppMessageActionTests {
     }
 }
 
-private extension VC.EnvironmentConstants {
+private extension VC.EnvironmentInfo {
     static let appMessageTest = Self(
         sdkVersion: "test",
         osName: "test",

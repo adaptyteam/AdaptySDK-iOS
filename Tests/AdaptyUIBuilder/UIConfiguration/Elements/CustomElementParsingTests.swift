@@ -459,10 +459,11 @@ private extension CustomElementTests {
             configuration: .init(device: .phone)
         )
 
-        let configuration = try schema.extractUIConfiguration(
+        let configuration = try AdaptyUIConfiguration(
+            from: schema,
             id: "custom-element-test",
             withLocaleId: "en",
-            envoriment: .customElementTest
+            environment: .customElementTest
         )
 
         return try #require(configuration.screens["main"])
@@ -473,7 +474,7 @@ private extension CustomElementTests {
     }
 }
 
-private extension VC.EnvironmentConstants {
+private extension VC.EnvironmentInfo {
     static let customElementTest = Self(
         sdkVersion: "test",
         osName: "test",

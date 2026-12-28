@@ -630,7 +630,12 @@ private enum DecoratorEffectsFixtures {
         ])
         let schema = try AdaptyUISchema(from: json.data, configuration: .init(device: .phone))
         let environment = try DecoratorClipFixtures.configuration().environment
-        return try schema.extractUIConfiguration(id: "decorator-effects-test", withLocaleId: "en", envoriment: environment)
+        return try AdaptyUIConfiguration(
+            from: schema,
+            id: "decorator-effects-test",
+            withLocaleId: "en",
+            environment: environment
+        )
     }
 
     static func targetId(_ animation: VC.Animation) -> Int? {

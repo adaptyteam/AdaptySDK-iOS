@@ -6,8 +6,8 @@ package jsBridge
 // 
 // SDKProducts[productId].price.amount
 // 
-// Source: UIConfiguration/VC.FlowConstants.swift,
-// UIState/JS/VS.JSState+setConstants.swift and UIState/AdaptyUIState.swift.
+// Source: UIConfiguration/AdaptyUIConfiguration.EnvironmentInfo.swift,
+// UIState/JS/VS.JSState+setInfo.swift and UIState/AdaptyUIState.swift.
 // 
 #SDKProducts: {
 	[key=string]: #SDKProduct & {

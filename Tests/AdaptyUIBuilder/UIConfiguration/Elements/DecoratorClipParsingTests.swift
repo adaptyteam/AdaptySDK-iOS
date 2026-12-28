@@ -113,9 +113,11 @@ enum DecoratorClipFixtures {
             "screens": ["main": ["content": content.deserilized]],
         ])
         let schema = try AdaptyUISchema(from: json.data, configuration: .init(device: .phone))
-        return try schema.extractUIConfiguration(
-            id: "decorator-clip-test", withLocaleId: "en",
-            envoriment: .init(
+        return try AdaptyUIConfiguration(
+            from: schema,
+            id: "decorator-clip-test",
+            withLocaleId: "en",
+            environment: .init(
                 sdkVersion: "test", osName: "test", osVersion: "test", deviceModel: "test",
                 appBundleId: nil, appVersion: nil, appBuild: nil, appCurrentLocale: nil,
                 userLocales: [], userUses24HourClock: true,

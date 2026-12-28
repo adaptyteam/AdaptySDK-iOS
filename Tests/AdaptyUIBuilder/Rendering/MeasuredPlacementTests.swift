@@ -148,10 +148,11 @@ struct MeasuredPlacementTests {
             configuration: .init(device: .phone)
         )
 
-        let configuration = try schema.extractUIConfiguration(
+        let configuration = try AdaptyUIConfiguration(
+            from: schema,
             id: "measured-placement-test",
             withLocaleId: "en",
-            envoriment: .init(
+            environment: .init(
                 sdkVersion: "test",
                 osName: "test",
                 osVersion: "test",

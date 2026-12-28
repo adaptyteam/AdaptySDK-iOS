@@ -50,6 +50,7 @@ let package = Package(
             name: "KidsMode",
             description: "COPPA / App Store Kids Category build — compiles out IDFA / AdSupport."
         ),
+        .trait(name: "Dev"),
     ],
     targets: [
         .target(

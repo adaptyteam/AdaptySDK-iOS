@@ -9,7 +9,7 @@ import AdaptyUIBuilder
 import Foundation
 
 extension Environment {
-    static func fetchUIBuilderEnvironment(flow: AdaptyFlow) async -> VC.EnvironmentConstants {
+    static func fetchUIBuilderEnvironment(flow: AdaptyFlow) async -> VC.EnvironmentInfo {
         await .init(
             sdkVersion: Adapty.SDKVersion,
             osName: Environment.System.name,

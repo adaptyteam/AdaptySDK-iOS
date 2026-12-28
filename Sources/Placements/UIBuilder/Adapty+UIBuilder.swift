@@ -81,16 +81,17 @@ extension Adapty {
                 ) ?? AdaptyUILocalizationSource.globalDefaultLocale
             }
 
-        AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocalId: resolvedLocaleId)
+        AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocaleId: resolvedLocaleId)
 
-        let envoriment = await Environment.fetchUIBuilderEnvironment(flow: flow)
+        let environment = await Environment.fetchUIBuilderEnvironment(flow: flow)
 
         let extractLocaleTask = Task.detachedWithThrowsTyped(priority: .userInitiated) { () async throws(AdaptyError) -> AdaptyUIConfiguration in
             do {
-                return try schema.extractUIConfiguration(
+                return try AdaptyUIConfiguration(
+                    from: schema,
                     id: layout.id,
                     withLocaleId: resolvedLocaleId,
-                    envoriment: envoriment
+                    environment: environment
                 )
             } catch {
                 throw .extractAdaptyUIConfiguration(error)

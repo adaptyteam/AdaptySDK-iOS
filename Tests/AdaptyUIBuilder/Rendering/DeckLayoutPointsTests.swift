@@ -111,10 +111,11 @@ extension DeckLayoutPointsTests {
             configuration: .init(device: .phone)
         )
 
-        let configuration = try schema.extractUIConfiguration(
+        let configuration = try AdaptyUIConfiguration(
+            from: schema,
             id: "deck-layout-points-test",
             withLocaleId: "en",
-            envoriment: .init(
+            environment: .init(
                 sdkVersion: "test",
                 osName: "test",
                 osVersion: "test",

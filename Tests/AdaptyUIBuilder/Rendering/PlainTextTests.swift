@@ -77,10 +77,11 @@ struct PlainTextTests {
             """,
             configuration: .init(device: .phone)
         )
-        return try schema.extractUIConfiguration(
+        return try AdaptyUIConfiguration(
+            from: schema,
             id: "plain-text-test",
             withLocaleId: "en",
-            envoriment: .init(
+            environment: .init(
                 sdkVersion: "test",
                 osName: "test",
                 osVersion: "test",

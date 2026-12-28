@@ -48,22 +48,28 @@ private extension AdaptyUIConfigurationTests {
             }
           }
         }
-        """)
+        """, configuration: .init(device: .phone))
 
-        let configuration = try schema.extractUIConfiguration(
+        let configuration = try AdaptyUIConfiguration(
+            from: schema,
             id: "test",
-            envoriment: .test
+            withLocaleId: "en",
+            environment: .test
         )
 
         let screen = try #require(configuration.screens["main"])
-        #expect(screen.poolElements.count == 4)
-        #expect(screen.content == 3)
+        try #require(screen.poolElements.count == 4)
+        try #require(screen.content == 3)
 
         guard case let .stack(stack, _) = screen.poolElements[screen.content] else {
             Issue.record("Expected root element to be a stack")
             return
         }
-        #expect(stack.items == [.element(0), .element(2)])
+        try #require(stack.items.count == 2)
+        guard case .element(0) = stack.items[0], case .element(2) = stack.items[1] else {
+            Issue.record("Expected stack items to reference pool elements 0 and 2")
+            return
+        }
 
         guard case let .button(button, _) = screen.poolElements[2] else {
             Issue.record("Expected third pool element to be a button")
@@ -72,12 +78,16 @@ private extension AdaptyUIConfigurationTests {
         #expect(button.content == 1)
 
         let navigator = try #require(configuration.navigators["default"])
-        #expect(navigator.poolElements == [.screenHolder])
+        try #require(navigator.poolElements.count == 1)
+        guard case .screenHolder = navigator.poolElements[0] else {
+            Issue.record("Expected the navigator to contain a screen holder")
+            return
+        }
         #expect(navigator.content == 0)
     }
 }
 
-private extension VC.EnvironmentConstants {
+private extension VC.EnvironmentInfo {
     static let test = Self(
         sdkVersion: "test",
         osName: "test",
@@ -88,6 +98,14 @@ private extension VC.EnvironmentConstants {
         appBuild: nil,
         appCurrentLocale: nil,
         userLocales: [],
-        userUses24HourClock: true
+        userUses24HourClock: true,
+        flow: .init(
+            placementId: "test",
+            variationId: "test",
+            variationName: nil,
+            abTestName: "test",
+            name: "test",
+            products: []
+        )
     )
 }

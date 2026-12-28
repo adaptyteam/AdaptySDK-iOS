@@ -52,10 +52,11 @@ public extension Dev_AdaptyUIConfiguration {
     ) throws -> Self {
         let uuid = UUID().uuidString.lowercased()
         let schema = try AdaptyUISchema(from: json, configuration: decodingConfiguration)
-        let configuration = try schema.extractUIConfiguration(
+        let configuration = try AdaptyUIConfiguration(
+            from: schema,
             id: uuid,
             withLocaleId: localeId ?? schema.localizationSource.defaultLocale ?? "en",
-            envoriment: .init(
+            environment: .init(
                 sdkVersion: environment.sdkVersion,
                 osName: environment.osName,
                 osVersion: environment.osVersion,
@@ -72,7 +73,7 @@ public extension Dev_AdaptyUIConfiguration {
                     variationName: nil,
                     abTestName: environment.abTestName,
                     name: environment.placementName,
-                    products: environment.products.asProductConstants()
+                    products: environment.products.asProductInfo()
                 )
             )
         )

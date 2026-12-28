@@ -7,9 +7,29 @@
 
 import Foundation
 
+#if !Dev
+
 package protocol AdaptyUIImageUrlObserver: Sendable {
     func extractedImageUrls(_: Set<URL>)
 }
+
+#else
+
+public protocol AdaptyUIImageUrlObserver: Sendable {
+    func extractedImageUrls(_: Set<URL>)
+}
+
+extension AdaptyUIBuilderDev {
+    public nonisolated static func setImageUrlObserver(_ observer: AdaptyUIImageUrlObserver) {
+        AdaptyUIBuilder.setImageUrlObserver(observer)
+    }
+
+    public nonisolated static func sendImageUrlsToObserver(_ schema: AdaptyUISchema, forLocaleId localeId: LocaleId) {
+        AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocaleId: localeId)
+    }
+}
+
+#endif
 
 extension AdaptyUIBuilder {
     private actor Holder {
@@ -28,10 +48,10 @@ extension AdaptyUIBuilder {
         }
     }
 
-    package nonisolated static func sendImageUrlsToObserver(_ schema: AdaptyUISchema, forLocalId localeId: LocaleId) {
+    package nonisolated static func sendImageUrlsToObserver(_ schema: AdaptyUISchema, forLocaleId localeId: LocaleId) {
         Task {
             guard let observer = await holder.imageUrlObserver else { return }
-            let urls = schema.extractImageUrls(forLocalId: localeId)
+            let urls = schema.extractImageUrls(forLocaleId: localeId)
             guard urls.isNotEmpty else { return }
             observer.extractedImageUrls(urls)
         }

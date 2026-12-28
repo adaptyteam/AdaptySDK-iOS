@@ -264,10 +264,11 @@ struct SDKActionDispatchTests {
             """##).data,
             configuration: .init(device: .phone)
         )
-        return try schema.extractUIConfiguration(
+        return try AdaptyUIConfiguration(
+            from: schema,
             id: "sdk-action-test",
             withLocaleId: "en",
-            envoriment: .init(
+            environment: .init(
                 sdkVersion: "test",
                 osName: "test",
                 osVersion: "test",
