@@ -288,16 +288,18 @@ struct AdaptyUIHeroContainerView: View {
     ) -> some View {
         if footerSize.height >= globalProxy.size.height {
             ScrollView {
-                AdaptyUIElementView(
-                    element,
-                    screenHolderBuilder: { EmptyView() },
-                    drawDecoratorBackground: drawFooterBackground
-                )
-                .id(ScrollAnchor.footerTop)
-                .keyboardBottomPadding()
-                .scrollProgressTracker(kind: .footer, coordinateSpaceName: CoordinateSpace.adaptyHeroName, viewportHeight: globalProxy.size.height)
+                VStack(spacing: 0) {
+                    AdaptyUIElementView(
+                        element,
+                        screenHolderBuilder: { EmptyView() },
+                        drawDecoratorBackground: drawFooterBackground
+                    )
+                    .id(ScrollAnchor.footerTop)
+                    .keyboardBottomPadding()
+                    .scrollProgressTracker(kind: .footer, coordinateSpaceName: CoordinateSpace.adaptyHeroName, viewportHeight: globalProxy.size.height)
 
-                Color.clear.frame(height: 0).id(ScrollAnchor.footerBottom)
+                    Color.clear.frame(height: 0).id(ScrollAnchor.footerBottom)
+                }
             }
             .scrollIndicators(.hidden)
             // The scroll axis has no height for the content, whatever the stacks in it

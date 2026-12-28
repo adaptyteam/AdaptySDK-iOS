@@ -12,9 +12,8 @@ extension AdaptyPlacement.Draw {
     static func placementVariationsDecoder(
         withUserId userId: AdaptyUserId,
         withPlacementId placementId: String,
-        withRequestLocale requestLocale: AdaptyLocale?,
-        crossPlacementEligible: Bool,
-        segmentId: String? = nil
+        withAudienceCriteria audienceCriteria: AdaptyPlacement.AudienceCriteria?,
+        withRequestLocale requestLocale: AdaptyLocale?
     ) -> HTTPDecoder<AdaptyPlacement.Draw<Content>> {
         return decoder
 
@@ -32,15 +31,13 @@ extension AdaptyPlacement.Draw {
 
             let draw: AdaptyPlacement.Draw<Content> = try Cache.writeOrRead(
                 body,
-                key: Content.cacheKey(placementId: placementId, for: userId),
+                key: Content.cacheKey(placementId: placementId, for: audienceCriteria),
                 locale: requestLocale,
-                eligibleCrossABtest: crossPlacementEligible,
-                segmentId: segmentId,
                 dataVersion: jsonDecoder.decodeAdaptyPlacementVersion(from: body),
                 accept: Content.shouldUseNew,
-                decode: { meta, data in
+                decode: { _, data in
                     try jsonDecoder.decodePlacementVariations(
-                        crossPlacementEligible: meta.eligibleCrossABtest,
+                        crossPlacementEligible: audienceCriteria.crossPlacementEligible,
                         variationId: variationId,
                         withUserId: userId,
                         withRequestLocale: requestLocale,
@@ -100,11 +97,9 @@ extension AdaptyPlacement.Draw {
 
     @inlinable
     static func persistPlacementVariations(
-        withUserId userId: AdaptyUserId,
         withPlacementId placementId: String,
-        withRequestLocale requestLocale: AdaptyLocale?,
-        crossPlacementEligible: Bool,
-        segmentId: String? = nil
+        withAudienceCriteria audienceCriteria: AdaptyPlacement.AudienceCriteria?,
+        withRequestLocale requestLocale: AdaptyLocale?
     ) -> HTTPDecoder<Data?> {
         return decoder
 
@@ -120,10 +115,8 @@ extension AdaptyPlacement.Draw {
 
             try Cache.write(
                 body,
-                key: Content.cacheKey(placementId: placementId, for: userId),
+                key: Content.cacheKey(placementId: placementId, for: audienceCriteria),
                 locale: requestLocale,
-                eligibleCrossABtest: crossPlacementEligible,
-                segmentId: segmentId,
                 dataVersion: jsonDecoder.decodeAdaptyPlacementVersion(from: body),
                 accept: Content.shouldUseNew
             )

@@ -36,4 +36,6 @@ package jsBridge
 	placementVariationName?: string
 	placementName!:          string
 	placementABTestName!:    string
+
+	startPayload?: #JSObject
 }

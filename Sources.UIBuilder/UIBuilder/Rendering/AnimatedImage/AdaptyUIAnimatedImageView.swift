@@ -22,17 +22,20 @@ extension UIImage {
 }
 
 /// Plays the frames of an animated image according to `VC.Playback`:
-/// - starts when the view is on screen, restarts from the first frame on every new appearance;
+/// - starts when half of the view is on screen, stops when none of it is, and restarts from the first
+///   frame on every new appearance;
 /// - holds the first frame for `startDelay`, plays `loopCount` loops (forever when `.infinite`)
 ///   with `loopDelay` on the last frame between loops, and stops on the last frame;
 /// - pauses in background (iOS) and resumes from the same frame;
 /// - with `tint`, fills the opaque part of every frame with the tint color.
-final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
+final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView, VisibilityPolledView {
     private var playback: VC.Playback?
     private var tint: UIColor?
     private let tintMaskLayer = CALayer()
+    private var contentsObservation: NSKeyValueObservation?
+    private var isDisplaying = false
 
-    private var visibilityLink: CADisplayLink?
+    /// From the time half of the view is on screen until none of it is.
     private(set) var isOnScreen = false
     private var pendingStart: DispatchWorkItem?
 
@@ -45,7 +48,9 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
         #endif
 
         let playbackChanged = self.playback != playback
-        let imageChanged = self.image !== image
+        // The assets cache decodes the file again for another color scheme: the same bytes are the same animation.
+        let sameFile = self.image?.kf.animatedImageData.map { $0 == image.kf.animatedImageData } ?? false
+        let imageChanged = self.image !== image && !sameFile
         self.playback = playback
         repeatCount = playback.loopCount
         loopDelay = playback.loopDelay
@@ -60,26 +65,16 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {
-            visibilityLink?.invalidate()
-            visibilityLink = nil
+            VisibilityPoller.shared.remove(self)
             setOnScreen(false)
-        } else if visibilityLink == nil {
-            let link = CADisplayLink(target: VisibilityProxy(self), selector: #selector(VisibilityProxy.tick))
-            link.preferredFramesPerSecond = 8
-            link.add(to: .main, forMode: .common)
-            visibilityLink = link
+        } else {
+            VisibilityPoller.shared.add(self)
             checkVisibility()
         }
     }
 
-    fileprivate func checkVisibility() {
-        setOnScreen(computeIsOnScreen())
-    }
-
-    private func computeIsOnScreen() -> Bool {
-        guard let window, !isHidden, alpha > 0.01, bounds.width > 0, bounds.height > 0 else { return false }
-        let rect = convert(bounds, to: window).intersection(window.bounds)
-        return !rect.isNull && rect.width > 0.5 && rect.height > 0.5
+    func checkVisibility() {
+        setOnScreen(isOnScreen ? computeIsOnScreen() : computeIsMostlyOnScreen())
     }
 
     private func setOnScreen(_ value: Bool) {
@@ -117,11 +112,20 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
         guard self.tint != tint else { return }
         self.tint = tint
         if let tint {
+            // UIImageView writes its image into `layer.contents` by itself (a trait change, a new image), bypassing
+            // `display`, and the frame would be drawn over the tint color; display the current frame again instead.
+            contentsObservation = contentsObservation ?? layer.observe(\.contents) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.tint != nil, !self.isDisplaying, self.layer.contents != nil else { return }
+                    self.display(self.layer)
+                }
+            }
             backgroundColor = tint
             tintMaskLayer.contentsGravity = .resize
             tintMaskLayer.frame = bounds
             layer.mask = tintMaskLayer
         } else {
+            contentsObservation = nil
             backgroundColor = nil
             layer.mask = nil
         }
@@ -129,6 +133,8 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
     }
 
     override func display(_ layer: CALayer) {
+        isDisplaying = true
+        defer { isDisplaying = false }
         super.display(layer)
         guard tint != nil else { return }
         // The frame becomes the alpha mask of the tint color.
@@ -143,20 +149,6 @@ final class AdaptyUIAnimatedImagePlayerView: AnimatedImageView {
         CATransaction.setDisableActions(true)
         tintMaskLayer.frame = bounds
         CATransaction.commit()
-    }
-}
-
-/// CADisplayLink retains its target; this breaks the cycle.
-private final class VisibilityProxy: NSObject {
-    weak var view: AdaptyUIAnimatedImagePlayerView?
-    init(_ view: AdaptyUIAnimatedImagePlayerView) { self.view = view }
-
-    @MainActor @objc func tick(_ link: CADisplayLink) {
-        guard let view else {
-            link.invalidate()
-            return
-        }
-        view.checkVisibility()
     }
 }
 

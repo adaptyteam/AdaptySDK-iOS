@@ -15,8 +15,9 @@ extension StorageCacheTests {
     @Suite("placement fallback selection")
     struct PlacementFallbackSelectionTests {
         @Test
-        func newest_placement_source_wins() async throws {
-            let root = await prepareCacheTest()
+        @StorageActor
+        func newest_placement_source_wins() throws {
+            let root = prepareCacheTest()
             defer { cleanupCacheTest(root) }
 
             let cases = [
@@ -35,9 +36,9 @@ extension StorageCacheTests {
                     source: .cache
                 )
 
-                try await Cache.write(
+                try Cache.write(
                     cacheData,
-                    key: AdaptyFlow.cacheKey(placementId: placementId, for: userId),
+                    key: AdaptyFlow.cacheKey(placementId: placementId, for: .defaultAudience),
                     dataVersion: testCase.cacheVersion
                 )
 
@@ -48,13 +49,14 @@ extension StorageCacheTests {
                     source: .fallback
                 )
 
-                let draw: AdaptyPlacement.Draw<AdaptyFlow>? = await Cache.readPlacement(
+                let draw = Cache.readPlacement(
                     AdaptyFlow.self,
                     placementId: placementId,
+                    segmentId: nil,
                     locale: nil,
                     fetchPolicy: .returnCacheDataElseLoad,
                     for: userId,
-                    fallbackFile: fallback
+                    useFallbackFile: fallback
                 )
 
                 #expect(
@@ -80,7 +82,7 @@ extension StorageCacheTests {
 
             try await Cache.write(
                 cacheData,
-                key: AdaptyFlow.cacheKey(placementId: placementId, for: userId),
+                key: AdaptyFlow.cacheKey(placementId: placementId, for: .defaultAudience),
                 dataVersion: 10
             )
 
@@ -92,13 +94,14 @@ extension StorageCacheTests {
                 isValidFlow: false
             )
 
-            let draw: AdaptyPlacement.Draw<AdaptyFlow>? = await Cache.readPlacement(
+            let draw = await Cache.readPlacement(
                 AdaptyFlow.self,
                 placementId: placementId,
+                segmentId: nil,
                 locale: nil,
                 fetchPolicy: .returnCacheDataElseLoad,
                 for: userId,
-                fallbackFile: fallback
+                useFallbackFile: fallback
             )
 
             #expect(draw?.content.name == Source.cache.rawValue)
@@ -120,7 +123,7 @@ extension StorageCacheTests {
                     version: 30,
                     source: .cache
                 ),
-                key: AdaptyFlow.cacheKey(placementId: placementId, for: userId),
+                key: AdaptyFlow.cacheKey(placementId: placementId, for: .defaultAudience),
                 dataVersion: 30
             )
 
@@ -134,6 +137,7 @@ extension StorageCacheTests {
             let cachedDraw: AdaptyPlacement.Draw<AdaptyFlow>? = await Cache.readPlacement(
                 AdaptyFlow.self,
                 placementId: placementId,
+                segmentId: nil,
                 locale: nil,
                 fetchPolicy: .returnCacheDataElseLoad,
                 for: userId
@@ -167,7 +171,7 @@ extension StorageCacheTests {
                     version: 30,
                     source: .cache
                 ),
-                key: AdaptyOnboarding.cacheKey(placementId: placementId, for: userId),
+                key: AdaptyOnboarding.cacheKey(placementId: placementId, for: .defaultAudience),
                 locale: locale,
                 dataVersion: 30
             )
@@ -182,6 +186,7 @@ extension StorageCacheTests {
             let cachedDraw: AdaptyPlacement.Draw<AdaptyOnboarding>? = await Cache.readPlacement(
                 AdaptyOnboarding.self,
                 placementId: placementId,
+                segmentId: nil,
                 locale: locale,
                 fetchPolicy: .returnCacheDataElseLoad,
                 for: userId
@@ -215,13 +220,14 @@ extension StorageCacheTests {
                 source: .fallback
             )
 
-            let draw: AdaptyPlacement.Draw<AdaptyFlow>? = await Cache.readPlacement(
+            let draw = await Cache.readPlacement(
                 AdaptyFlow.self,
                 placementId: placementId,
+                segmentId: nil,
                 locale: nil,
                 fetchPolicy: .returnCacheDataElseLoad,
                 for: userId,
-                fallbackFile: fallback
+                useFallbackFile: fallback
             )
 
             #expect(draw?.content.name == Source.fallback.rawValue)
@@ -243,13 +249,14 @@ extension StorageCacheTests {
                 source: .fallback
             )
 
-            let draw: AdaptyPlacement.Draw<AdaptyFlow>? = await Cache.readPlacement(
+            let draw = await Cache.readPlacement(
                 AdaptyFlow.self,
                 placementId: "missing-placement-\(id)",
+                segmentId: nil,
                 locale: nil,
                 fetchPolicy: .returnCacheDataElseLoad,
                 for: userId,
-                fallbackFile: fallback
+                useFallbackFile: fallback
             )
 
             #expect(draw == nil)

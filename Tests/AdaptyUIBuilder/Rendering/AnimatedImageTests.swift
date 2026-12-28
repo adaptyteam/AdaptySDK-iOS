@@ -180,6 +180,35 @@ struct AnimatedImageTests {
         #expect(secondRun.contains(1))
     }
 
+    @Test("Playback waits for half of the image and stops only when none of it is on screen")
+    func startsWhenHalfIsOnScreen() async throws {
+        // The window is 100 wide, the image is 40.
+        let (view, window) = try Self.makePlayer(
+            playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 0),
+            frame: CGRect(x: 90, y: 0, width: 40, height: 20)
+        )
+        defer { window.isHidden = true }
+        #expect(window.bounds.width == 100)
+
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(!view.isAnimating)
+        #expect((view.animator?.currentFrameIndex ?? 0) == 0)
+
+        view.frame.origin.x = 80
+        try await Self.waitUntil { view.isAnimating }
+        #expect(view.isAnimating)
+        let animator = try #require(view.animator)
+
+        view.frame.origin.x = 90
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(view.isAnimating)
+        #expect(view.animator === animator)
+
+        view.frame.origin.x = 100
+        try await Self.waitUntil { !view.isAnimating }
+        #expect(!view.isAnimating)
+    }
+
     @Test("tint fills the opaque part of every frame")
     func tintsFrames() async throws {
         let tint = UIColor(red: 1, green: 0, blue: 1, alpha: 1)
@@ -263,6 +292,144 @@ struct AnimatedImageTests {
         let result = try await Self.hostRemote(url: url, playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 0))
         #expect(result.hit != MediaCacheHit.none)
         #expect(result.animated)
+    }
+
+    @Test("A hidden or transparent ancestor keeps playback off")
+    func hiddenAncestor() async throws {
+        let (view, window) = try Self.makePlayer(playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        defer { window.isHidden = true }
+        let container = UIView(frame: window.bounds)
+        window.addSubview(container)
+        container.addSubview(view)
+        try await Self.waitUntil { view.isOnScreen }
+        #expect(view.isOnScreen)
+
+        container.isHidden = true
+        try await Self.waitUntil { !view.isOnScreen }
+        #expect(!view.isOnScreen)
+
+        container.isHidden = false
+        container.alpha = 0
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(!view.isOnScreen)
+
+        container.alpha = 1
+        try await Self.waitUntil { view.isOnScreen }
+        #expect(view.isOnScreen)
+    }
+
+    @Test("SwiftUI opacity of a parent keeps playback off until it shows")
+    func swiftUIOpacity() async throws {
+        let image = try #require(UIImage.adaptyImage(data: Self.animatedWebP))
+        let model = OpacityModel()
+        let host = UIHostingController(rootView: OpacityHost(
+            model: model,
+            image: image,
+            playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1)
+        ))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        let view = try #require(Self.player(in: host.view))
+        #expect(!view.isOnScreen)
+        #expect(!view.isAnimating)
+
+        model.opacity = 1
+        try await Self.waitUntil { view.isOnScreen }
+        #expect(view.isOnScreen)
+        let run = try await Self.frameOrder(view, until: { _ in view.animator?.isFinished == true })
+        #expect(run.first == 0)
+    }
+
+    @Test("One visibility poll for all players, stopped once none is in a window")
+    func sharedPoller() throws {
+        let (first, window) = try Self.makePlayer(playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        let (second, otherWindow) = try Self.makePlayer(playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        defer {
+            window.isHidden = true
+            otherWindow.isHidden = true
+        }
+        #expect(VisibilityPoller.shared.contains(first))
+        #expect(VisibilityPoller.shared.contains(second))
+        first.removeFromSuperview()
+        #expect(!VisibilityPoller.shared.contains(first))
+        #expect(VisibilityPoller.shared.contains(second))
+
+        // The shared poller also serves the views of other suites, so its link is checked on a separate one.
+        let poller = VisibilityPoller()
+        poller.add(first)
+        poller.add(second)
+        #expect(poller.isPolling)
+        poller.remove(first)
+        #expect(poller.isPolling)
+        poller.remove(second)
+        #expect(!poller.isPolling)
+    }
+
+    @Test("A frame missing from the buffer keeps the shown frame, not frame 0")
+    func missingFrameKeepsShownFrame() async throws {
+        let (view, window) = try Self.makePlayer(playback: .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1))
+        defer { window.isHidden = true }
+        _ = try await Self.frameOrder(view, until: { _ in view.animator?.isFinished == true })
+        #expect(Self.centerPixel(of: view).isBlue)
+
+        view.purgeFrames(keepCurrentFrame: false)
+        try await Self.waitUntil { view.animator?.currentFrameImage == nil }
+        #expect(view.animator?.currentFrameImage == nil)
+        view.layer.setNeedsDisplay()
+        view.layer.displayIfNeeded()
+        #expect(Self.centerPixel(of: view).isBlue)
+    }
+
+    @Test("A theme change on a stopped tinted animation keeps the tint", arguments: [false, true])
+    func themeChangeKeepsTint(waitingForStart: Bool) async throws {
+        let playback: VC.Playback = waitingForStart
+            ? .init(startDelay: 5, loopDelay: 0, rawLoopCount: 1)
+            : .init(startDelay: 0, loopDelay: 0, rawLoopCount: 1)
+        let (view, window) = try Self.makePlayer(playback: playback, tint: UIColor(red: 1, green: 0, blue: 1, alpha: 1))
+        defer { window.isHidden = true }
+        if waitingForStart {
+            try await Self.waitUntil { view.isOnScreen }
+        } else {
+            _ = try await Self.frameOrder(view, until: { _ in view.animator?.isFinished == true })
+        }
+        view.layer.displayIfNeeded()
+        #expect(view.layer.contents == nil, "before the theme change")
+        #expect(Self.centerPixel(of: view).isMagenta, "before the theme change")
+
+        window.overrideUserInterfaceStyle = .dark
+        window.layoutIfNeeded()
+        view.layer.displayIfNeeded()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(view.layer.contents == nil)
+        #expect(Self.centerPixel(of: view).isMagenta)
+    }
+
+    @Test("The same file decoded again does not restart the animation")
+    func sameFileDoesNotRestart() async throws {
+        let playback = VC.Playback(startDelay: 0, loopDelay: 0, rawLoopCount: 0)
+        let (view, window) = try Self.makePlayer(playback: playback)
+        defer { window.isHidden = true }
+        _ = try await Self.frameOrder(view, until: { $0.contains(1) })
+        let animator = try #require(view.animator)
+
+        // A theme change makes the assets cache decode the file again into a new image.
+        view.configure(image: try #require(UIImage.adaptyImage(data: Self.animatedWebP)), tint: nil, playback: playback)
+        #expect(view.animator === animator)
+        #expect(view.isAnimating)
+
+        // Another file is another animation.
+        view.configure(image: try #require(UIImage.adaptyImage(data: Self.otherAnimatedWebP())), tint: nil, playback: playback)
+        #expect(view.animator !== animator)
+    }
+
+    private static func otherAnimatedWebP() -> Data {
+        var data = animatedWebP
+        data.append(contentsOf: [0, 0])
+        return data
     }
 
     private static func writeAnimatedFile() throws -> URL {
@@ -361,6 +528,40 @@ struct AnimatedImageTests {
 
     private static func containsAnimatedView(_ view: UIView) -> Bool {
         view is AnimatedImageView || view.subviews.contains(where: containsAnimatedView)
+    }
+
+    private static func player(in view: UIView) -> AdaptyUIAnimatedImagePlayerView? {
+        view as? AdaptyUIAnimatedImagePlayerView ?? view.subviews.lazy.compactMap(player).first
+    }
+}
+
+private extension UIColor {
+    var rgb: (r: CGFloat, g: CGFloat, b: CGFloat) {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (r, g, b)
+    }
+
+    var isBlue: Bool { rgb.r < 0.1 && rgb.g < 0.1 && rgb.b > 0.9 }
+    var isMagenta: Bool { rgb.r > 0.9 && rgb.g < 0.1 && rgb.b > 0.9 }
+}
+
+@MainActor
+private final class OpacityModel: ObservableObject {
+    @Published var opacity: Double = 0
+}
+
+private struct OpacityHost: View {
+    @ObservedObject var model: OpacityModel
+    let image: UIImage
+    let playback: VC.Playback
+
+    var body: some View {
+        VStack {
+            AdaptyUIResizableImage(uiImage: image, playback: playback)
+                .frame(width: 40, height: 20)
+        }
+        .opacity(model.opacity)
     }
 }
 

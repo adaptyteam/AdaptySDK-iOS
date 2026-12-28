@@ -44,12 +44,18 @@ extension View {
     }
 }
 
-/// The frame of a video that fills: the proposal itself where both lengths are
-/// proposed, so the video crops instead of growing past its slot. On an axis
+/// The frame of a video or an image that fills: the proposal itself where both
+/// lengths are proposed, so the content crops instead of growing past its slot. On an axis
 /// without a proposal the video keeps the length its aspect ratio gives it, which
 /// is what a hugging parent sizes itself by.
+///
+/// The content that covers the bounds sits at `anchor` of them: a video in the
+/// centre, as `AVPlayerLayer` places it, an image centred horizontally and from
+/// the top.
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUIAspectFillLayout: Layout {
+    var anchor: UnitPoint = .center
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         if let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite {
             return CGSize(width: width, height: height)
@@ -59,8 +65,11 @@ struct AdaptyUIAspectFillLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         subviews.first?.place(
-            at: CGPoint(x: bounds.midX, y: bounds.midY),
-            anchor: .center,
+            at: CGPoint(
+                x: bounds.minX + anchor.x * bounds.width,
+                y: bounds.minY + anchor.y * bounds.height
+            ),
+            anchor: anchor,
             proposal: ProposedViewSize(bounds.size)
         )
     }
@@ -113,11 +122,66 @@ private struct AdaptyUIVideoPlaceholderView: View {
     }
 }
 
+/// An empty view over the video that tells the player when to play: from the first time half of
+/// the video can be seen until the view goes away. A video scrolled off the screen, or on a pager page that is
+/// not shown, plays on; it pauses while the view is out of its window.
+final class AdaptyUIVideoVisibilityView: UIView, VisibilityPolledView {
+    private let manager: AdaptyUIVideoPlayerManager
+    private var hasAppeared = false
+
+    init(manager: AdaptyUIVideoPlayerManager) {
+        self.manager = manager
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            VisibilityPoller.shared.remove(self)
+            manager.setActive(false, view: ObjectIdentifier(self))
+        } else if hasAppeared {
+            manager.setActive(true, view: ObjectIdentifier(self))
+        } else {
+            VisibilityPoller.shared.add(self)
+            checkVisibility()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        checkVisibility()
+    }
+
+    func checkVisibility() {
+        guard !hasAppeared, computeIsMostlyOnScreen() else { return }
+        hasAppeared = true
+        VisibilityPoller.shared.remove(self)
+        manager.setActive(true, view: ObjectIdentifier(self))
+    }
+
+    func detach() {
+        removeFromSuperview()
+        manager.forget(view: ObjectIdentifier(self))
+    }
+}
+
 struct AdaptyUIVideoPlayerView: UIViewControllerRepresentable {
     var player: AVPlayer
+    var manager: AdaptyUIVideoPlayerManager
     var videoGravity: AVLayerVideoGravity
 
-    func makeUIViewController(context _: Context) -> AVPlayerViewController {
+    func makeCoordinator() -> AdaptyUIVideoVisibilityView {
+        AdaptyUIVideoVisibilityView(manager: manager)
+    }
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
         let playerViewController = AVPlayerViewController()
         playerViewController.view.backgroundColor = .clear
 
@@ -127,16 +191,20 @@ struct AdaptyUIVideoPlayerView: UIViewControllerRepresentable {
         playerViewController.player = player
         playerViewController.videoGravity = videoGravity
         playerViewController.allowsPictureInPicturePlayback = false
-        player.seek(to: .zero)
-        player.play()
+
+        let visibilityView = context.coordinator
+        if let container = playerViewController.contentOverlayView {
+            visibilityView.frame = container.bounds
+            container.addSubview(visibilityView)
+        }
 
         return playerViewController
     }
 
     func updateUIViewController(_: AVPlayerViewController, context _: Context) {}
 
-    static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator _: ()) {
-        uiViewController.player?.pause()
+    static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator: AdaptyUIVideoVisibilityView) {
+        coordinator.detach()
         uiViewController.player = nil
     }
 }
@@ -166,8 +234,7 @@ struct AdaptyUIVideoView: View {
         ).asVideoAsset {
             let playerManager = viewModel.getOrCreatePlayerManager(
                 for: videoAsset,
-                assetRef: video.asset,
-                loop: !video.playback.playOnce,
+                playback: video.playback,
                 onPlayToEnd: video.actions.isEmpty ? nil : { [weak stateViewModel] in
                     stateViewModel?.execute(actions: video.actions, screen: screen)
                 }
@@ -185,13 +252,14 @@ struct AdaptyUIVideoView: View {
                 if let player = playerManager.player {
                     AdaptyUIVideoPlayerView(
                         player: player,
+                        manager: playerManager,
                         videoGravity: video.aspect.videoGravity
                     )
                 }
             }
             .applyAspectLayout(ratio: videoAsset.ratio, aspect: video.aspect)
             .clipped()
-            .id(videoAsset.id)
+            .id(AdaptyUIAssetsViewModel.PlayerKey(videoId: videoAsset.id, playback: video.playback))
         } else {
             Rectangle()
         }

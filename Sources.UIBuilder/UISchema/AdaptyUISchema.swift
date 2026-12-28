@@ -21,6 +21,7 @@ public struct AdaptyUISchema: Sendable {
     let screens: [ScreenType: Screen]
     let templates: any AdaptyUISchemaTemplateSystem
     let scripts: [String]
+    let customElements: [CustomElement]
     let showPurchaseLoader: Bool
     let showRestoreLoader: Bool
 
@@ -121,6 +122,7 @@ extension AdaptyUISchema: DecodableWithConfiguration {
             scripts = try decoder.decodeScript(configuration: configuration)
             legacySelectedProducts = [:]
         }
+        customElements = configuration.collector.customElements
 
         if let behavior = try? container.nestedContainer(keyedBy: BehaviorKeys.self, forKey: .behavior) {
             showRestoreLoader = try behavior.decodeIfPresent(Bool.self, forKey: .showRestoreLoader) ?? true

@@ -413,7 +413,13 @@ class AnimatedImageView: KFCrossPlatformImageView {
     }
     
     override func display(_ layer: CALayer) {
-        layer.contents = animator?.currentFrameImage?.cgImage ?? image?.cgImage
+        // Adapty: a frame that is not decoded yet keeps the frame on screen, as on macOS, instead of frame 0.
+        if let frame = animator?.currentFrameImage ?? currentFrame {
+            layer.contents = frame.cgImage
+            currentFrame = frame
+        } else {
+            layer.contents = image?.cgImage
+        }
     }
     
     override func didMoveToWindow() {

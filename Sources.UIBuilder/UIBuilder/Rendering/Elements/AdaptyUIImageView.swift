@@ -18,10 +18,18 @@ extension View {
             aspectRatio(contentMode: .fit)
         case .fill:
             if limitWidth {
-                GeometryReader { proxy in
-                    self
-                        .aspectRatio(contentMode: .fill)
-                        .frame(maxWidth: proxy.size.width)
+                // Takes the image's aspect on an axis without a proposal, where a
+                // `GeometryReader` has no length of its own.
+                if #available(iOS 16.0, macOS 13.0, visionOS 1.0, *) {
+                    AdaptyUIAspectFillLayout(anchor: .top) {
+                        aspectRatio(contentMode: .fill)
+                    }
+                } else {
+                    GeometryReader { proxy in
+                        self
+                            .aspectRatio(contentMode: .fill)
+                            .frame(maxWidth: proxy.size.width)
+                    }
                 }
             } else {
                 aspectRatio(contentMode: .fill)

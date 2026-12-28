@@ -81,9 +81,23 @@ struct AdaptyUIWeightedItemsView<ScreenHolderContent: View>: View {
                 items[idx].content,
                 screenHolderBuilder: screenHolderBuilder
             )
+            .transformEnvironment(\.adaptyStackItemAxes) { $0.formUnion(cellAxes) }
+            // A `row` or a `column` inside a cell of a `flex` sets its own cells
+            // along its own axis, not the one the `flex` picked.
+            .transformEnvironment(\.adaptyFlexAxis) { if axis != nil { $0 = nil } }
             .collapsedCellClipped(collapses(items[idx]), axis: .vertical)
             .declaringProposal(axis == .horizontal ? .horizontal : .vertical, unspecified: fixes(items[idx]) ? false : nil)
             .layoutValue(key: AdaptyUIWeightedItemKey.self, value: idx)
+        }
+    }
+
+    /// The axes on which the cell sets the item's length: the axis the items
+    /// follow, or both for a `flex`, which picks it in the layout pass.
+    private var cellAxes: AdaptyUIStackItemAxes {
+        switch axis {
+        case .horizontal: .cellHorizontal
+        case .vertical: .cellVertical
+        case nil: .cell
         }
     }
 

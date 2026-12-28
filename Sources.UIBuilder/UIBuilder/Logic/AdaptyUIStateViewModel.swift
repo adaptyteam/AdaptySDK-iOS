@@ -206,6 +206,12 @@ package final class AdaptyUIStateViewModel: ObservableObject {
         alertDialog = AlertDialogState(params: params)
     }
 
+    package func updateProfile(virtualCurrencies: [String: UInt]) {
+        stateHolder.updateProfile(.init(
+            virtualCurrencies: virtualCurrencies
+        ))
+    }
+
     /// Sends a message from the app itself to the flow, outside any element.
     ///
     /// The script receives it as an SDK event named `applicationMsg`, without a screen
@@ -220,9 +226,9 @@ package final class AdaptyUIStateViewModel: ObservableObject {
         }
     }
 
-    package func prepareForReuse() {
+    package func prepareForReuse(startPayload: [String: any Sendable]? = nil) {
         Log.ui.verbose("#\(logId)# prepareForReuse")
-        stateHolder.prepareForReuse()
+        stateHolder.prepareForReuse(startPayload: startPayload)
     }
 
     func createBinding<T: JSValueRepresentable & JSValueConvertable>(

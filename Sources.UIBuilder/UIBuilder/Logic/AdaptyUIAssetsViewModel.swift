@@ -176,7 +176,13 @@ package class AdaptyUIAssetsViewModel: ObservableObject {
 
     // MARK: - Video Player Logic
 
-    private var playerManagers = [String: AdaptyUIVideoPlayerManager]()
+    /// The same video with a different playback needs its own player.
+    struct PlayerKey: Hashable {
+        let videoId: String
+        let playback: VC.Playback
+    }
+
+    private var playerManagers = [PlayerKey: AdaptyUIVideoPlayerManager]()
 
     package func prepareForReuse() {
         Log.ui.verbose("#\(logId)# prepareForReuse")
@@ -185,22 +191,22 @@ package class AdaptyUIAssetsViewModel: ObservableObject {
 
     func getOrCreatePlayerManager(
         for video: AdaptyUIResolvedVideoAsset,
-        assetRef: VC.AssetReference,
-        loop: Bool,
+        playback: VC.Playback,
         onPlayToEnd: (() -> Void)?
     ) -> AdaptyUIVideoPlayerManager {
-        if let manager = playerManagers[video.id] {
+        let key = PlayerKey(videoId: video.id, playback: playback)
+        if let manager = playerManagers[key] {
             manager.onPlayToEnd = onPlayToEnd
             return manager
         }
 
         let manager = AdaptyUIVideoPlayerManager(
             asset: video.asset,
-            loop: loop
+            playback: playback
         )
         manager.onPlayToEnd = onPlayToEnd
 
-        playerManagers[video.id] = manager
+        playerManagers[key] = manager
 
         return manager
     }

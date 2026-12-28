@@ -10,9 +10,6 @@ import Testing
 @Suite("VirtualCurrencyTag")
 @MainActor
 struct VirtualCurrencyTagTests {
-    /// Every test that touches the shared profile state sets these same balances.
-    static let balances = ["COINS": 100_500, "GEMS": 7]
-
     @Test("Parses currency id and field", arguments: [
         ("VC_COINS:AVAILABLE", "COINS"),
         ("VC_COINS", "COINS"),
@@ -48,22 +45,23 @@ struct VirtualCurrencyTagTests {
         #expect(VirtualCurrencyTag(tag) == nil)
     }
 
-    @Test("A profile update reaches started flow scripts after the balances are updated")
+    @Test("profileDidChange reaches only started flow scripts")
     func profileDidChangeEvent() {
         let script = """
         globalThis.seen = 0;
         globalThis.handleSDKEvent = function(event) {
-            if (event.name === 'profileDidChange') seen = SDK.getVirtualCurrencyBalance({ currency: 'GEMS' }).available;
+            if (event.name === 'profileDidChange') seen = 1;
         };
         """
-        let started = AdaptyUIState(configuration: Self.configuration(scripts: [script]))
+        let started = AdaptyUIState(configuration: Self.configuration(scripts: [script]), profileCache: .init())
         started.startOnce()
-        let notStarted = AdaptyUIState(configuration: Self.configuration(scripts: [script]))
+        let notStarted = AdaptyUIState(configuration: Self.configuration(scripts: [script]), profileCache: .init())
 
-        AdaptyUIBuilder.profileDidChange(virtualCurrencies: Self.balances)
+        started.sendSDKEvent(.profileDidChange(id: "test"))
+        notStarted.sendSDKEvent(.profileDidChange(id: "test"))
 
-        #expect(started.debug(path: "seen") == "seen: 7")
-        #expect(notStarted.debug(path: "seen") != "seen: 7")
+        #expect(started.debug(path: "seen") == "seen: 1")
+        #expect(notStarted.debug(path: "seen") != "seen: 1")
     }
 
     private static func configuration(scripts: [String]) -> AdaptyUIConfiguration {

@@ -250,6 +250,7 @@ private extension AppMessageActionTests {
     ) throws -> AdaptyUIState {
         let state = try AdaptyUIState(
             configuration: configuration(script: script),
+            profileCache: .init(),
             actionHandler: actionHandler
         )
         state.startOnce()

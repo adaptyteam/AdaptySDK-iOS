@@ -7,34 +7,52 @@
 
 import Foundation
 
+extension Cache.ItemKey.Scope {
+    init(_ audienceCriteria: AdaptyPlacement.AudienceCriteria?) {
+        self = if let audienceCriteria {
+           .segment(audienceCriteria.segmentId, eligible: audienceCriteria.crossPlacementEligible)
+        } else {
+            .shared
+        }
+    }
+}
+
 extension Cache {
     @inlinable
     static func readPlacement<Content: PlacementContent>(
         _ type: Content.Type,
         placementId: String,
+        segmentId: String?,
         locale: AdaptyLocale?,
         fetchPolicy: AdaptyPlacementFetchPolicy,
         for userId: AdaptyUserId,
-        fallbackFile: FallbackPlacements? = nil
-    ) async -> AdaptyPlacement.Draw<Content>? {
+        useFallbackFile fallbackFile: FallbackPlacements? = nil
+    ) -> AdaptyPlacement.Draw<Content>? {
         let crossPlacementState = CrossPlacementStorage.state(for: userId)
         if let variationId = crossPlacementState?.variationId(placementId: placementId) {
-            return Cache.readPlacementWithKnownVariation(
+            return Cache.findPlacementVariation(
                 type,
                 placementId: placementId,
                 variationId: variationId,
-                locale: locale,
+                withLocale: locale,
                 for: userId,
-                fallbackFile: fallbackFile
+                inSegmentId: segmentId,
+                useFallbackFile: fallbackFile
             )
         } else {
+            let audienceCriteria = segmentId.map { AdaptyPlacement.AudienceCriteria(
+                segmentId: $0,
+                crossPlacementEligible: crossPlacementState?.canParticipateInABTest == true
+            )}
             return Cache.readPlacementWithUnknownVariation(
                 type,
                 placementId: placementId,
-                locale: locale,
+                audienceCriteria: audienceCriteria,
+                crossPlacementEligible: audienceCriteria.crossPlacementEligible,
+                withLocale: locale,
                 fetchPolicy: fetchPolicy,
                 for: userId,
-                fallbackFile: fallbackFile
+                useFallbackFile: fallbackFile
             )
         }
     }
@@ -42,21 +60,23 @@ extension Cache {
     private static func readPlacementWithUnknownVariation<Content: PlacementContent>(
         _ type: Content.Type,
         placementId: String,
-        locale: AdaptyLocale?,
+        audienceCriteria: AdaptyPlacement.AudienceCriteria?,
+        crossPlacementEligible: Bool,
+        withLocale locale: AdaptyLocale?,
         fetchPolicy: AdaptyPlacementFetchPolicy,
         for userId: AdaptyUserId,
-        fallbackFile: FallbackPlacements?
+        useFallbackFile fallbackFile: FallbackPlacements? = nil
     ) -> AdaptyPlacement.Draw<Content>? {
         let jsonDecoder = JSONDecoder()
         Backend.configure(jsonDecoder: jsonDecoder)
 
-        let cachedDraw: AdaptyPlacement.Draw<Content>? = Cache.read(
-            Content.cacheKey(placementId: placementId, for: userId),
+        var draw: AdaptyPlacement.Draw<Content>? = Cache.read(
+            Content.cacheKey(placementId: placementId, for: audienceCriteria),
             accept: Content.shouldUseExisting(with: fetchPolicy, locale: locale),
-            decode: { meta, data in
+            decode: { _, data in
                 do {
                     return try jsonDecoder.decodePlacementVariations(
-                        crossPlacementEligible: meta.eligibleCrossABtest,
+                        crossPlacementEligible: crossPlacementEligible,
                         variationId: nil,
                         withUserId: userId,
                         withRequestLocale: locale,
@@ -71,15 +91,17 @@ extension Cache {
             }
         )
 
-        let draw = Cache.readFallbackPlacement(
-            type,
-            than: cachedDraw,
-            placementId: placementId,
-            withVariationId: nil,
-            requestLocale: locale,
-            for: userId,
-            fallbackFile: fallbackFile
-        )
+        if let fallbackFile, audienceCriteria == nil {
+            draw = Cache.readFallbackPlacement(
+                type,
+                than: draw,
+                placementId: placementId,
+                withVariationId: nil,
+                requestLocale: locale,
+                for: userId,
+                fallbackFile: fallbackFile
+            )
+        }
 
         guard let draw else { return nil }
 
@@ -94,22 +116,69 @@ extension Cache {
         return draw
     }
 
-    private static func readPlacementWithKnownVariation<Content: PlacementContent>(
+    static func findPlacement<Content: PlacementContent>(
+        _ type: Content.Type,
+        placementId: String,
+        withLocale locale: AdaptyLocale?,
+        for userId: AdaptyUserId,
+        inSegmentId segmentId: String?,
+        crossPlacementEligible: Bool
+    ) -> AdaptyPlacement.Draw<Content>?  {
+        var crossPlacementEligible = crossPlacementEligible
+        let audiences: [AdaptyPlacement.AudienceCriteria?]
+        if let segmentId {
+            audiences = [
+                .init(segmentId: segmentId, crossPlacementEligible: crossPlacementEligible),
+                .init(segmentId: segmentId, crossPlacementEligible: !crossPlacementEligible),
+                .defaultAudience
+            ]
+        } else {
+            crossPlacementEligible = false
+            audiences = [
+                .defaultAudience
+            ]
+        }
+
+        var draw: AdaptyPlacement.Draw<Content>?
+
+        for audience in audiences {
+
+            draw = Cache.readPlacementWithUnknownVariation(
+                type,
+                placementId: placementId,
+                audienceCriteria: audience,
+                crossPlacementEligible: crossPlacementEligible,
+                withLocale: locale,
+                fetchPolicy: .returnCacheDataElseLoad,
+                for: userId
+            )
+
+            crossPlacementEligible = false
+            if draw != nil { break }
+        }
+
+        // TODO: Consider fallback to another segment.
+        return draw
+    }
+
+    static func findPlacementVariation<Content: PlacementContent>(
         _ type: Content.Type,
         placementId: String,
         variationId: String,
-        locale: AdaptyLocale?,
+        withLocale locale: AdaptyLocale?,
         for userId: AdaptyUserId,
-        fallbackFile: FallbackPlacements?
+        inSegmentId segmentId: String?,
+        useFallbackFile fallbackFile: FallbackPlacements? = nil
     ) -> AdaptyPlacement.Draw<Content>? {
         let jsonDecoder = JSONDecoder()
         Backend.configure(jsonDecoder: jsonDecoder)
 
         var draw: AdaptyPlacement.Draw<Content>?
+        let accept = Content.shouldUseExisting(with: .returnCacheDataElseLoad, locale: locale)
 
         draw = Cache.read(
             Content.cacheKey(variationId: variationId),
-            accept: Content.shouldUseExisting(with: .returnCacheDataElseLoad, locale: locale),
+            accept: accept,
             decode: { _, data in
                 try jsonDecoder.decodePlacement(
                     withUserId: userId,
@@ -120,24 +189,42 @@ extension Cache {
         )
 
         if draw == nil {
-            draw = Cache.read(
-                Content.cacheKey(placementId: placementId, for: userId),
-                accept: Content.shouldUseExisting(with: .returnCacheDataElseLoad, locale: locale),
-                decode: { meta, data in
-                    do {
-                        return try jsonDecoder.decodePlacementVariations(
-                            crossPlacementEligible: meta.eligibleCrossABtest,
-                            variationId: variationId,
-                            withUserId: userId,
-                            withRequestLocale: locale,
-                            from: data
-                        )
-                    } catch let error as PlacementDecodingError where error == .notFoundVariationId {
-                        throw Cache.DecodeRejected(underlying: error)
-                    }
-                }
-            )
+            let audiences: [AdaptyPlacement.AudienceCriteria?] = if let segmentId {
+                [
+                    .init(segmentId: segmentId, crossPlacementEligible: true),
+                    .init(segmentId: segmentId, crossPlacementEligible: false),
+                    .defaultAudience
+                ]
+            } else {
+                [
+                    .defaultAudience
+                ]
+            }
+
+            for audience in audiences {
+                 let key = Content.cacheKey(placementId: placementId, for: audience)
+
+                 draw = Cache.read(key, accept: accept) { _, data in
+                     do {
+                         return try jsonDecoder.decodePlacementVariations(
+                             crossPlacementEligible: false,
+                             variationId: variationId,
+                             withUserId: userId,
+                             withRequestLocale: locale,
+                             from: data
+                         )
+                     } catch where error as? PlacementDecodingError == .notFoundVariationId {
+                         throw Cache.DecodeRejected(underlying: error)
+                     }
+                 }
+
+                 if draw != nil { break }
+             }
         }
+
+        // TODO: Consider looking up the assigned variationId in other segments for the same placement.
+
+        guard let fallbackFile else { return draw }
 
         return Cache.readFallbackPlacement(
             type,
@@ -157,13 +244,10 @@ extension Cache {
         withVariationId variationId: String?,
         requestLocale: AdaptyLocale?,
         for userId: AdaptyUserId,
-        fallbackFile: FallbackPlacements?
+        fallbackFile: FallbackPlacements
     ) -> AdaptyPlacement.Draw<Content>? {
-        guard let fallbackFile else { return cachedDraw }
-
         if let cachedDraw,
-           cachedDraw.content.placement.version >= fallbackFile.version
-        {
+           cachedDraw.content.placement.version >= fallbackFile.version {
             return cachedDraw
         }
 
@@ -175,4 +259,5 @@ extension Cache {
             requestLocale: requestLocale
         )) ?? cachedDraw
     }
+
 }

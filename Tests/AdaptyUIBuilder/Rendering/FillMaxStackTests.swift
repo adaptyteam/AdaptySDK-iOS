@@ -125,7 +125,7 @@ struct FillMaxStackTests {
             v: VC.VerticalAlignment = .center,
             _ content: VC.ElementIndex
         ) -> VC.ElementIndex {
-            box(width: .fillMax, height: .fillMax, h: h, v: v, content)
+            box(width: .fill(min: nil, max: nil), height: .fill(min: nil, max: nil), h: h, v: v, content)
         }
 
         mutating func stack(_ type: VC.Stack.Kind, _ items: [VC.ElementIndex]) -> VC.ElementIndex {
@@ -474,7 +474,7 @@ struct FillMaxStackTests {
         #expect(height { _, box in box } == 0)
         #expect(height { tree, box in tree.stack(.z, [box]) } == 0)
         #expect(height { tree, box in tree.stack(.horizontal, [box]) } == 0)
-        #expect(height { tree, box in tree.box(height: .flexible(min: nil, max: .point(400)), box) } == 0)
+        #expect(height { tree, box in tree.box(height: .fill(min: nil, max: .point(400)), box) } == 0)
         #expect(height { tree, box in tree.stack(.vertical, [box]) } == 180)
         #expect(height { tree, box in tree.flexStack(.vertical, [box]) } == 180)
         // The direction of a `flex_stack` is not known to its items, so they
@@ -522,7 +522,7 @@ struct FillMaxStackTests {
         case .fixedBox:
             root = tree.box(width: .fixed(.point(300)), height: .fixed(.point(100)), content)
         case .boundedBox:
-            root = tree.box(width: .fixed(.point(300)), height: .flexible(min: nil, max: .point(100)), content)
+            root = tree.box(width: .fixed(.point(300)), height: .fill(min: nil, max: .point(100)), content)
         case .deckItem:
             root = tree.add(.deck(.init(width: .fill, height: .fill, items: [.init(
                 width: .fixed(.point(300)),
@@ -624,8 +624,8 @@ struct FillMaxStackTests {
         var height: VC.Box.Length? {
             switch self {
             case .withoutHeight: nil
-            case .fillMax: .fillMax
-            case .upTo200: .flexible(min: nil, max: .point(200))
+            case .fillMax: .fill(min: nil, max: nil)
+            case .upTo200: .fill(min: nil, max: .point(200))
             }
         }
     }

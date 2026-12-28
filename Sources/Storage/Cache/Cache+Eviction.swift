@@ -9,14 +9,11 @@ import Foundation
 
 @StorageActor
 extension FileManager {
-    /// If `Cache.totalBytesUpperBound` is known and ≤ `maxBytes` — no-op.
-    /// If a previous scan left a cooldown (grace blocked everything) and it
-    /// hasn't expired — no-op.
-    /// Otherwise: full scan over `rootDirectory`, evict by LRU + grace period,
-    /// update `Cache.totalBytesUpperBound` with the exact value, and set the
-    /// cooldown if grace prevented us from getting under `maxBytes`.
+    /// Allow 512 KiB above the target so small writes can share one LRU scan.
+    /// On overflow, discard entries unused for over 90 days, then trim to maxBytes by LRU.
     func enforceCacheSizeLimit() {
-        if let current = Cache.totalBytesUpperBound, current <= Cache.maxBytes {
+        let threshold = Cache.maxBytes + 512 * 1024
+        if let current = Cache.totalBytesUpperBound, current <= threshold {
             return
         }
         if let cooldownUntil = Cache.nextEvictionScanAllowedAt, Date() < cooldownUntil {
@@ -31,7 +28,7 @@ extension FileManager {
         guard let enumerator = enumerator(
             at: Cache.rootDirectory,
             includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
+            options: [.skipsHiddenFiles, .producesRelativePathURLs]
         ) else {
             Cache.totalBytesUpperBound = 0
             Cache.nextEvictionScanAllowedAt = nil
@@ -42,8 +39,11 @@ extension FileManager {
         var items: [Cache.Meta] = []
         for case let url as URL in enumerator where url.pathExtension == Cache.metaFileExtension {
             guard
-                let meta = try? Cache.Meta(from: url)
+                let meta = try? Cache.Meta(from: url),
+                meta.schemaVersion == meta.key.itemType.schemaVersion,
+                meta.key.relativeMetaFilePath == url.relativePath
             else {
+                // An invalid key may point to another entry. Remove only the pair we scanned.
                 let dataFileURL = url.deletingPathExtension().appendingPathExtension(Cache.dataFileExtension)
                 removeCacheItem(metaFileURL: url, dataFileURL: dataFileURL)
                 continue
@@ -52,15 +52,27 @@ extension FileManager {
             items.append(meta)
         }
 
-        guard totalSize > Cache.maxBytes else {
+        let now = Date()
+        let graceCutoff = now.addingTimeInterval(-Cache.evictionGracePeriod)
+        let exceededThreshold = totalSize > threshold
+        if exceededThreshold {
+            let expirationDate = now.addingTimeInterval(-90 * 24 * 60 * 60)
+            items.removeAll { meta in
+                guard meta.lastAccessedAt < expirationDate, meta.storedAt <= graceCutoff else { return false }
+                removeCacheItem(key: meta.key)
+                totalSize -= meta.size
+                return true
+            }
+        }
+
+        guard exceededThreshold, totalSize > Cache.maxBytes else {
             Cache.totalBytesUpperBound = totalSize
             Cache.nextEvictionScanAllowedAt = nil
             return
         }
 
-        let now = Date()
         let candidates = items
-            .filter { now.timeIntervalSince($0.storedAt) >= Cache.evictionGracePeriod }
+            .filter { $0.storedAt <= graceCutoff }
             .sorted { $0.lastAccessedAt < $1.lastAccessedAt }
 
         let needToFree = totalSize - Cache.maxBytes
@@ -79,7 +91,7 @@ extension FileManager {
             // Grace blocked further eviction. Postpone the next scan until the
             // earliest currently-grace-protected item could exit grace.
             Cache.nextEvictionScanAllowedAt = items
-                .filter { now.timeIntervalSince($0.storedAt) < Cache.evictionGracePeriod }
+                .filter { $0.storedAt > graceCutoff }
                 .map { $0.storedAt.addingTimeInterval(Cache.evictionGracePeriod) }
                 .min()
         }

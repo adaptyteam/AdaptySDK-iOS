@@ -14,24 +14,30 @@ import SwiftUI
 @MainActor
 package final class AdaptyUIStateHolder: ObservableObject {
     private(set) var current: AdaptyUIState
+    let profileCache: AdaptyUIState.ProfileCache
+
     private let logId: String
     private let actionHandler: AdaptyUIStateActionHandler
     private let isInspectable: Bool
     private var cancellables = Set<AnyCancellable>()
     private var lastProducts: [VC.FlowConstants.ProductConstants]?
+    private var lastStartPayload: [String: any Sendable]?
 
     package init(
         logId: String,
         actionHandler: AdaptyUIStateActionHandler,
         viewConfiguration: VC,
+        profile: VC.ProfileVariables?,
         isInspectable: Bool
     ) {
         self.logId = logId
         self.actionHandler = actionHandler
         self.isInspectable = isInspectable
+        self.profileCache = .init(profile)
         self.current = AdaptyUIState(
             name: "AdaptyJSState_[\(logId)]",
             configuration: viewConfiguration,
+            profileCache: profileCache,
             actionHandler: actionHandler,
             isInspectable: isInspectable
         )
@@ -48,8 +54,23 @@ package final class AdaptyUIStateHolder: ObservableObject {
             .store(in: &cancellables)
     }
 
-    package func start() {
-        current.startOnce()
+    package func start(startPayload: [String: any Sendable]? = nil) {
+        self.lastStartPayload = startPayload
+        current.startOnce(startPayload: startPayload)
+    }
+
+    /// Caches the new profile variables; on a change redraws
+    /// the flow and sends `profileDidChange` to its script.
+    package func updateProfile(_ profile: VC.ProfileVariables) {
+        guard profileCache.update(profile) else {
+            Log.ui.verbose("#\(logId)# profile unchanged")
+            return
+        }
+        Log.ui.verbose("#\(logId)# profile updated, virtual currencies: \(profile.virtualCurrencies.sortedLogDescription)")
+        current.sendSDKEvent(.profileDidChange(id: Log.stamp))
+        // Redraw every element of the flow: virtual currency tags are read on render,
+        // and a flow without `handleSDKEvent` gets no redraw from the event above.
+        objectWillChange.send()
     }
 
     package func setProducts(_ products: [VC.FlowConstants.ProductConstants]) {
@@ -57,18 +78,20 @@ package final class AdaptyUIStateHolder: ObservableObject {
         current.setProductsConstants(eveentId: logId + ".set", products)
     }
 
-    package func prepareForReuse() {
+    package func prepareForReuse(startPayload: [String: any Sendable]? = nil) {
         Log.ui.verbose("#\(logId)# prepareForReuse")
+        if let startPayload { self.lastStartPayload = startPayload }
         actionHandler.clearPendingCallbacks()
         cancellables.removeAll()
         current = AdaptyUIState(
             name: "AdaptyJSState_[\(logId)]",
             configuration: current.configuration,
+            profileCache: profileCache,
             actionHandler: actionHandler,
             isInspectable: isInspectable
         )
         subscribeToCurrent()
-        current.startOnce()
+        current.startOnce(startPayload: self.lastStartPayload)
         objectWillChange.send()
         if let lastProducts {
             current.setProductsConstants(eveentId: logId + ".prepareForReuse", lastProducts)

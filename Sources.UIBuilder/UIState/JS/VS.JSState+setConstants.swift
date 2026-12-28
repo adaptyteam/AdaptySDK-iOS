@@ -10,8 +10,13 @@ import JavaScriptCore
 
 extension VS.JSState {
     @inlinable
-    static func setEnvironmentConstants(_ config: AdaptyUIConfiguration, in context: JSContext) {
+    static func setEnvironmentConstants(_ config: AdaptyUIConfiguration, _ startPayload: [String: any Sendable]?, in context: JSContext) {
         guard let env = config.environmentObject(in: context) else { return }
+
+        if let startPayload {
+            env.setValue(JSValue.safeConvert(from: startPayload, context: context), forProperty: "startPayload")
+        }
+
         let global: JSValue = context.globalObject
 
         let objectClass = context.objectForKeyedSubscript("Object")

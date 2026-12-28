@@ -49,7 +49,7 @@ extension Schema {
 }
 
 extension Schema.ConfigurationBuilder {
-    fileprivate static func convertAssets(
+    static func convertAssets(
         _ assets: [Schema.AssetIdentifier: Schema.Asset],
         _ locolizedAssets: [Schema.AssetIdentifier: Schema.Asset]?
     ) -> [VC.AssetIdentifier: VC.Asset] {

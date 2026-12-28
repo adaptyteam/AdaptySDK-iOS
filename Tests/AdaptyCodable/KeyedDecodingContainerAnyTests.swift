@@ -111,6 +111,16 @@ extension AdaptyCodableTests {
             #expect(fixture.missingDictionary == nil)
         }
 
+        @Test("IfPresent collection helpers return nil for a null value, like decodeIfPresent")
+        func ifPresentCollectionsTreatNullAsMissing() throws {
+            let fixture = try Json(
+                ##"{ "array": [], "dictionary": {}, "missingArray": null, "missingDictionary": null }"##
+            ).decode(KeyedFixture.self)
+
+            #expect(fixture.missingArray == nil)
+            #expect(fixture.missingDictionary == nil)
+        }
+
         @Test("Omitting nulls removes dictionary entries recursively and preserves empty containers")
         func dictionaryOmittingNullValues() throws {
             struct Fixture: Decodable {

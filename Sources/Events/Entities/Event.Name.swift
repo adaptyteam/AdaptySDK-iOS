@@ -23,6 +23,8 @@ extension Event {
         case onboardingScreenShowed = "new_onboarding_screen_showed"
 
         case profileRefundSaverSettings = "profile_refund_saver_settings"
+        case setIntegrationIdentifiers = "set_integration_identifiers"
+        case setExternalAttributionData = "set_attribution_data"
     }
 
     var name: String {
@@ -46,6 +48,10 @@ extension Event {
                 .profileRefundSaverSettings
             case .refundPreference:
                 .profileRefundSaverSettings
+            case .setIntegrationIdentifiers:
+                .setIntegrationIdentifiers
+            case .setExternalAttributionData:
+                .setExternalAttributionData
             }
 
         return name.rawValue

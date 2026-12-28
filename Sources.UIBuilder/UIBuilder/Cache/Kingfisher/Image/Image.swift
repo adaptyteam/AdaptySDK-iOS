@@ -341,8 +341,11 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
             if let baseImage = baseImage {
                 image = baseImage
             } else {
-                guard let firstFrame = source.frame(at: 0) else {
+                guard var firstFrame = source.frame(at: 0) else {
                     return nil
+                }
+                if source.data?.kf.isAnimatedWebP == true {
+                    firstFrame = plainBitmap(of: firstFrame) ?? firstFrame
                 }
                 image = KFCrossPlatformImage(cgImage: firstFrame, scale: options.scale, orientation: .up)
             }
@@ -374,6 +377,26 @@ extension KingfisherWrapper where Base: KFCrossPlatformImage {
             }
         }
         return image
+    }
+    #endif
+
+    #if !os(macOS)
+    /// Adapty: a frame of an animated WebP, redrawn into a plain bitmap.
+    ///
+    /// The decoded frame draws correctly in Core Graphics, but on screen it may come out with red and blue
+    /// swapped. A frame redrawn into an ordinary bitmap context shows the same on screen as in Core Graphics.
+    private static func plainBitmap(of frame: CGImage) -> CGImage? {
+        guard let context = CGContext(
+            data: nil,
+            width: frame.width,
+            height: frame.height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: frame.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+        return context.makeImage()
     }
     #endif
 

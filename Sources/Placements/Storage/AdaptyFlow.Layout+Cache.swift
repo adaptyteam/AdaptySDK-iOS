@@ -11,7 +11,7 @@ import Foundation
 extension AdaptyFlow.LayoutVariant {
     var cacheKey: Cache.ItemKey {
         .init(
-            profileId: nil,
+            scope: .shared,
             itemType: .flowLayout,
             itemId: id
         )

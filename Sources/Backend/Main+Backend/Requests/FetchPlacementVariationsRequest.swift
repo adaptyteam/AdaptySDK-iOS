@@ -22,12 +22,11 @@ private struct FetchPlacementVariationsRequest: BackendRequest {
         userId: AdaptyUserId,
         placementId: String,
         locale: AdaptyLocale,
-        segmentId: String,
-        crossPlacementEligible: Bool,
+        audienceCriteria: AdaptyPlacement.AudienceCriteria,
         disableServerCache: Bool
     ) throws(HTTPError) {
         if type == AdaptyFlow.self {
-            let md5Hash = "{\"builder_version\":\"\(Adapty.uiBuilderVersion)\",\(crossPlacementEligible ? "\"cross_placement_eligibility\":true," : "")\"segment_hash\":\"\(segmentId)\",\"store\":\"app_store\"}".md5.hexString
+            let md5Hash = "{\"builder_version\":\"\(Adapty.uiBuilderVersion)\",\(audienceCriteria.crossPlacementEligible ? "\"cross_placement_eligibility\":true," : "")\"segment_hash\":\"\(audienceCriteria.segmentId)\",\"store\":\"app_store\"}".md5.hexString
 
             endpoint = HTTPEndpoint(
                 method: .get,
@@ -38,23 +37,22 @@ private struct FetchPlacementVariationsRequest: BackendRequest {
                 .setUserProfileId(userId)
                 .setBuilderVersion(Adapty.uiBuilderVersion)
                 .setBuilderConfigurationFormatVersion(Adapty.uiSchemaVersion)
-                .setCrossPlacementEligibility(crossPlacementEligible)
-                .setSegmentId(segmentId)
+                .setAudienceCriteria(audienceCriteria)
 
             requestName = .fetchFlowVariations
             logParams = [
                 "api_prefix": apiKeyPrefix,
                 "placement_id": placementId,
-                "segment_id": segmentId,
+                "segment_id": audienceCriteria.segmentId,
                 "builder_version": Adapty.uiBuilderVersion,
                 "builder_config_format_version": Adapty.uiSchemaVersion,
                 "md5": md5Hash,
-                "cross_placement_eligibility": crossPlacementEligible,
+                "cross_placement_eligibility": audienceCriteria.crossPlacementEligible,
                 "disable_server_cache": disableServerCache,
             ]
 
         } else if type == AdaptyOnboarding.self {
-            let md5Hash = "{\"cross_placement_eligibility\":\(crossPlacementEligible ? "true" : "false"),\"locale\":\"\(locale.id.lowercased())\",\"segment_hash\":\"\(segmentId)\"}".md5.hexString
+            let md5Hash = "{\"cross_placement_eligibility\":\(audienceCriteria.crossPlacementEligible ? "true" : "false"),\"locale\":\"\(locale.id.lowercased())\",\"segment_hash\":\"\(audienceCriteria.segmentId)\"}".md5.hexString
 
             endpoint = HTTPEndpoint(
                 method: .get,
@@ -65,17 +63,16 @@ private struct FetchPlacementVariationsRequest: BackendRequest {
                 .setOnboardingLocale(locale)
                 .setUserProfileId(userId)
                 .setOnboardingUIVersion(AdaptyOnboarding.viewConfigurationVersion)
-                .setCrossPlacementEligibility(crossPlacementEligible)
-                .setSegmentId(segmentId)
+                .setAudienceCriteria(audienceCriteria)
 
             requestName = .fetchOnboardingVariations
             logParams = [
                 "api_prefix": apiKeyPrefix,
                 "placement_id": placementId,
                 "locale": locale,
-                "segment_id": segmentId,
+                "segment_id": audienceCriteria.segmentId,
                 "md5": md5Hash,
-                "cross_placement_eligibility": crossPlacementEligible,
+                "cross_placement_eligibility": audienceCriteria.crossPlacementEligible,
                 "disable_server_cache": disableServerCache,
             ]
         } else {
@@ -93,8 +90,7 @@ extension Backend.MainExecutor {
         userId: AdaptyUserId,
         placementId: String,
         locale: AdaptyLocale? = nil,
-        segmentId: String,
-        crossPlacementEligible: Bool,
+        audienceCriteria: AdaptyPlacement.AudienceCriteria,
         disableServerCache: Bool
     ) async throws(HTTPError) -> AdaptyPlacement.Draw<Content> {
         let request = try FetchPlacementVariationsRequest(
@@ -103,17 +99,15 @@ extension Backend.MainExecutor {
             userId: userId,
             placementId: placementId,
             locale: locale ?? .defaultPlacementLocale,
-            segmentId: segmentId,
-            crossPlacementEligible: crossPlacementEligible,
+            audienceCriteria: audienceCriteria,
             disableServerCache: disableServerCache
         )
 
         let response = try await perform(request, withDecoder: AdaptyPlacement.Draw<Content>.placementVariationsDecoder(
             withUserId: userId,
             withPlacementId: placementId,
-            withRequestLocale: locale,
-            crossPlacementEligible: crossPlacementEligible,
-            segmentId: segmentId
+            withAudienceCriteria: audienceCriteria,
+            withRequestLocale: locale
         ))
 
         return response.body
@@ -125,8 +119,7 @@ extension Backend.MainExecutor {
         userId: AdaptyUserId,
         placementId: String,
         locale: AdaptyLocale? = nil,
-        segmentId: String,
-        crossPlacementEligible: Bool,
+        audienceCriteria: AdaptyPlacement.AudienceCriteria,
         disableServerCache: Bool
     ) async throws(HTTPError) {
         let request = try FetchPlacementVariationsRequest(
@@ -135,19 +128,16 @@ extension Backend.MainExecutor {
             userId: userId,
             placementId: placementId,
             locale: locale ?? .defaultPlacementLocale,
-            segmentId: segmentId,
-            crossPlacementEligible: crossPlacementEligible,
+            audienceCriteria: audienceCriteria,
             disableServerCache: disableServerCache
         )
 
         _ = try await perform(
             request,
             withDecoder: AdaptyPlacement.Draw<Content>.persistPlacementVariations(
-                withUserId: userId,
                 withPlacementId: placementId,
-                withRequestLocale: locale,
-                crossPlacementEligible: crossPlacementEligible,
-                segmentId: segmentId
+                withAudienceCriteria: audienceCriteria,
+                withRequestLocale: locale
             )
         )
     }

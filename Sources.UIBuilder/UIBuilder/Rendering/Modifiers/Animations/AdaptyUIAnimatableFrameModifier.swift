@@ -76,10 +76,10 @@ struct AdaptyUIAnimatableFrameModifier: ViewModifier {
 
             content
                 // A fixed length, an animated one included, is the box's own:
-                // along it the content is no item of a stack further up.
+                // along it the content is no item of a stack or a cell further up.
                 .transformEnvironment(\.adaptyStackItemAxes) { axes in
-                    if width != nil { axes.subtract(.width) }
-                    if height != nil { axes.subtract(.height) }
+                    if width != nil { axes.subtract([.width, .cellHorizontal]) }
+                    if height != nil { axes.subtract([.height, .cellVertical]) }
                 }
                 .frame(
                     width: width,
