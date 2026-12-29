@@ -55,6 +55,12 @@ struct AdaptyUITimerView: View {
                 .multilineTextAlignment(timer.horizontalAlign)
                 .lineLimit(timer.maxRows)
                 .minimumScaleFactor(timer.overflowMode.contains(.scale) ? 0.1 : 1.0)
+                .lineHeight(
+                    of: timer.format.textAttributes,
+                    assetsCache: assetsViewModel.cache,
+                    colorScheme: colorScheme,
+                    screen: screen
+                )
         } else {
             Text("")
         }

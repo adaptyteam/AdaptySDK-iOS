@@ -50,7 +50,7 @@ extension View {
     /// `font` must be the font the text is actually rendered with, including the
     /// element's own `size`, otherwise the multiple is computed from the wrong height.
     @ViewBuilder
-    func lineHeightMultiple(_ lineHeight: CGFloat?, font: UIFont) -> some View {
+    private func lineHeightMultiple(_ lineHeight: CGFloat?, font: UIFont) -> some View {
         if let adjustment = AdaptyUILineHeightAdjustment(
             lineHeight: lineHeight,
             naturalLineHeight: font.lineHeight
@@ -60,6 +60,28 @@ extension View {
         } else {
             self
         }
+    }
+
+    /// Applies the `line_height` of a text element: its own attribute, otherwise the default of
+    /// its font asset, measured against the font at the element's own `size`.
+    func lineHeight(
+        of attributes: VC.TextAttributes?,
+        assetsCache: AdaptyUIAssetsCache,
+        colorScheme: ColorScheme,
+        screen: VS.ScreenInstance
+    ) -> some View {
+        let fontAsset = assetsCache.cachedAsset(
+            attributes?.fontAssetId,
+            mode: colorScheme.toVCMode,
+            screen: screen
+        ).asFontAsset
+
+        let baseFont = fontAsset?.font ?? .adaptyDefaultFont
+
+        return lineHeightMultiple(
+            (attributes?.lineHeight ?? fontAsset?.defaultLineHeight).map { CGFloat($0) },
+            font: attributes?.size.map { baseFont.withSize(CGFloat($0)) } ?? baseFont
+        )
     }
 }
 

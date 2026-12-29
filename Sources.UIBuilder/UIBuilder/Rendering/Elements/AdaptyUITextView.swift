@@ -41,16 +41,6 @@ struct AdaptyUITextView: View {
             productsInfoProvider: productsViewModel
         )
 
-        let defaultFontAsset = assetsViewModel.cache.cachedAsset(
-            text.defaultTextAttributes?.fontAssetId,
-            mode: colorScheme.toVCMode,
-            screen: screen
-        ).asFontAsset
-
-        let baseFont = defaultFontAsset?.font ?? .adaptyDefaultFont
-        let font = text.defaultTextAttributes?.size.map { baseFont.withSize(CGFloat($0)) } ?? baseFont
-        let lineHeight = (text.defaultTextAttributes?.lineHeight ?? defaultFontAsset?.defaultLineHeight).map { CGFloat($0) }
-
         switch productInfo {
         case .notApplicable:
             richText
@@ -69,7 +59,12 @@ struct AdaptyUITextView: View {
                 .multilineTextAlignment(text.horizontalAlign)
                 .lineLimit(text.maxRows)
                 .minimumScaleFactor(text.overflowMode.contains(.scale) ? 0.1 : 1.0)
-                .lineHeightMultiple(lineHeight, font: font)
+                .lineHeight(
+                    of: text.defaultTextAttributes,
+                    assetsCache: assetsViewModel.cache,
+                    colorScheme: colorScheme,
+                    screen: screen
+                )
         case .notFound:
             richText
                 .convertToSwiftUIText(
@@ -88,7 +83,12 @@ struct AdaptyUITextView: View {
                 .multilineTextAlignment(text.horizontalAlign)
                 .lineLimit(text.maxRows)
                 .minimumScaleFactor(text.overflowMode.contains(.scale) ? 0.1 : 1.0)
-                .lineHeightMultiple(lineHeight, font: font)
+                .lineHeight(
+                    of: text.defaultTextAttributes,
+                    assetsCache: assetsViewModel.cache,
+                    colorScheme: colorScheme,
+                    screen: screen
+                )
                 .redacted(reason: .placeholder)
         case let .found(productInfoModel):
             richText
@@ -107,7 +107,12 @@ struct AdaptyUITextView: View {
                 .multilineTextAlignment(text.horizontalAlign)
                 .lineLimit(text.maxRows)
                 .minimumScaleFactor(text.overflowMode.contains(.scale) ? 0.1 : 1.0)
-                .lineHeightMultiple(lineHeight, font: font)
+                .lineHeight(
+                    of: text.defaultTextAttributes,
+                    assetsCache: assetsViewModel.cache,
+                    colorScheme: colorScheme,
+                    screen: screen
+                )
         }
     }
 }

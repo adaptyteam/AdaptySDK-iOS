@@ -107,19 +107,26 @@ private struct AnimatedProgressTextModifier: ViewModifier, @preconcurrency Anima
     func body(content: Content) -> some View {
         let currentValue = value
         let richText = progress.format.item(byValue: currentValue)
-        return richText.convertToSwiftUIText(
-            defaultAttributes: progress.format.textAttributes,
-            assetsCache: assetsCache,
-            stateViewModel: stateViewModel,
-            tagValues: nil,
-            internalTagResolver: { tag in
-                tag == "PERCENT" ? currentValue : nil
-            },
-            customTagResolver: customTagResolver,
-            productInfo: nil,
-            colorScheme: colorScheme,
-            screen: screen
-        )
+        return richText
+            .convertToSwiftUIText(
+                defaultAttributes: progress.format.textAttributes,
+                assetsCache: assetsCache,
+                stateViewModel: stateViewModel,
+                tagValues: nil,
+                internalTagResolver: { tag in
+                    tag == "PERCENT" ? currentValue : nil
+                },
+                customTagResolver: customTagResolver,
+                productInfo: nil,
+                colorScheme: colorScheme,
+                screen: screen
+            )
+            .lineHeight(
+                of: progress.format.textAttributes,
+                assetsCache: assetsCache,
+                colorScheme: colorScheme,
+                screen: screen
+            )
     }
 }
 
