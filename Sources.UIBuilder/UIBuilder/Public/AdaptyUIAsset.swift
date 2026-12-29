@@ -65,12 +65,15 @@ public struct AdaptyUIDataAsset: Sendable {
     /// Format of the payload, for example `lottie`.
     public let format: String
 
+    public let customId: String?
+
     /// Payload carried by the configuration itself.
     public let value: Data?
 
     /// Location of the payload, local or remote.
-    /// Read the bytes with `AdaptyUIBuilder.fetchData(_:)`: the SDK usually has
-    /// them in its media cache by the time the flow is shown.
+    /// Read the bytes with `AdaptyUIBuilder.fetchData(_:)`. The SDK loads them
+    /// into its media cache in advance only when an installed addon declares the
+    /// format with ``AdaptyUIDataAssetCachePolicy/sdk``.
     public let url: URL?
 
     /// At least one of `value` and `url` is always present.
@@ -79,15 +82,16 @@ public struct AdaptyUIDataAsset: Sendable {
     /// carrying an inline payload alongside a remote one — as an image already
     /// carries a preview alongside its URL — does not require a new type.
     public init(format: String, value: Data) {
-        self.init(format: format, value: value, url: nil)
+        self.init(format: format, customId: nil, value: value, url: nil)
     }
 
     public init(format: String, url: URL) {
-        self.init(format: format, value: nil, url: url)
+        self.init(format: format, customId: nil, value: nil, url: url)
     }
 
-    init(format: String, value: Data?, url: URL?) {
+    init(format: String, customId: String?, value: Data?, url: URL?) {
         self.format = format
+        self.customId = customId
         self.value = value
         self.url = url
     }

@@ -80,7 +80,5 @@ extension Schema.CustomElement: DecodableWithConfiguration {
             payload: container.decodeIfPresent(String.self, forKey: .payload),
             fallback: container.decodeIfExist(Schema.Element.self, forKey: .fallback, configuration: configuration)
         )
-        // TODO: 5.3  why ? 
-        configuration.collector.customElements.append(self)
     }
 }

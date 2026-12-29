@@ -83,7 +83,7 @@ extension AdaptyUIBuilder {
 
 package extension AdaptyUIBuilder {
     @MainActor
-    final class ImageUrlPrefetcher: AdaptyUIImageUrlObserver {
+    final class ImageUrlPrefetcher: AdaptyUIPreloadAssetObserver {
         package static let shared = ImageUrlPrefetcher()
 
         private let prefetcher = MediaCachePrefetcher()
@@ -94,15 +94,16 @@ package extension AdaptyUIBuilder {
             guard !initialized else { return }
 
             Log.prefetcher.verbose("initialize")
-            AdaptyUIBuilder.setImageUrlObserver(self)
+            AdaptyUIBuilder.setPreloadAssetObserver(self)
         }
 
-        package nonisolated func extractedDataAssets(_ assets: [AdaptyUIRemoteDataAsset]) {
+        package nonisolated func extractedDataAssets(_ dataAssets: Set<AdaptyUIConfiguration.DataAsset>) {
             #if canImport(UIKit)
             Task { @MainActor in
-                AdaptyUIAddonsRegistry.shared.preload(assets.map {
-                    .init(customType: $0.customType, customId: $0.customId, key: $0.key, asset: $0.asset.asDataAsset)
+                AdaptyUIAddonsRegistry.shared.preload(dataAssets.map {
+                    .init(customType: "", customId: "", key: "", asset: $0.asDataAsset)
                 })
+
             }
             #endif
         }
@@ -118,5 +119,7 @@ package extension AdaptyUIBuilder {
                 }
             }
         }
+
+        package nonisolated func extractedVideoUrls(_: Set<URL>) { return }
     }
 }

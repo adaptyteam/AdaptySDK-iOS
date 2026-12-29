@@ -81,7 +81,7 @@ extension Adapty {
                 ) ?? AdaptyUILocalizationSource.globalDefaultLocale
             }
 
-        AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocaleId: resolvedLocaleId)
+        AdaptyUIBuilder.sendPreloadAssetsToObserver(schema, forLocaleId: resolvedLocaleId)
 
         let environment = await Environment.fetchUIBuilderEnvironment(flow: flow)
 

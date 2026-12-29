@@ -23,7 +23,7 @@ extension Schema.DataAsset: Decodable {
         case customId = "custom_id"
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
         let format = try container.decode(String.self, forKey: .format)

@@ -8,10 +8,10 @@
 import Foundation
 
 extension VC {
-    struct DataAsset: Sendable {
-        let url: URL?
-        let value: Data?
-        let customId: String?
-        let format: String
+    public struct DataAsset: Sendable, Hashable {
+        public let url: URL?
+        public let value: Data?
+        public let customId: String?
+        public let format: String
     }
 }

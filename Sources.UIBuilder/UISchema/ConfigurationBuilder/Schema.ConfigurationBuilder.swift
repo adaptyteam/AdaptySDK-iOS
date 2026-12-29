@@ -49,15 +49,6 @@ extension Schema {
 }
 
 extension Schema.ConfigurationBuilder {
-    // TODO: 5.3 fileprivate
-
-    static func convertAssets_dont_use_private_function(
-        _ assets: [Schema.AssetIdentifier: Schema.Asset],
-        _ locolizedAssets: [Schema.AssetIdentifier: Schema.Asset]?
-    ) -> [VC.AssetIdentifier: VC.Asset] {
-        convertAssets(assets,locolizedAssets)
-    }
-
     fileprivate static func convertAssets(
         _ assets: [Schema.AssetIdentifier: Schema.Asset],
         _ locolizedAssets: [Schema.AssetIdentifier: Schema.Asset]?

@@ -98,6 +98,8 @@ public enum AdaptyUIAddonError: Error, Equatable, Sendable {
     case duplicateCustomElement(type: String)
     /// The addon lists this format of data assets more than once.
     case duplicateDataAsset(id: String)
+    /// Another installed addon already declares this format of data assets.
+    case dataAssetAlreadyInstalled(id: String)
 }
 
 #endif

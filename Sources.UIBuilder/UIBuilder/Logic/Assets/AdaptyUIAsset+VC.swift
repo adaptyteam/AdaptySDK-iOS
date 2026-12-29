@@ -50,7 +50,7 @@ package extension VC.ColorGradient {
 
 extension VC.DataAsset {
     var asDataAsset: AdaptyUIDataAsset {
-        .init(format: format, value: value,  url: url)
+        .init(format: format, customId: customId, value: value,  url: url)
     }
 }
 

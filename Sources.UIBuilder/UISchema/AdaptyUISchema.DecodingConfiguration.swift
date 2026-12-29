@@ -34,9 +34,6 @@ extension AdaptyUISchema {
     final class DecodingCollector {
         var legacySectionsState: [String: Int32] = [:]
         var legacyTimers: [String: String] = [:]
-        // TODO: 5.3
-        // Every custom element of the schema, templates included.
-        var customElements: [CustomElement] = []
     }
 }
 

@@ -47,6 +47,18 @@ struct AdaptyUIAddonTests {
         #expect(second.asked.isEmpty)
     }
 
+    @Test("A format of another addon rejects the whole addon")
+    func overlappingFormats() throws {
+        let registry = AdaptyUIAddonsRegistry()
+        try registry.install(Addon(["lottie"], formats: ["json"]))
+        #expect(throws: AdaptyUIAddonError.dataAssetAlreadyInstalled(id: "json")) {
+            try registry.install(Addon(["rive"], formats: ["riv", "json"]))
+        }
+        #expect(registry.resolver(forType: "rive") == nil)
+        // Nothing of the rejected addon is kept, its other format included.
+        try registry.install(Addon(["rive"], formats: ["riv"]))
+    }
+
     @Test("A repeated type or format rejects the addon")
     func repeated() {
         let registry = AdaptyUIAddonsRegistry()
@@ -98,7 +110,7 @@ struct AdaptyUIAddonTests {
 
     // MARK: - Assets loaded in advance
 
-    @Test("Remote data assets are collected from every element, for the locale and both color schemes")
+    @Test("Every remote data asset of the schema is collected, for the locale and both color schemes")
     func extractedAssets() throws {
         let schema = try AdaptyUISchema(
             from: """
@@ -129,19 +141,43 @@ struct AdaptyUIAddonTests {
             """,
             configuration: .init(device: .phone)
         )
-        let found = schema.extractRemoteDataAssets(forLocalId: "en")
-            .map { "\($0.customId).\($0.key) \($0.asset.url?.lastPathComponent ?? "-")" }
-        #expect(Set(found) == ["direct.a remote", "direct.a dark", "direct.f remote", "in_template.a en"])
-        #expect(found.count == 4)
+        let dataAssets = schema.extractUrlAssets(forLocaleId: "en").dataAssets
+        #expect(Set(dataAssets.map { $0.url?.lastPathComponent }) == ["remote", "dark", "en", "unused"])
+        #expect(dataAssets.count == 4)
     }
 
-    @Test("A schema without custom elements has nothing to load")
+    @Test("The preview of a video is collected with the images, the video apart from them")
+    func extractedImagesAndVideos() throws {
+        let schema = try AdaptyUISchema(
+            from: """
+            {
+              "format": "5.2.0",
+              "assets": [
+                { "type": "image", "id": "image", "url": "https://x.test/image" },
+                { "type": "image", "id": "inline", "value": "AAE=" },
+                { "type": "video", "id": "video", "url": "https://x.test/video",
+                  "image": { "type": "image", "url": "https://x.test/preview" } },
+                { "type": "video", "id": "inline_preview", "url": "https://x.test/video2",
+                  "image": { "type": "image", "value": "AAE=" } }
+              ],
+              "screens": { "main": { "content": { "type": "box" } } }
+            }
+            """,
+            configuration: .init(device: .phone)
+        )
+        let (imageUrls, videoUrls, dataAssets) = schema.extractUrlAssets(forLocaleId: "en")
+        #expect(Set(imageUrls.map(\.lastPathComponent)) == ["image", "preview"])
+        #expect(Set(videoUrls.map(\.lastPathComponent)) == ["video", "video2"])
+        #expect(dataAssets.isEmpty)
+    }
+
+    @Test("A schema without data assets has nothing to load")
     func nothingToExtract() throws {
         let schema = try AdaptyUISchema(
             from: #"{ "format": "5.2.0", "screens": { "main": { "content": { "type": "box" } } } }"#,
             configuration: .init(device: .phone)
         )
-        #expect(schema.extractRemoteDataAssets(forLocalId: "en").isEmpty)
+        #expect(schema.extractUrlAssets(forLocaleId: "en").dataAssets.isEmpty)
     }
 }
 

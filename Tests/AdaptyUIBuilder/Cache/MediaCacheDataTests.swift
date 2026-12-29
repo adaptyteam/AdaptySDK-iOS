@@ -203,24 +203,20 @@ struct MediaCacheDataTests {
         try registry.install(addon)
 
         var urls: [String: URL] = [:]
-        for format in ["sdk", "addon", "none", "unknown", "app"] { urls[format] = try url() }
+        for format in ["sdk", "addon", "none", "unknown"] { urls[format] = try url() }
         defer { urls.values.forEach(forget) }
         urls.values.forEach { DataStub.answer($0, .init(body: bytes)) }
 
         registry.preload(urls.map { format, url in
-            .init(customType: format == "app" ? "app_type" : "stub", customId: "id_\(format)", key: "file", asset: .init(format: format, url: url))
+            .init(customType: "", customId: "", key: "", asset: .init(format: format, url: url))
         })
-        let appURL = try #require(urls["app"]), sdkURL = try #require(urls["sdk"])
-        try await DataStub.reached(appURL)
+        let sdkURL = try #require(urls["sdk"])
         try await DataStub.reached(sdkURL)
         for _ in 0 ..< 500 where addon.preloaded.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
 
         let preloaded = try #require(addon.preloaded.first)
         #expect(addon.preloaded.count == 1)
-        #expect(preloaded.map(\.customId) == ["id_addon"])
-        #expect(preloaded.first?.customType == "stub")
-        #expect(preloaded.first?.key == "file")
-        #expect(preloaded.first?.asset.url == urls["addon"])
+        #expect(preloaded.map(\.asset.url) == [urls["addon"]])
         for format in ["addon", "none", "unknown"] {
             let url = try #require(urls[format])
             #expect(DataStub.count(url) == 0, "\(format)")
@@ -229,15 +225,22 @@ struct MediaCacheDataTests {
         }
     }
 
+    /// One instance: the shared registry keeps it, and only the same one can be installed again.
+    private static let schemaAddon = StubAddon(
+        elements: [],
+        formats: [.init(id: "preload_from_schema", caching: .sdk)]
+    )
+
     @Test("A schema with a data asset starts the download without being waited for")
     func preloadFromSchema() async throws {
         let url = try url()
         defer { forget(url) }
+        try AdaptyUIAddonsRegistry.shared.install(Self.schemaAddon)
         let schema = try AdaptyUISchema(
             from: """
             {
               "format": "5.2.0",
-              "assets": [{ "type": "data", "id": "file", "format": "any", "url": "\(url.absoluteString)" }],
+              "assets": [{ "type": "data", "id": "file", "format": "preload_from_schema", "url": "\(url.absoluteString)" }],
               "screens": { "main": { "content": {
                 "type": "custom", "custom_id": "a", "custom_type": "app_type", "assets": { "file": "file" }
               } } }
@@ -246,11 +249,8 @@ struct MediaCacheDataTests {
             configuration: .init(device: .phone)
         )
         AdaptyUIBuilder.ImageUrlPrefetcher.shared.initialize()
-        // The observer is registered asynchronously.
-        for _ in 0 ..< 100 where DataStub.count(url) == 0 {
-            AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocaleId: "en")
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        // Sent once, right after the observer is set: it must not be missed.
+        AdaptyUIBuilder.sendPreloadAssetsToObserver(schema, forLocaleId: "en")
         // Reached while the answer is still held back: nobody waited for it.
         try await DataStub.reached(url)
         DataStub.answer(url, .init(body: bytes))

@@ -9,62 +9,59 @@ import Foundation
 
 #if !Dev
 
-package protocol AdaptyUIImageUrlObserver: Sendable {
+package protocol AdaptyUIPreloadAssetObserver: Sendable {
     func extractedImageUrls(_: Set<URL>)
-    // TODO: 5.3
-    func extractedDataAssets(_: [AdaptyUIRemoteDataAsset])
-
+    func extractedVideoUrls(_: Set<URL>)
+    func extractedDataAssets(_: Set<AdaptyUIConfiguration.DataAsset>)
 }
 
 #else
 
-public protocol AdaptyUIImageUrlObserver: Sendable {
+public protocol AdaptyUIPreloadAssetObserver: Sendable {
     func extractedImageUrls(_: Set<URL>)
-    // TODO: 5.3
-//    func extractedDataAssets(_: [AdaptyUIRemoteDataAsset])
+    func extractedVideoUrls(_: Set<URL>)
+    func extractedDataAssets(_: Set<AdaptyUIConfiguration.DataAsset>)
 }
 
 extension AdaptyUIBuilderDev {
-    public nonisolated static func setImageUrlObserver(_ observer: AdaptyUIImageUrlObserver) {
-        AdaptyUIBuilder.setImageUrlObserver(observer)
+    public nonisolated static func setPreloadAssetObserver(_ observer: AdaptyUIPreloadAssetObserver) {
+        AdaptyUIBuilder.setPreloadAssetObserver(observer)
     }
 
-    public nonisolated static func sendImageUrlsToObserver(_ schema: AdaptyUISchema, forLocaleId localeId: LocaleId) {
-        AdaptyUIBuilder.sendImageUrlsToObserver(schema, forLocaleId: localeId)
+    public nonisolated static func sendPreloadAssetsToObserver(_ schema: AdaptyUISchema, forLocaleId localeId: LocaleId) {
+        AdaptyUIBuilder.sendPreloadAssetsToObserver(schema, forLocaleId: localeId)
     }
 }
 
 #endif
 
 extension AdaptyUIBuilder {
-    private actor Holder {
-        private(set) var imageUrlObserver: AdaptyUIImageUrlObserver?
+    /// A lock, not an actor: once `setPreloadAssetObserver` returns, the next send must see the observer.
+    private final class Holder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var observer: AdaptyUIPreloadAssetObserver?
 
-        func set(imageUrlObserver observer: AdaptyUIImageUrlObserver) {
-            imageUrlObserver = observer
+        var preloadAssetObserver: AdaptyUIPreloadAssetObserver? {
+            get { lock.withLock { observer } }
+            set { lock.withLock { observer = newValue } }
         }
     }
 
     private static let holder = Holder()
 
-    package nonisolated static func setImageUrlObserver(_ observer: AdaptyUIImageUrlObserver) {
-        Task {
-            await holder.set(imageUrlObserver: observer)
-        }
+    package nonisolated static func setPreloadAssetObserver(_ observer: AdaptyUIPreloadAssetObserver) {
+        holder.preloadAssetObserver = observer
     }
 
-    package nonisolated static func sendImageUrlsToObserver(_ schema: AdaptyUISchema, forLocaleId localeId: LocaleId) {
+    package nonisolated static func sendPreloadAssetsToObserver(_ schema: AdaptyUISchema, forLocaleId localeId: LocaleId) {
+        guard let observer = holder.preloadAssetObserver else { return }
+
         Task {
-            guard let observer = await holder.imageUrlObserver else { return }
-            let urls = schema.extractImageUrls(forLocaleId: localeId)
-//            guard urls.isNotEmpty else { return }
-//            observer.extractedImageUrls(urls)
-// TODO: 5.3
-            if urls.isNotEmpty { observer.extractedImageUrls(urls) }
-            #if !Dev
-            let dataAssets = schema.extractRemoteDataAssets(forLocalId: localeId)
-            if !dataAssets.isEmpty { observer.extractedDataAssets(dataAssets) }
-            #endif
+            let (imageUrls, videoUrls, dataAssets) = schema.extractUrlAssets(forLocaleId: localeId)
+
+            if imageUrls.isNotEmpty { observer.extractedImageUrls(imageUrls) }
+            if videoUrls.isNotEmpty { observer.extractedVideoUrls(videoUrls) }
+            if dataAssets.isNotEmpty { observer.extractedDataAssets(dataAssets) }
         }
     }
 }

@@ -492,8 +492,8 @@ public extension AdaptyUI {
     /// so that their assets are loaded in advance. Installing the same instance
     /// again does nothing.
     ///
-    /// - Throws: ``AdaptyUIAddonError`` when the addon declares a type that
-    ///   another installed addon already renders, or repeats a type or a format.
+    /// - Throws: ``AdaptyUIAddonError`` when the addon declares a type or a
+    ///   format that another installed addon already declares, or repeats one.
     ///   The addon is then not installed at all.
     static func install(_ addon: any AdaptyUIAddon) throws {
         try AdaptyUIAddonsRegistry.shared.install(addon)

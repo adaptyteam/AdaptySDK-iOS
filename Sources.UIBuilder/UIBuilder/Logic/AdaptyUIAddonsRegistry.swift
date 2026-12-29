@@ -39,6 +39,9 @@ package final class AdaptyUIAddonsRegistry {
             guard policies.updateValue(info.caching, forKey: info.id) == nil else {
                 throw .duplicateDataAsset(id: info.id)
             }
+            guard !isDeclared(format: info.id) else {
+                throw .dataAssetAlreadyInstalled(id: info.id)
+            }
         }
 
         installed.append(.init(addon: addon, resolvers: resolvers, policies: policies))
@@ -49,24 +52,22 @@ package final class AdaptyUIAddonsRegistry {
     }
 
     /// Starts everything a loaded flow needs in advance and returns at once.
+    /// Only formats declared by an installed addon are loaded; a format has one owner.
     func preload(_ assets: [AdaptyUIAddonDataAsset]) {
-        for asset in assets where owner(ofType: asset.customType) == nil {
-            // Rendered by the app, or by nobody yet.
-            store(asset)
+        for asset in assets where !isDeclared(format: asset.asset.format) {
+            Log.prefetcher.verbose("data asset \(asset.asset.url?.absoluteString ?? "-") is not loaded in advance: no addon declares format \(asset.asset.format)")
         }
 
         for item in installed {
             var delegated: [AdaptyUIAddonDataAsset] = []
-            for asset in assets where item.resolvers[asset.customType] != nil {
+            for asset in assets {
                 switch item.policies[asset.asset.format] {
                 case .sdk:
                     store(asset)
                 case .addon:
                     delegated.append(asset)
-                case .some(.none):
+                case .some(.none), nil:
                     break
-                case nil:
-                    Log.prefetcher.warn("custom element \(asset.customType):\(asset.customId) asset \(asset.key): the addon does not support format \(asset.asset.format)")
                 }
             }
             if !delegated.isEmpty {
@@ -82,6 +83,10 @@ package final class AdaptyUIAddonsRegistry {
 
     private func owner(ofType type: String) -> Installed? {
         installed.first { $0.resolvers[type] != nil }
+    }
+
+    private func isDeclared(format: String) -> Bool {
+        installed.contains { $0.policies[format] != nil }
     }
 }
 
