@@ -25,6 +25,10 @@ let package = Package(
             targets: ["Adapty"]
         ),
         .library(
+            name: "AdaptyAddonKit",
+            targets: ["AdaptyAddonKit"]
+        ),
+        .library(
             name: "AdaptyUIBuilder",
             targets: ["AdaptyUIBuilder"]
         ),
@@ -89,9 +93,18 @@ let package = Package(
                 .swiftLanguageMode(.v6),
             ]
         ),
+        // What an addon is built on. It will become a package of its own: it depends on nothing
+        // here, and everything the other targets take from it is `public`, not `package`.
+        .target(
+            name: "AdaptyAddonKit",
+            path: "Sources.AddonKit",
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
         .target(
             name: "AdaptyUIBuilder",
-            dependencies: ["AdaptyLogger", "AdaptyCodable"],
+            dependencies: ["AdaptyAddonKit", "AdaptyLogger", "AdaptyCodable"],
             path: "Sources.UIBuilder",
             exclude: [
                 "adapty.uibuilder.schema.yaml",

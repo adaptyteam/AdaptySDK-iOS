@@ -492,7 +492,8 @@ public extension AdaptyUI {
     /// so that their assets are loaded in advance. Registering the same instance
     /// again does nothing.
     ///
-    /// - Throws: ``AdaptyUIAddonError`` when the addon declares a type or a
+    /// - Throws: ``AdaptyUIAddonError`` when the SDK does not support the
+    ///   `contractVersion` of the addon, or when the addon declares a type or a
     ///   format that another registered addon already declares, or repeats one.
     ///   The addon is then not registered at all.
     static func register(_ addon: any AdaptyUIAddon) throws {

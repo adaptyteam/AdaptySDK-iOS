@@ -11,6 +11,10 @@ import Foundation
 package final class AdaptyUIAddonsRegistry {
     package static let shared = AdaptyUIAddonsRegistry()
 
+    /// Raise the upper bound when addons have to be adapted to a change of the API or of the
+    /// behavior they rely on, and the lower one when older addons no longer work.
+    static let supportedContractVersions = 1...1
+
     private struct Registered {
         let addon: any AdaptyUIAddon
         let resolvers: [String: any AdaptyUICustomElementsResolver]
@@ -23,6 +27,9 @@ package final class AdaptyUIAddonsRegistry {
 
     package func register(_ addon: any AdaptyUIAddon) throws(AdaptyUIAddonError) {
         guard !registered.contains(where: { $0.addon === addon }) else { return }
+        guard Self.supportedContractVersions.contains(addon.contractVersion) else {
+            throw .unsupportedContractVersion(addon.contractVersion, supported: Self.supportedContractVersions)
+        }
 
         var resolvers: [String: any AdaptyUICustomElementsResolver] = [:]
         for info in addon.supportedCustomElements() {

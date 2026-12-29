@@ -129,7 +129,7 @@ class StageTest < Minitest::Test
     RUBY
   end
 
-  # Commits the seven podspecs at `version` (or per-pod `versions`) and optionally pushes main.
+  # Commits the podspecs at `version` (or per-pod `versions`) and optionally pushes main.
   def ios_commit(version, versions: {}, push: true)
     AdaptyPods::ORDER.each do |pod|
       File.write(File.join(@ios, "#{pod}.podspec"), podspec(pod, versions.fetch(pod, version)))

@@ -25,6 +25,7 @@ Pod::Spec.new do |s|
   s.frameworks = 'SwiftUI'
   s.ios.framework = 'UIKit'
   
+  s.dependency 'AdaptyAddonKit', s.version.to_s
   s.dependency 'AdaptyLogger', s.version.to_s
   s.dependency 'AdaptyCodable', s.version.to_s
     

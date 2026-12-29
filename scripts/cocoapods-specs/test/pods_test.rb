@@ -6,7 +6,7 @@ class PodsTest < Minitest::Test
   SHA = '28038b667097a259d2762ae1e37a8de0593ada3a'
 
   def test_order_is_dependency_order
-    assert_equal %w[AdaptyLogger AdaptyCSimdjson AdaptyCodable AdaptyUIBuilder Adapty AdaptyUI AdaptyPlugin],
+    assert_equal %w[AdaptyLogger AdaptyCSimdjson AdaptyCodable AdaptyAddonKit AdaptyUIBuilder Adapty AdaptyUI AdaptyPlugin],
                  AdaptyPods::ORDER
   end
 

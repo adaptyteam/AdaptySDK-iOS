@@ -68,7 +68,7 @@ struct AdaptyUICustomElementView: View {
     }
 
     private var context: AdaptyUICustomElementContext {
-        .init(
+        AdaptyUIFlowCustomElementContext(
             element: element,
             screen: screen,
             colorScheme: colorScheme,

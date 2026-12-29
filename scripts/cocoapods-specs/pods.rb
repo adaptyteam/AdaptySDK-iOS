@@ -1,6 +1,6 @@
 # The Adapty pods published to AdaptySDK-CocoaPods-Specs, in dependency order.
 module AdaptyPods
-  ORDER = %w[AdaptyLogger AdaptyCSimdjson AdaptyCodable AdaptyUIBuilder Adapty AdaptyUI AdaptyPlugin].freeze
+  ORDER = %w[AdaptyLogger AdaptyCSimdjson AdaptyCodable AdaptyAddonKit AdaptyUIBuilder Adapty AdaptyUI AdaptyPlugin].freeze
   IOS_GIT = 'https://github.com/adaptyteam/AdaptySDK-iOS.git'.freeze
 
   def self.spec_path(pod, version)

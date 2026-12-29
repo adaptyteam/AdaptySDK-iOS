@@ -7,30 +7,14 @@
 
 #if canImport(UIKit)
 
-import AVKit
 import SwiftUI
 import UIKit
 
-public enum AdaptyUICustomImageAsset: Sendable {
-    case file(url: URL)
-    case remote(url: URL, preview: UIImage?)
-    case uiImage(value: UIImage)
-}
-
-public enum AdaptyUICustomVideoAsset: Sendable {
-    case file(url: URL, preview: AdaptyUICustomImageAsset?, resolution: CGSize?)
-    case remote(url: URL, preview: AdaptyUICustomImageAsset?, resolution: CGSize?)
-    case player(item: AVPlayerItem, player: AVPlayer, preview: AdaptyUICustomImageAsset?, resolution: CGSize?)
-}
+@available(*, deprecated, renamed: "AdaptyUIAsset")
+public typealias AdaptyUICustomAsset = AdaptyUIAsset
 
 @available(*, deprecated, renamed: "AdaptyUIFontAsset")
 public typealias AdaptyUICustomFontAsset = AdaptyUIFontAsset
-
-public enum AdaptyUICustomGradientAsset: Sendable {
-    case linear(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint)
-    case angular(gradient: Gradient, center: UnitPoint, angle: Angle = .zero)
-    case radial(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat)
-}
 
 public protocol AdaptyUIAssetsResolver: Sendable {
     func asset(for id: String) -> AdaptyUIAsset?

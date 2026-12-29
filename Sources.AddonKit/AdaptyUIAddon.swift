@@ -1,6 +1,6 @@
 //
 //  AdaptyUIAddon.swift
-//  AdaptyUIBuilder
+//  AdaptyAddonKit
 //
 
 #if canImport(UIKit)
@@ -15,6 +15,15 @@ import Foundation
 /// Both lists are read when the addon is registered and must not change later.
 @MainActor
 public protocol AdaptyUIAddon: AnyObject {
+    /// Version of the contract between the SDK and addons that this addon is written for. Currently 1.
+    ///
+    /// It changes when an addon has to be adapted, also when only the behavior of the
+    /// SDK changes and the addon still compiles. The SDK does not register an addon
+    /// whose version it does not support.
+    ///
+    /// Return a number, and change it only after adapting the addon.
+    var contractVersion: Int { get }
+
     /// Custom element types the addon renders. A registered addon owns its
     /// types: the resolver of the app is not asked for them.
     func supportedCustomElements() -> [AdaptyUIAddonCustomElementInfo]
@@ -62,7 +71,7 @@ public struct AdaptyUIAddonDataAssetInfo: Sendable {
 
 /// What the SDK does with a remote data asset before the flow is shown.
 ///
-/// `AdaptyUIBuilder.fetchData(_:)` works the same way under every policy.
+/// `fetchData(_:)` of the context works the same way under every policy.
 public enum AdaptyUIDataAssetCachePolicy: Sendable {
     /// The SDK loads the bytes into its media cache.
     case sdk
@@ -70,18 +79,6 @@ public enum AdaptyUIDataAssetCachePolicy: Sendable {
     case addon
     /// Nothing is loaded in advance.
     case none
-}
-
-/// Reason an addon was not registered.
-public enum AdaptyUIAddonError: Error, Equatable, Sendable {
-    /// Another registered addon already renders this `custom_type`.
-    case customElementAlreadyRegistered(type: String)
-    /// The addon lists this `custom_type` more than once.
-    case duplicateCustomElement(type: String)
-    /// The addon lists this format of data assets more than once.
-    case duplicateDataAsset(id: String)
-    /// Another registered addon already declares this format of data assets.
-    case dataAssetAlreadyRegistered(id: String)
 }
 
 #endif

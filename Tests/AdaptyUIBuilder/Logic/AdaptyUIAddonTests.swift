@@ -67,6 +67,17 @@ struct AdaptyUIAddonTests {
         #expect(registry.resolver(forType: "a") == nil)
     }
 
+    @Test("A version of the contract that the SDK does not support rejects the addon", arguments: [0, 2])
+    func unsupportedContractVersion(version: Int) throws {
+        let registry = AdaptyUIAddonsRegistry()
+        #expect(throws: AdaptyUIAddonError.unsupportedContractVersion(version, supported: 1...1)) {
+            try registry.register(Addon(["lottie"], contractVersion: version))
+        }
+        #expect(registry.resolver(forType: "lottie") == nil)
+        // Nothing of the rejected addon is kept.
+        try registry.register(Addon(["lottie"]))
+    }
+
     // MARK: - Routing
 
     @Test("An addon owns its types, the app keeps the rest")
@@ -185,12 +196,14 @@ struct AdaptyUIAddonTests {
 
 @MainActor
 private final class Addon: AdaptyUIAddon, AdaptyUICustomElementsResolver {
+    let contractVersion: Int
     private let types: [String]
     private let formats: [String]
     private let serves: Bool
     private(set) var asked: [String] = []
 
-    init(_ types: [String], formats: [String] = [], serves: Bool = true) {
+    init(_ types: [String], formats: [String] = [], serves: Bool = true, contractVersion: Int = 1) {
+        self.contractVersion = contractVersion
         self.types = types
         self.formats = formats
         self.serves = serves
@@ -223,7 +236,7 @@ private final class CatchAll: AdaptyUICustomElementsResolver {
 private extension AdaptyUIAddonTests {
     static func view(_ model: AdaptyUICustomElementsViewModel, _ type: String) throws -> AnyView? {
         let (flow, element) = try flow()
-        return model.view(forType: type, id: "id", context: .init(
+        return model.view(forType: type, id: "id", context: AdaptyUIFlowCustomElementContext(
             element: element,
             screen: AdaptyUIScreenInstanceKey.defaultValue,
             colorScheme: .light,

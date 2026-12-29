@@ -263,6 +263,7 @@ struct MediaCacheDataTests {
 
 @MainActor
 private final class StubAddon: AdaptyUIAddon {
+    let contractVersion = 1
     let elements: [AdaptyUIAddonCustomElementInfo]
     let formats: [AdaptyUIAddonDataAssetInfo]
     var preloaded: [[AdaptyUIDataAsset]] = []

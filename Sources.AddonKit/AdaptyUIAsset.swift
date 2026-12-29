@@ -1,18 +1,19 @@
 //
 //  AdaptyUIAsset.swift
-//  AdaptyUIBuilder
+//  AdaptyAddonKit
 //
 //  Created by Alex Goncharov on 04/09/2026.
 //
 
 #if canImport(UIKit)
 
+import AVKit
 import SwiftUI
 import UIKit
 
 /// Asset of the flow, in both directions.
 ///
-/// The app passes its own assets in through ``AdaptyUIAssetsResolver``, and a
+/// The app passes its own assets in through `AdaptyUIAssetsResolver`, and a
 /// custom element reads assets back from its context, in this same type.
 ///
 /// A color is a plain `SwiftUI.Color`; a `UIColor` is passed in as
@@ -26,8 +27,23 @@ public enum AdaptyUIAsset: Sendable {
     case data(AdaptyUIDataAsset)
 }
 
-@available(*, deprecated, renamed: "AdaptyUIAsset")
-public typealias AdaptyUICustomAsset = AdaptyUIAsset
+public enum AdaptyUICustomImageAsset: Sendable {
+    case file(url: URL)
+    case remote(url: URL, preview: UIImage?)
+    case uiImage(value: UIImage)
+}
+
+public enum AdaptyUICustomVideoAsset: Sendable {
+    case file(url: URL, preview: AdaptyUICustomImageAsset?, resolution: CGSize?)
+    case remote(url: URL, preview: AdaptyUICustomImageAsset?, resolution: CGSize?)
+    case player(item: AVPlayerItem, player: AVPlayer, preview: AdaptyUICustomImageAsset?, resolution: CGSize?)
+}
+
+public enum AdaptyUICustomGradientAsset: Sendable {
+    case linear(gradient: Gradient, startPoint: UnitPoint, endPoint: UnitPoint)
+    case angular(gradient: Gradient, center: UnitPoint, angle: Angle = .zero)
+    case radial(gradient: Gradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat)
+}
 
 public typealias AdaptyUIImageAsset = AdaptyUICustomImageAsset
 public typealias AdaptyUIVideoAsset = AdaptyUICustomVideoAsset
@@ -60,7 +76,7 @@ public struct AdaptyUIFontAsset: Sendable {
 /// custom element: the format is meaningful to the app, not to the SDK.
 ///
 /// The SDK never draws a data asset, so substituting one through
-/// ``AdaptyUIAssetsResolver`` only changes what custom elements read.
+/// `AdaptyUIAssetsResolver` only changes what custom elements read.
 public struct AdaptyUIDataAsset: Sendable {
     /// Format of the payload, for example `lottie`.
     public let format: String
@@ -71,7 +87,7 @@ public struct AdaptyUIDataAsset: Sendable {
     public let value: Data?
 
     /// Location of the payload, local or remote.
-    /// Read the bytes with `AdaptyUIBuilder.fetchData(_:)`. The SDK loads them
+    /// Read the bytes with `fetchData(_:)` of the context. The SDK loads them
     /// into its media cache in advance only when a registered addon declares the
     /// format with ``AdaptyUIDataAssetCachePolicy/sdk``.
     public let url: URL?
@@ -89,7 +105,8 @@ public struct AdaptyUIDataAsset: Sendable {
         self.init(format: format, customId: nil, value: nil, url: url)
     }
 
-    init(format: String, customId: String?, value: Data?, url: URL?) {
+    /// For the SDK, which reads the asset from the configuration of the flow.
+    public init(format: String, customId: String?, value: Data?, url: URL?) {
         self.format = format
         self.customId = customId
         self.value = value
