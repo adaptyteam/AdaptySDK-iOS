@@ -74,9 +74,7 @@ extension FileManager {
         guard
             let meta = try? Cache.Meta(from: metaFileURL),
             meta.schemaVersion == key.itemType.schemaVersion,
-            meta.key.profileId == key.profileId,
-            meta.key.itemType == key.itemType,
-            meta.key.itemId == key.itemId,
+            meta.key == key,
             fileExists(atPath: dataFileURL.path)
         else {
             removeCacheItem(metaFileURL: metaFileURL, dataFileURL: dataFileURL)

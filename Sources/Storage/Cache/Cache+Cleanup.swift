@@ -21,10 +21,12 @@ extension Cache {
         let knownTypes = Set(ItemType.allCases.map(\.rawValue))
         for name in subdirectories {
             let directory = rootDirectory.appendingPathComponent(name, isDirectory: true)
-            guard
-                let itemTypes = try? fm.contentsOfDirectory(atPath: directory.path),
-                !itemTypes.isEmpty
-            else { continue }
+            guard let itemTypes = try? fm.contentsOfDirectory(atPath: directory.path) else { continue }
+            // Legacy profile directories were named with the bare SHA-256 of the profile ID.
+            if name.utf8.count == 64, name.allSatisfy(\.isHexDigit) {
+                try? fm.removeItem(at: directory)
+                continue
+            }
             for type in itemTypes where !knownTypes.contains(type) {
                 // remove unknown item types
                 try? fm.removeItem(at: directory.appendingPathComponent(type, isDirectory: true))

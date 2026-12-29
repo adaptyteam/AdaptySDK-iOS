@@ -143,18 +143,21 @@ extension AdaptyFlow {
 extension AdaptyProduct {
     /// Shared math behind `PRICE_PER_*` and `OFFER_PRICE_PER_*`.
     /// Contract: `price` is the total paid for `billingPeriod` repeated `repeatCount` times.
-    /// Returns that total normalized to a single `targetUnit`, formatted in the storefront currency.
+    /// Returns that total normalized to a single `targetUnit`, formatted in the storefront currency
+    /// and rounded up: the price shown per period is never below the real one.
     func formatPrice(
         _ price: Decimal,
         perTargetUnit targetUnit: AdaptySubscriptionPeriod.Unit,
         billingPeriod: AdaptySubscriptionPeriod,
         repeatCount: Int = 1
     ) -> String? {
-        let durationInTargetUnit = billingPeriod.numberOfPeriods(targetUnit) * Double(repeatCount)
-        guard durationInTargetUnit > 0 else { return nil }
-
-        let pricePerPeriod = price / Decimal(floatLiteral: durationInTargetUnit)
-        return priceStyle?.format(pricePerPeriod) ?? skProduct.priceFormatStyle.format(pricePerPeriod)
+        guard let pricePerPeriod = billingPeriod.price(price, per: targetUnit, repeatCount: repeatCount) else { return nil }
+        return AdaptyPriceStyle.formatRoundedUp(
+            pricePerPeriod,
+            displayPrice: skProduct.displayPrice,
+            price: skProduct.price,
+            style: skProduct.priceFormatStyle
+        )
     }
 
     /// How the App Store writes prices in this storefront; `nil` when `displayPrice` cannot be reproduced.

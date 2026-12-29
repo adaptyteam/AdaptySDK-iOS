@@ -20,16 +20,12 @@ extension Cache {
 
         let dataVersion: Int
 
-        let eligibleCrossABtest: Bool
-        let segmentId: String?
         let locale: AdaptyLocale?
 
         init(
             key: ItemKey,
             size: Int,
             locale: AdaptyLocale?,
-            eligibleCrossABtest: Bool,
-            segmentId: String? = nil,
             dataVersion: Int,
             storedAt: Date,
             lastAccessedAt: Date
@@ -38,8 +34,6 @@ extension Cache {
             schemaVersion = key.itemType.schemaVersion
             self.size = size
             self.locale = locale
-            self.eligibleCrossABtest = eligibleCrossABtest
-            self.segmentId = segmentId
             self.dataVersion = dataVersion
             self.storedAt = storedAt
             self.lastAccessedAt = lastAccessedAt
@@ -49,15 +43,13 @@ extension Cache {
 
 extension Cache.Meta: CustomStringConvertible {
     var description: String {
-        let segmentId = self.segmentId.map { ", segmentId: \($0)" } ?? ""
         let locale = self.locale.map { ", locale: \($0.id)" } ?? ""
-        return "\(key.description), dataVersion: \(dataVersion), eligible_ab: \(eligibleCrossABtest)\(segmentId)\(locale),  [schema: \(schemaVersion)]"
+        return "\(key.description), dataVersion: \(dataVersion)\(locale), [schema: \(schemaVersion)]"
     }
 }
 
 extension Cache.Meta: Codable {
     private enum CodingKeys: String, CodingKey {
-        case profileId = "profile"
         case itemType = "type"
         case itemId = "id"
         case schemaVersion = "format"
@@ -72,16 +64,21 @@ extension Cache.Meta: Codable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let scope: Cache.ItemKey.Scope
+        if let segmentId = try container.decodeIfPresent(String.self, forKey: .segmentId) {
+            let eligible = try container.decodeIfPresent(Bool.self, forKey: .eligibleCrossABtest) ?? false
+            scope = .segment(segmentId, eligible: eligible)
+        } else {
+            scope = .shared
+        }
         key = try .init(
-            profileId: container.decodeIfPresent(String.self, forKey: .profileId),
+            scope: scope,
             itemType: container.decode(Cache.ItemType.self, forKey: .itemType),
             itemId: container.decode(String.self, forKey: .itemId)
         )
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         size = try container.decode(Int.self, forKey: .size)
         locale = try container.decodeIfPresent(AdaptyLocale.self, forKey: .locale)
-        eligibleCrossABtest = try container.decodeIfPresent(Bool.self, forKey: .eligibleCrossABtest) ?? false
-        segmentId = try container.decodeIfPresent(String.self, forKey: .segmentId)
         dataVersion = try container.decode(Int.self, forKey: .dataVersion)
         storedAt = try Date(timeIntervalSince1970: container.decode(Double.self, forKey: .storedAt))
         lastAccessedAt = try Date(timeIntervalSince1970: container.decode(Double.self, forKey: .lastAccessedAt))
@@ -89,16 +86,17 @@ extension Cache.Meta: Codable {
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(key.profileId, forKey: .profileId)
+        if case let .segment(segmentId, eligible) = key.scope {
+            try container.encode(segmentId, forKey: .segmentId)
+            if eligible {
+                try container.encode(true, forKey: .eligibleCrossABtest)
+            }
+        }
         try container.encode(key.itemType, forKey: .itemType)
         try container.encode(key.itemId, forKey: .itemId)
         try container.encode(schemaVersion, forKey: .schemaVersion)
         try container.encode(size, forKey: .size)
         try container.encodeIfPresent(locale, forKey: .locale)
-        if eligibleCrossABtest {
-            try container.encode(eligibleCrossABtest, forKey: .eligibleCrossABtest)
-        }
-        try container.encodeIfPresent(segmentId, forKey: .segmentId)
         try container.encode(dataVersion, forKey: .dataVersion)
         try container.encode(storedAt.timeIntervalSince1970, forKey: .storedAt)
         try container.encode(lastAccessedAt.timeIntervalSince1970, forKey: .lastAccessedAt)

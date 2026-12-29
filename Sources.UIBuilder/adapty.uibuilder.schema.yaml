@@ -2674,12 +2674,12 @@ Converters:
 
     NumberFormat:
         type: string
-        # pattern: ^%[+\-0 ]*(\d+)?(\.\d+)?[df]$
+        pattern: "^%[+\\-0 ]*(\\d+)?(\\.\\d+)?[df]$"
         examples: ["%f"]
 
     IntegerFormat:
         type: string
-        # pattern: ^%[+\-0 ]*(\d+)?(\.\d+)?d$
+        pattern: "^%[+\\-0 ]*(\\d+)?(\\.\\d+)?d$"
         examples: ["%d"]
 
     NumberPattern:
