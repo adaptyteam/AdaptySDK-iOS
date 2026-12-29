@@ -55,7 +55,7 @@ This directory contains utility scripts for the Adapty iOS SDK project.
 - `--help`: Show help message
 
 **What it does**:
-1. Publishes podspecs in dependency order: `AdaptyLogger`, `AdaptyCSimdjson`, `AdaptyCodable`, `AdaptyAddonKit`, `AdaptyUIBuilder`, `Adapty`, `AdaptyUI`, `AdaptyPlugin`.
+1. Publishes podspecs in dependency order: `AdaptyLogger`, `AdaptyCSimdjson`, `AdaptyCodable`, `AdaptyUIBuilder`, `Adapty`, `AdaptyUI`, `AdaptyPlugin`.
 2. For each podspec:
    - Runs `pod repo update` to pick up the pods published before it
    - Runs `pod lib lint` (unless `--skip-lint` is used); tests are skipped for podspecs that have dependencies
@@ -76,7 +76,7 @@ CocoaPods trunk becomes read-only on 2026-12-02; the 4.x pods are published to
 
 ### Release (CI)
 
-1. Push the release tag (`x.y.z`, equal to the podspec version). The tag must contain all eight podspecs.
+1. Push the release tag (`x.y.z`, equal to the podspec version). The tag must contain all seven podspecs. `AdaptyAddonKit` is published from its own repository and must be in the spec repo first.
 2. The **Publish CocoaPods specs** workflow runs `stage`: it lints the pods that are not published yet
    (about 20–40 minutes). Nothing is pushed in this job. Its summary shows the version, ref, SHA and pods.
 3. The `publish` job waits for approval in the `cocoapods-specs` environment. A reviewer other than the

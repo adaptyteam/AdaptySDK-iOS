@@ -25,10 +25,6 @@ let package = Package(
             targets: ["Adapty"]
         ),
         .library(
-            name: "AdaptyAddonKit",
-            targets: ["AdaptyAddonKit"]
-        ),
-        .library(
             name: "AdaptyUIBuilder",
             targets: ["AdaptyUIBuilder"]
         ),
@@ -55,6 +51,11 @@ let package = Package(
             description: "COPPA / App Store Kids Category build — compiles out IDFA / AdSupport."
         ),
         .trait(name: "Dev"),
+    ],
+    dependencies: [
+        // A release depends on `exact:`, the same version as in AdaptyUIBuilder.podspec. Addons do too, so an
+        // addon and an SDK made for different contracts do not resolve together.
+        .package(url: "https://github.com/adaptyteam/AdaptySDK-AddonKit.git", branch: "main"),
     ],
     targets: [
         .target(
@@ -93,18 +94,13 @@ let package = Package(
                 .swiftLanguageMode(.v6),
             ]
         ),
-        // What an addon is built on. It will become a package of its own: it depends on nothing
-        // here, and everything the other targets take from it is `public`, not `package`.
-        .target(
-            name: "AdaptyAddonKit",
-            path: "Sources.AddonKit",
-            swiftSettings: [
-                .swiftLanguageMode(.v6),
-            ]
-        ),
         .target(
             name: "AdaptyUIBuilder",
-            dependencies: ["AdaptyAddonKit", "AdaptyLogger", "AdaptyCodable"],
+            dependencies: [
+                "AdaptyLogger",
+                "AdaptyCodable",
+                .product(name: "AdaptyAddonKit", package: "AdaptySDK-AddonKit"),
+            ],
             path: "Sources.UIBuilder",
             exclude: [
                 "adapty.uibuilder.schema.yaml",

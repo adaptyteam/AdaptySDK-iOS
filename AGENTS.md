@@ -36,14 +36,13 @@ Trunk (until 2026-12-02):
 ```bash
 ./scripts/publish_podspecs.sh [--skip-lint] [--skip-tests] [--max-retries N]
 ```
-Publishes in dependency order: AdaptyLogger → AdaptyCSimdjson → AdaptyCodable → AdaptyAddonKit → AdaptyUIBuilder → Adapty → AdaptyUI → AdaptyPlugin. Details in scripts/README.md.
+Publishes in dependency order: AdaptyLogger → AdaptyCSimdjson → AdaptyCodable → AdaptyUIBuilder → Adapty → AdaptyUI → AdaptyPlugin. Details in scripts/README.md.
 
 ## Sources Structure
 | Module                 | Path                      | Purpose                                    |
 | ---------------------- | ------------------------- | ------------------------------------------ |
 | `Adapty`               | `Sources/`                | Adapty SDK                                 |
 | `AdaptyLogger`         | `Sources.Logger/`         | Library for Logging                        |
-| `AdaptyAddonKit`       | `Sources.AddonKit/`       | Types an addon is built on                 |
 | `AdaptyUIBuilder`      | `Sources.UIBuilder/`      | Library for build UI from JSON config.     |
 | `AdaptyUI`             | `Sources.AdaptyUI/`       | Adapty UI SDK for Onbording and Paywall UI |
 | `AdaptyPlugin`         | `Sources.AdaptyPlugin/`   | Library for cross-platform bridge          |
