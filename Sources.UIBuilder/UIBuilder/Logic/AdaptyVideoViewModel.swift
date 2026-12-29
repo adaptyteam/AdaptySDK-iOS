@@ -65,7 +65,7 @@ class AdaptyUIVideoPlayerManager: NSObject, ObservableObject {
     private var finishedLoops: UInt = 0
     private var pendingPlay: (work: DispatchWorkItem, deadline: DispatchTime)?
 
-    /// Elements with the same video and playback share the player.
+    /// One element can be shown by several views, for example while SwiftUI replaces its view.
     private var knownViews = Set<ObjectIdentifier>()
     private var activeViews = Set<ObjectIdentifier>()
 

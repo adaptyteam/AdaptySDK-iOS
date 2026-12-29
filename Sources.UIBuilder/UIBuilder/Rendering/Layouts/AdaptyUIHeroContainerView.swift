@@ -210,6 +210,7 @@ struct AdaptyUIHeroContainerView: View {
             VStack(spacing: 0) {
                 AdaptyUIElementWithoutPropertiesView(
                     element,
+                    index: content,
                     playAnimations: $playOnAppearAnimations,
                     screenHolderBuilder: { EmptyView() }
                 )

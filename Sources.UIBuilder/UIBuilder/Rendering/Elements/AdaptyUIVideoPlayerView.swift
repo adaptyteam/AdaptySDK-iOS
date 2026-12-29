@@ -220,10 +220,17 @@ struct AdaptyUIVideoView: View {
     @Environment(\.adaptyScreenInstance)
     private var screen: VS.ScreenInstance
 
-    private let video: VC.VideoPlayer
+    @EnvironmentObject
+    private var navigatorViewModel: AdaptyUINavigatorViewModel
+    @Environment(\.adaptyScreenInstanceId)
+    private var screenInstanceId: String?
 
-    init(video: VC.VideoPlayer) {
+    private let video: VC.VideoPlayer
+    private let elementIndex: VC.ElementIndex
+
+    init(video: VC.VideoPlayer, elementIndex: VC.ElementIndex) {
         self.video = video
+        self.elementIndex = elementIndex
     }
 
     var body: some View {
@@ -232,9 +239,16 @@ struct AdaptyUIVideoView: View {
             mode: colorScheme.toVCMode,
             screen: screen
         ).asVideoAsset {
+            let playerKey = AdaptyUIAssetsViewModel.PlayerKey(
+                navigatorId: navigatorViewModel.id,
+                screenInstanceId: screenInstanceId,
+                elementIndex: elementIndex,
+                videoId: videoAsset.id,
+                playback: video.playback
+            )
             let playerManager = viewModel.getOrCreatePlayerManager(
                 for: videoAsset,
-                playback: video.playback,
+                key: playerKey,
                 onPlayToEnd: video.actions.isEmpty ? nil : { [weak stateViewModel] in
                     stateViewModel?.execute(actions: video.actions, screen: screen)
                 }
@@ -259,7 +273,7 @@ struct AdaptyUIVideoView: View {
             }
             .applyAspectLayout(ratio: videoAsset.ratio, aspect: video.aspect)
             .clipped()
-            .id(AdaptyUIAssetsViewModel.PlayerKey(videoId: videoAsset.id, playback: video.playback))
+            .id(playerKey)
         } else {
             Rectangle()
         }

@@ -176,9 +176,16 @@ package class AdaptyUIAssetsViewModel: ObservableObject {
 
     // MARK: - Video Player Logic
 
-    /// The same video with a different playback needs its own player.
+    /// Every video element has a player of its own. Screens that show the same video are mounted
+    /// together during a transition, and a shared player would obey both of them.
     struct PlayerKey: Hashable {
+        let navigatorId: VC.NavigatorIdentifier
+        /// `nil` for an element of the navigator itself: it belongs to no screen.
+        let screenInstanceId: String?
+        /// Index in the elements of the screen or, without a screen, of the navigator.
+        let elementIndex: VC.ElementIndex
         let videoId: String
+        /// Another screen may be opened under the same instance id.
         let playback: VC.Playback
     }
 
@@ -191,10 +198,9 @@ package class AdaptyUIAssetsViewModel: ObservableObject {
 
     func getOrCreatePlayerManager(
         for video: AdaptyUIResolvedVideoAsset,
-        playback: VC.Playback,
+        key: PlayerKey,
         onPlayToEnd: (() -> Void)?
     ) -> AdaptyUIVideoPlayerManager {
-        let key = PlayerKey(videoId: video.id, playback: playback)
         if let manager = playerManagers[key] {
             manager.onPlayToEnd = onPlayToEnd
             return manager
@@ -202,7 +208,7 @@ package class AdaptyUIAssetsViewModel: ObservableObject {
 
         let manager = AdaptyUIVideoPlayerManager(
             asset: video.asset,
-            playback: playback
+            playback: key.playback
         )
         manager.onPlayToEnd = onPlayToEnd
 

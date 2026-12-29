@@ -109,6 +109,7 @@ private extension VC.Box {
 @available(iOS 16.0, macOS 13.0, visionOS 1.0, *)
 struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
     private let element: VC.Element
+    private let elementIndex: VC.ElementIndex
     /// See `AdaptyUIStackItemAxes`.
     private let stackItemAxes: AdaptyUIStackItemAxes
     /// See `AdaptyUIStackView`.
@@ -118,12 +119,14 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
 
     init(
         _ element: VC.Element,
+        index elementIndex: VC.ElementIndex,
         stackItemAxes: AdaptyUIStackItemAxes = [],
         stretchAxes: Axis.Set = [],
         playAnimations: Binding<[VC.Animation]>,
         screenHolderBuilder: @escaping () -> ScreenHolderContent
     ) {
         self.element = element
+        self.elementIndex = elementIndex
         self.stackItemAxes = stackItemAxes
         self.stretchAxes = stretchAxes
         self.playAnimations = playAnimations
@@ -162,7 +165,7 @@ struct AdaptyUIElementWithoutPropertiesView<ScreenHolderContent: View>: View {
         case let .image(image, _):
             AdaptyUIImageView(.unresolvedAsset(image))
         case let .video(video, _):
-            AdaptyUIVideoView(video: video)
+            AdaptyUIVideoView(video: video, elementIndex: elementIndex)
         case let .button(button, _):
             AdaptyUIButtonView(button)
                 .environment(\.adaptyStackItemAxes, stackItemAxes)
@@ -328,6 +331,7 @@ struct AdaptyUIElementView<ScreenHolderContent: View>: View {
         if let element = elementPool[safe: elementIndex] {
             AdaptyUIElementWithoutPropertiesView(
                 element,
+                index: elementIndex,
                 stackItemAxes: stackItemAxes,
                 stretchAxes: stretchAxes,
                 playAnimations: $playAnimations,

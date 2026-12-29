@@ -609,6 +609,7 @@ struct FillMaxStackTests {
         var body: some View {
             AdaptyUIElementWithoutPropertiesView(
                 element,
+                index: 0,
                 stackItemAxes: .vertical,
                 playAnimations: $play.animations,
                 screenHolderBuilder: { Leaf(frames: frames) { Color.clear } }

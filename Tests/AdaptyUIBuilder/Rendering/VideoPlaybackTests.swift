@@ -9,6 +9,7 @@
 
 @testable import AdaptyUIBuilder
 import AVFoundation
+import AVKit
 import Foundation
 import SwiftUI
 import Testing
@@ -251,7 +252,128 @@ struct VideoPlaybackTests {
         #expect(!isMostlyOnScreen(x: 160, width: 100))
     }
 
+    // MARK: - Players of the elements
+
+    @available(iOS 16.0, macCatalyst 16.0, visionOS 1.0, *)
+    @Test("Screens with the same video: the next one plays, the previous one is not rewound, coming back takes its player")
+    func sameVideoOnScreens() async throws {
+        let flow = try await Flow(transitionDuration: 500)
+        defer { flow.finish() }
+
+        flow.open("first")
+        try await Self.waitUntil { flow.players.first?.currentTime().seconds ?? 0 > 0.3 }
+        let first = try #require(flow.players.first)
+        #expect(first.rate > 0)
+
+        flow.open("second")
+        try await Self.waitUntil { flow.players.count == 2 }
+        try #require(flow.players.count == 2, "both screens are mounted during the transition")
+        let second = try #require(flow.players.first { $0 !== first })
+        #expect(first.currentTime().seconds >= 0.3)
+
+        try await Self.waitUntil { flow.players.count == 1 }
+        #expect(flow.players.first === second)
+        #expect(first.rate == 0)
+        #expect(second.rate > 0)
+        let time = second.currentTime().seconds
+        try await Self.waitUntil { second.currentTime().seconds > time + 0.2 }
+        #expect(second.currentTime().seconds > time + 0.2)
+
+        flow.open("first")
+        try await Self.waitUntil { flow.players.count == 1 && flow.players.first !== second }
+        #expect(flow.players.first === first)
+        #expect(first.rate > 0)
+        #expect(second.rate == 0)
+    }
+
+    @available(iOS 16.0, macCatalyst 16.0, visionOS 1.0, *)
+    @Test("The same video in the navigator and on its screen has two players, a transition does not touch the first")
+    func sameVideoInNavigator() async throws {
+        let flow = try await Flow(transitionDuration: 300, navigatorHasVideo: true)
+        defer { flow.finish() }
+
+        flow.open("first")
+        try await Self.waitUntil { flow.players.count == 2 && flow.players.allSatisfy { $0.rate > 0 } }
+        let players = flow.players
+        try #require(players.count == 2)
+        #expect(players[0] !== players[1])
+
+        flow.open("second")
+        try await Self.waitUntil { flow.players.count == 3 }
+        try await Self.waitUntil { flow.players.count == 2 }
+        let kept = players.filter { player in flow.players.contains { $0 === player } }
+        #expect(kept.count == 1, "the player of the navigator stays")
+        #expect(flow.players.allSatisfy { $0.rate > 0 })
+    }
+
     // MARK: - Tools
+
+    /// A flow of two screens with the same video, on a window.
+    @available(iOS 16.0, macCatalyst 16.0, visionOS 1.0, *)
+    @MainActor
+    private final class Flow {
+        private let url: URL
+        private let configuration: AdaptyUIBuilder.FlowConfiguration
+        private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+
+        /// Players of the video elements that are mounted now.
+        var players: [AVPlayer] {
+            func collect(_ controller: UIViewController) -> [AVPlayer] {
+                ((controller as? AVPlayerViewController)?.player).map { [$0] } ?? controller.children.flatMap(collect)
+            }
+            return window.rootViewController.map(collect) ?? []
+        }
+
+        init(transitionDuration: Int, navigatorHasVideo: Bool = false) async throws {
+            url = try await VideoPlaybackTests.writeVideo(duration: 5)
+            let video = #"{ "type": "box", "width": 100, "height": 100, "content": { "type": "video", "asset_id": "clip" } }"#
+            let holder = #"{ "type": "screen_holder" }"#
+            let content = navigatorHasVideo ? #"{ "type": "v_stack", "content": [\#(video), \#(holder)] }"# : holder
+            let schema = try AdaptyUISchema(
+                from: """
+                {
+                  "format": "5.3.0",
+                  "assets": [
+                    { "type": "color", "id": "white", "value": "#FFFFFFFF" },
+                    { "type": "video", "id": "clip", "url": "\(url.absoluteString)", "image": { "value": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" } }
+                  ],
+                  "navigators": { "default": {
+                    "background": "white", "order": 0, "content": \(content),
+                    "transitions": { "forward": {
+                      "is_incoming_on_top": true,
+                      "incoming": [{ "type": "opacity", "duration": \(transitionDuration), "opacity": { "start": 0.5, "end": 1 } }]
+                    } }
+                  } },
+                  "screens": { "first": { "content": \(video) }, "second": { "content": \(video) } },
+                  "scripts": [{ "type": "js", "content": "function handleSDKEvent(e) { SDK.openScreen({ type: e.payload.id, instanceId: e.payload.id, transitionId: 'forward' }); }" }]
+                }
+                """,
+                configuration: .init(device: .phone)
+            )
+            configuration = try await AdaptyUIBuilder.getPaywallConfiguration(
+                forSchema: schema,
+                localeId: "en",
+                products: [],
+                tagResolver: nil,
+                timerResolver: nil,
+                assetsResolver: nil
+            )
+            window.rootViewController = UIHostingController(
+                rootView: AdaptyUIFlowView(flowConfiguration: configuration, didReceiveError: { Issue.record($0) })
+            )
+            window.isHidden = false
+        }
+
+        func open(_ screen: String) {
+            configuration.sendAppMessage(["id": screen])
+        }
+
+        func finish() {
+            window.isHidden = true
+            window.rootViewController = nil
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
 
     @MainActor
     private final class Run {
