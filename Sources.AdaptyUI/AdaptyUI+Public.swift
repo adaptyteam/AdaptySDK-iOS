@@ -488,15 +488,15 @@ public extension AdaptyUI {
     /// Adds an addon that renders custom elements of the types it declares.
     ///
     /// The resolver of the app stays in place and serves all other types; for a
-    /// type of the addon it is not asked. Install addons before loading flows,
-    /// so that their assets are loaded in advance. Installing the same instance
+    /// type of the addon it is not asked. Register addons before loading flows,
+    /// so that their assets are loaded in advance. Registering the same instance
     /// again does nothing.
     ///
     /// - Throws: ``AdaptyUIAddonError`` when the addon declares a type or a
-    ///   format that another installed addon already declares, or repeats one.
-    ///   The addon is then not installed at all.
-    static func install(_ addon: any AdaptyUIAddon) throws {
-        try AdaptyUIAddonsRegistry.shared.install(addon)
+    ///   format that another registered addon already declares, or repeats one.
+    ///   The addon is then not registered at all.
+    static func register(_ addon: any AdaptyUIAddon) throws {
+        try AdaptyUIAddonsRegistry.shared.register(addon)
     }
 }
 

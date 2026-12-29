@@ -72,7 +72,7 @@ public struct AdaptyUIDataAsset: Sendable {
 
     /// Location of the payload, local or remote.
     /// Read the bytes with `AdaptyUIBuilder.fetchData(_:)`. The SDK loads them
-    /// into its media cache in advance only when an installed addon declares the
+    /// into its media cache in advance only when a registered addon declares the
     /// format with ``AdaptyUIDataAssetCachePolicy/sdk``.
     public let url: URL?
 

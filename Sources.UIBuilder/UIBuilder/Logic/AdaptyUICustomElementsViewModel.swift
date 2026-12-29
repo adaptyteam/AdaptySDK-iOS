@@ -11,7 +11,7 @@ import SwiftUI
 
 /// Carries the custom elements resolver to the rendering.
 ///
-/// A type declared by an installed addon belongs to that addon alone. Every
+/// A type declared by a registered addon belongs to that addon alone. Every
 /// other type goes to the resolver of the app.
 ///
 /// The resolver passed for a single flow replaces the global one entirely
@@ -39,7 +39,7 @@ package final class AdaptyUICustomElementsViewModel: ObservableObject, AdaptyUIC
         context: AdaptyUICustomElementContext
     ) -> AnyView? {
         // Resolved on every lookup rather than captured in the initializer: an
-        // app that installs an addon or registers the global resolver after the flow configuration
+        // app that registers an addon or sets the global resolver after the flow configuration
         // is built would otherwise silently get nothing.
         if let resolver = addons.resolver(forType: type) {
             return resolver.view(forType: type, id: id, context: context)

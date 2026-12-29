@@ -9,13 +9,13 @@ import Foundation
 
 /// Ready-made renderer of one or more custom element types.
 ///
-/// Install it once with `AdaptyUI.install(_:)`; the resolver of the app stays
+/// Register it once with `AdaptyUI.register(_:)`; the resolver of the app stays
 /// as it is and keeps serving every other type.
 ///
-/// Both lists are read when the addon is installed and must not change later.
+/// Both lists are read when the addon is registered and must not change later.
 @MainActor
 public protocol AdaptyUIAddon: AnyObject {
-    /// Custom element types the addon renders. An installed addon owns its
+    /// Custom element types the addon renders. A registered addon owns its
     /// types: the resolver of the app is not asked for them.
     func supportedCustomElements() -> [AdaptyUIAddonCustomElementInfo]
 
@@ -24,12 +24,12 @@ public protocol AdaptyUIAddon: AnyObject {
 
     /// Called when a flow is loaded, with its assets in the formats declared as
     /// ``AdaptyUIDataAssetCachePolicy/addon``. The flow does not wait for it.
-    func preloadDataAssets(_ assets: [AdaptyUIAddonDataAsset]) async
+    func preloadDataAssets(_ assets: [AdaptyUIDataAsset]) async
 }
 
 public extension AdaptyUIAddon {
     func supportedDataAssets() -> [AdaptyUIAddonDataAssetInfo] { [] }
-    func preloadDataAssets(_: [AdaptyUIAddonDataAsset]) async {}
+    func preloadDataAssets(_: [AdaptyUIDataAsset]) async {}
 }
 
 /// Custom element type together with its rendering.
@@ -39,7 +39,7 @@ public struct AdaptyUIAddonCustomElementInfo {
 
     /// Builds the view of the element, or returns `nil` to decline it, for
     /// example when an asset it needs is missing; the fallback of the element
-    /// is shown then. An app that does not install the addon can call it from
+    /// is shown then. An app that does not register the addon can call it from
     /// its own resolver.
     public let resolver: any AdaptyUICustomElementsResolver
 
@@ -72,34 +72,16 @@ public enum AdaptyUIDataAssetCachePolicy: Sendable {
     case none
 }
 
-/// Data asset of a custom element in the loaded flow.
-public struct AdaptyUIAddonDataAsset: Sendable {
-    /// `custom_type` of the element.
-    public let customType: String
-    /// `custom_id` of the element.
-    public let customId: String
-    /// Key of the asset in the `assets` of the element.
-    public let key: String
-    public let asset: AdaptyUIDataAsset
-
-    public init(customType: String, customId: String, key: String, asset: AdaptyUIDataAsset) {
-        self.customType = customType
-        self.customId = customId
-        self.key = key
-        self.asset = asset
-    }
-}
-
-/// Reason an addon was not installed.
+/// Reason an addon was not registered.
 public enum AdaptyUIAddonError: Error, Equatable, Sendable {
-    /// Another installed addon already renders this `custom_type`.
-    case customElementAlreadyInstalled(type: String)
+    /// Another registered addon already renders this `custom_type`.
+    case customElementAlreadyRegistered(type: String)
     /// The addon lists this `custom_type` more than once.
     case duplicateCustomElement(type: String)
     /// The addon lists this format of data assets more than once.
     case duplicateDataAsset(id: String)
-    /// Another installed addon already declares this format of data assets.
-    case dataAssetAlreadyInstalled(id: String)
+    /// Another registered addon already declares this format of data assets.
+    case dataAssetAlreadyRegistered(id: String)
 }
 
 #endif

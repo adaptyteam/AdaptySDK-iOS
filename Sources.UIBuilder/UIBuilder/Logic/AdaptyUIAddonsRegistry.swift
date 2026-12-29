@@ -11,18 +11,18 @@ import Foundation
 package final class AdaptyUIAddonsRegistry {
     package static let shared = AdaptyUIAddonsRegistry()
 
-    private struct Installed {
+    private struct Registered {
         let addon: any AdaptyUIAddon
         let resolvers: [String: any AdaptyUICustomElementsResolver]
         let policies: [String: AdaptyUIDataAssetCachePolicy]
     }
 
-    private var installed: [Installed] = []
+    private var registered: [Registered] = []
 
     init() {}
 
-    package func install(_ addon: any AdaptyUIAddon) throws(AdaptyUIAddonError) {
-        guard !installed.contains(where: { $0.addon === addon }) else { return }
+    package func register(_ addon: any AdaptyUIAddon) throws(AdaptyUIAddonError) {
+        guard !registered.contains(where: { $0.addon === addon }) else { return }
 
         var resolvers: [String: any AdaptyUICustomElementsResolver] = [:]
         for info in addon.supportedCustomElements() {
@@ -30,7 +30,7 @@ package final class AdaptyUIAddonsRegistry {
                 throw .duplicateCustomElement(type: info.type)
             }
             guard owner(ofType: info.type) == nil else {
-                throw .customElementAlreadyInstalled(type: info.type)
+                throw .customElementAlreadyRegistered(type: info.type)
             }
         }
 
@@ -40,11 +40,11 @@ package final class AdaptyUIAddonsRegistry {
                 throw .duplicateDataAsset(id: info.id)
             }
             guard !isDeclared(format: info.id) else {
-                throw .dataAssetAlreadyInstalled(id: info.id)
+                throw .dataAssetAlreadyRegistered(id: info.id)
             }
         }
 
-        installed.append(.init(addon: addon, resolvers: resolvers, policies: policies))
+        registered.append(.init(addon: addon, resolvers: resolvers, policies: policies))
     }
 
     func resolver(forType type: String) -> (any AdaptyUICustomElementsResolver)? {
@@ -52,16 +52,16 @@ package final class AdaptyUIAddonsRegistry {
     }
 
     /// Starts everything a loaded flow needs in advance and returns at once.
-    /// Only formats declared by an installed addon are loaded; a format has one owner.
-    func preload(_ assets: [AdaptyUIAddonDataAsset]) {
-        for asset in assets where !isDeclared(format: asset.asset.format) {
-            Log.prefetcher.verbose("data asset \(asset.asset.url?.absoluteString ?? "-") is not loaded in advance: no addon declares format \(asset.asset.format)")
+    /// Only formats declared by a registered addon are loaded; a format has one owner.
+    func preload(_ assets: [AdaptyUIDataAsset]) {
+        for asset in assets where !isDeclared(format: asset.format) {
+            Log.prefetcher.verbose("data asset \(asset.url?.absoluteString ?? "-") is not loaded in advance: no addon declares format \(asset.format)")
         }
 
-        for item in installed {
-            var delegated: [AdaptyUIAddonDataAsset] = []
+        for item in registered {
+            var delegated: [AdaptyUIDataAsset] = []
             for asset in assets {
-                switch item.policies[asset.asset.format] {
+                switch item.policies[asset.format] {
                 case .sdk:
                     store(asset)
                 case .addon:
@@ -76,17 +76,17 @@ package final class AdaptyUIAddonsRegistry {
         }
     }
 
-    private func store(_ asset: AdaptyUIAddonDataAsset) {
-        guard let url = asset.asset.url else { return }
+    private func store(_ asset: AdaptyUIDataAsset) {
+        guard let url = asset.url else { return }
         MediaCache.storeData(url)
     }
 
-    private func owner(ofType type: String) -> Installed? {
-        installed.first { $0.resolvers[type] != nil }
+    private func owner(ofType type: String) -> Registered? {
+        registered.first { $0.resolvers[type] != nil }
     }
 
     private func isDeclared(format: String) -> Bool {
-        installed.contains { $0.policies[format] != nil }
+        registered.contains { $0.policies[format] != nil }
     }
 }
 

@@ -101,7 +101,7 @@ package extension AdaptyUIBuilder {
             #if canImport(UIKit)
             Task { @MainActor in
                 AdaptyUIAddonsRegistry.shared.preload(dataAssets.map {
-                    .init(customType: "", customId: "", key: "", asset: $0.asDataAsset)
+                    $0.asDataAsset
                 })
 
             }

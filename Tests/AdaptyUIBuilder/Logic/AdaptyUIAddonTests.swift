@@ -22,14 +22,14 @@ import Testing
 )
 @MainActor
 struct AdaptyUIAddonTests {
-    // MARK: - Installation
+    // MARK: - Registration
 
-    @Test("Installing the same instance again does nothing")
+    @Test("Registering the same instance again does nothing")
     func sameInstance() throws {
         let registry = AdaptyUIAddonsRegistry()
         let addon = Addon(["lottie"])
-        try registry.install(addon)
-        try registry.install(addon)
+        try registry.register(addon)
+        try registry.register(addon)
         #expect(registry.resolver(forType: "lottie") != nil)
     }
 
@@ -37,8 +37,8 @@ struct AdaptyUIAddonTests {
     func overlappingTypes() throws {
         let registry = AdaptyUIAddonsRegistry()
         let first = Addon(["lottie"]), second = Addon(["rive", "lottie"])
-        try registry.install(first)
-        #expect(throws: AdaptyUIAddonError.customElementAlreadyInstalled(type: "lottie")) { try registry.install(second) }
+        try registry.register(first)
+        #expect(throws: AdaptyUIAddonError.customElementAlreadyRegistered(type: "lottie")) { try registry.register(second) }
 
         #expect(registry.resolver(forType: "rive") == nil)
         let model = AdaptyUICustomElementsViewModel(customElementsResolver: nil, addons: registry)
@@ -50,20 +50,20 @@ struct AdaptyUIAddonTests {
     @Test("A format of another addon rejects the whole addon")
     func overlappingFormats() throws {
         let registry = AdaptyUIAddonsRegistry()
-        try registry.install(Addon(["lottie"], formats: ["json"]))
-        #expect(throws: AdaptyUIAddonError.dataAssetAlreadyInstalled(id: "json")) {
-            try registry.install(Addon(["rive"], formats: ["riv", "json"]))
+        try registry.register(Addon(["lottie"], formats: ["json"]))
+        #expect(throws: AdaptyUIAddonError.dataAssetAlreadyRegistered(id: "json")) {
+            try registry.register(Addon(["rive"], formats: ["riv", "json"]))
         }
         #expect(registry.resolver(forType: "rive") == nil)
         // Nothing of the rejected addon is kept, its other format included.
-        try registry.install(Addon(["rive"], formats: ["riv"]))
+        try registry.register(Addon(["rive"], formats: ["riv"]))
     }
 
     @Test("A repeated type or format rejects the addon")
     func repeated() {
         let registry = AdaptyUIAddonsRegistry()
-        #expect(throws: AdaptyUIAddonError.duplicateCustomElement(type: "a")) { try registry.install(Addon(["a", "a"])) }
-        #expect(throws: AdaptyUIAddonError.duplicateDataAsset(id: "f")) { try registry.install(Addon(["a"], formats: ["f", "f"])) }
+        #expect(throws: AdaptyUIAddonError.duplicateCustomElement(type: "a")) { try registry.register(Addon(["a", "a"])) }
+        #expect(throws: AdaptyUIAddonError.duplicateDataAsset(id: "f")) { try registry.register(Addon(["a"], formats: ["f", "f"])) }
         #expect(registry.resolver(forType: "a") == nil)
     }
 
@@ -75,12 +75,12 @@ struct AdaptyUIAddonTests {
         let app = CatchAll(), addon = Addon(["lottie"])
         let model = AdaptyUICustomElementsViewModel(customElementsResolver: app, addons: registry)
 
-        // Before the installation the app serves everything.
+        // Before the registration the app serves everything.
         #expect(try Self.view(model, "lottie") != nil)
         #expect(app.asked == ["lottie"])
 
-        // Installed after the flow was built.
-        try registry.install(addon)
+        // Registered after the flow was built.
+        try registry.register(addon)
         #expect(try Self.view(model, "lottie") != nil)
         #expect(try Self.view(model, "rating") != nil)
         #expect(addon.asked == ["lottie"])
@@ -91,7 +91,7 @@ struct AdaptyUIAddonTests {
     func declined() throws {
         let registry = AdaptyUIAddonsRegistry()
         let app = CatchAll(), addon = Addon(["lottie"], serves: false)
-        try registry.install(addon)
+        try registry.register(addon)
         let model = AdaptyUICustomElementsViewModel(customElementsResolver: app, addons: registry)
 
         #expect(try Self.view(model, "lottie") == nil)
@@ -99,8 +99,8 @@ struct AdaptyUIAddonTests {
         #expect(app.asked.isEmpty)
     }
 
-    @Test("A resolver of an addon that is not installed works for the app")
-    func resolverWithoutInstallation() throws {
+    @Test("A resolver of an addon that is not registered works for the app")
+    func resolverWithoutRegistration() throws {
         let addon = Addon(["lottie"])
         let resolver = try #require(addon.supportedCustomElements().first).resolver
         let model = AdaptyUICustomElementsViewModel(customElementsResolver: resolver, addons: AdaptyUIAddonsRegistry())

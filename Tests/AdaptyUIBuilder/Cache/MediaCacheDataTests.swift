@@ -200,7 +200,7 @@ struct MediaCacheDataTests {
             formats: [.init(id: "sdk", caching: .sdk), .init(id: "addon", caching: .addon), .init(id: "none", caching: .none)]
         )
         let registry = AdaptyUIAddonsRegistry()
-        try registry.install(addon)
+        try registry.register(addon)
 
         var urls: [String: URL] = [:]
         for format in ["sdk", "addon", "none", "unknown"] { urls[format] = try url() }
@@ -208,7 +208,7 @@ struct MediaCacheDataTests {
         urls.values.forEach { DataStub.answer($0, .init(body: bytes)) }
 
         registry.preload(urls.map { format, url in
-            .init(customType: "", customId: "", key: "", asset: .init(format: format, url: url))
+            .init(format: format, url: url)
         })
         let sdkURL = try #require(urls["sdk"])
         try await DataStub.reached(sdkURL)
@@ -216,7 +216,7 @@ struct MediaCacheDataTests {
 
         let preloaded = try #require(addon.preloaded.first)
         #expect(addon.preloaded.count == 1)
-        #expect(preloaded.map(\.asset.url) == [urls["addon"]])
+        #expect(preloaded.map(\.url) == [urls["addon"]])
         for format in ["addon", "none", "unknown"] {
             let url = try #require(urls[format])
             #expect(DataStub.count(url) == 0, "\(format)")
@@ -225,7 +225,7 @@ struct MediaCacheDataTests {
         }
     }
 
-    /// One instance: the shared registry keeps it, and only the same one can be installed again.
+    /// One instance: the shared registry keeps it, and only the same one can be registered again.
     private static let schemaAddon = StubAddon(
         elements: [],
         formats: [.init(id: "preload_from_schema", caching: .sdk)]
@@ -235,7 +235,7 @@ struct MediaCacheDataTests {
     func preloadFromSchema() async throws {
         let url = try url()
         defer { forget(url) }
-        try AdaptyUIAddonsRegistry.shared.install(Self.schemaAddon)
+        try AdaptyUIAddonsRegistry.shared.register(Self.schemaAddon)
         let schema = try AdaptyUISchema(
             from: """
             {
@@ -265,7 +265,7 @@ struct MediaCacheDataTests {
 private final class StubAddon: AdaptyUIAddon {
     let elements: [AdaptyUIAddonCustomElementInfo]
     let formats: [AdaptyUIAddonDataAssetInfo]
-    var preloaded: [[AdaptyUIAddonDataAsset]] = []
+    var preloaded: [[AdaptyUIDataAsset]] = []
 
     init(elements: [AdaptyUIAddonCustomElementInfo], formats: [AdaptyUIAddonDataAssetInfo]) {
         self.elements = elements
@@ -274,6 +274,6 @@ private final class StubAddon: AdaptyUIAddon {
 
     func supportedCustomElements() -> [AdaptyUIAddonCustomElementInfo] { elements }
     func supportedDataAssets() -> [AdaptyUIAddonDataAssetInfo] { formats }
-    func preloadDataAssets(_ assets: [AdaptyUIAddonDataAsset]) async { preloaded.append(assets) }
+    func preloadDataAssets(_ assets: [AdaptyUIDataAsset]) async { preloaded.append(assets) }
 }
 #endif
